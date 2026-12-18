@@ -155,6 +155,7 @@ export default function LeadersExperience() {
   const [heroLeader, setHeroLeader] = useState(leaders[lauraIndex]);
   const [activeIndex, setActiveIndex] = useState(brandiIndex);
   const [formStatus, setFormStatus] = useState<"idle" | "sending" | "success" | "error">("idle");
+  const submitting = useRef(false);
   const swipeStart = useRef<number | null>(null);
   const active = leaders[activeIndex];
 
@@ -172,38 +173,27 @@ export default function LeadersExperience() {
   function endSwipe(x: number) { if (swipeStart.current === null) return; const delta = x - swipeStart.current; if (Math.abs(delta) > 45) cycle(delta < 0 ? 1 : -1); swipeStart.current = null; }
   async function submitPriorityLead(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setFormStatus("sending");
     const form = event.currentTarget;
-    const payload = Object.fromEntries(new FormData(form).entries());
+    const payload = new FormData(form);
     const params = new URLSearchParams(window.location.search);
+    payload.set("leadType", "Leaders Recruiting");
+    payload.set("referringLeader", params.get("leader") || "Direct Website Visit");
+    payload.set("utmSource", params.get("utm_source") || "direct");
+    payload.set("utmCampaign", params.get("utm_campaign") || "adt-realty-builds-leaders");
+    payload.set("utmContent", params.get("utm_content") || "Not provided");
     try {
-      const response = await fetch("https://api.web3forms.com/submit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({
-          access_key: "2e8b3ec6-99eb-4489-97f6-90731a2a868f",
-          subject: `Priority Lead: Ready to Speak With ADT Realty — ${payload.name}`,
-          from_name: "ADT Realty Builds Leaders",
-          name: payload.name,
-          email: payload.email,
-          phone: payload.phone,
-          state: payload.state,
-          licensed: payload.licensed,
-          referring_leader: params.get("leader") || "Direct Website Visit",
-          source: params.get("utm_source") || "direct",
-          campaign: params.get("utm_campaign") || "adt-realty-builds-leaders",
-          content: params.get("utm_content") || "Not provided",
-          page: window.location.href,
-          consent: payload.consent,
-          follow_up_note: "Please locate the existing Facebook lead in Lofty, add this request to the profile and prioritize follow-up.",
-        }),
-      });
+      const response = await fetch("/api/leads", { method: "POST", body: payload });
       const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.message || "Submission failed");
+      if (!response.ok || result.ok !== true) throw new Error("Submission failed");
       form.reset();
       setFormStatus("success");
     } catch {
       setFormStatus("error");
+    } finally {
+      submitting.current = false;
     }
   }
   const identity = (leader: Leader) => <aside className="profile-identity"><img src={leader.headshot} alt={leader.name} /><div className="identity-copy"><h3>{leader.name}</h3>{leader.titles.map((title) => <p key={title}>{title}</p>)}{leader.quote && <blockquote>“{leader.quote}”</blockquote>}</div></aside>;
@@ -259,7 +249,7 @@ export default function LeadersExperience() {
           </div>
         </div>
       </section>
-      <section className="conversation-section" id="conversation"><div className="conversation-copy"><p className="eyebrow">No pressure. No obligation.</p><h2>Speak With One of Our Leaders</h2><p>If you would like to learn more about ADT Realty, one of our leaders is ready to have a confidential, no-pressure conversation.</p><p className="priority-note">Your request will receive priority follow-up from one of our ADT Realty leaders.</p></div><form className="conversation-form" onSubmit={submitPriorityLead}><label>Full name<input required name="name" autoComplete="name" placeholder="Your full name" /></label><label>Email address<input required type="email" name="email" autoComplete="email" placeholder="you@domain.com" /></label><label>Mobile number<input required type="tel" name="phone" autoComplete="tel" placeholder="(555) 555-5555" /></label><label>State<input required name="state" autoComplete="address-level1" placeholder="Your state" /></label><label>Are you currently licensed?<select required name="licensed" defaultValue=""><option value="" disabled>Select an option</option><option value="Yes">Yes</option><option value="No">No</option><option value="Pursuing license">Currently pursuing my license</option></select></label><label className="consent"><input required type="checkbox" name="consent" value="Agreed" /><span>I agree to be contacted by ADT Realty by phone, text or email regarding career and brokerage opportunities. Message and data rates may apply. Reply STOP to opt out.</span></label><button disabled={formStatus === "sending"}>{formStatus === "sending" ? "Sending…" : "Speak With One of Our Leaders ›"}</button>{formStatus === "success" && <p className="form-result success" role="status">Thank you. Your request has been received, and one of our leaders will contact you soon.</p>}{formStatus === "error" && <p className="form-result error" role="alert">We couldn&apos;t send your request. Please try again or email sheri@adthomes.com.</p>}</form></section>
+      <section className="conversation-section" id="conversation"><div className="conversation-copy"><p className="eyebrow">No pressure. No obligation.</p><h2>Speak With One of Our Leaders</h2><p>If you would like to learn more about ADT Realty, one of our leaders is ready to have a confidential, no-pressure conversation.</p><p className="priority-note">Your request will receive priority follow-up from one of our ADT Realty leaders.</p></div><form className="conversation-form" onSubmit={submitPriorityLead}><div hidden aria-hidden="true"><input name="website" tabIndex={-1} autoComplete="off" /></div><label>Full name<input required name="name" autoComplete="name" placeholder="Your full name" /></label><label>Email address<input required type="email" name="email" autoComplete="email" placeholder="you@domain.com" /></label><label>Mobile number<input required type="tel" name="phone" autoComplete="tel" placeholder="(555) 555-5555" /></label><label>State<input required name="state" autoComplete="address-level1" placeholder="Your state" /></label><label>Are you currently licensed?<select required name="licensed" defaultValue=""><option value="" disabled>Select an option</option><option value="Yes">Yes</option><option value="No">No</option><option value="Pursuing license">Currently pursuing my license</option></select></label><label className="consent"><input required type="checkbox" name="consent" value="Agreed" /><span>I agree to be contacted by ADT Realty by phone, text or email regarding career and brokerage opportunities. Message and data rates may apply. Reply STOP to opt out.</span></label><button disabled={formStatus === "sending"}>{formStatus === "sending" ? "Sending…" : "Speak With One of Our Leaders ›"}</button>{formStatus === "success" && <p className="form-result success" role="status">Thank you. Your request has been received, and Mike Dingman will follow up with you.</p>}{formStatus === "error" && <p className="form-result error" role="alert">We couldn&apos;t send your request. Please try again or email mikedingman@adthomes.com.</p>}</form></section>
       <footer className="site-footer"><div className="footer-brand"><img src="https://leaders.adtrealtyaz.com/brand/adt-realty-logo-white.png" alt="ADT Realty" /><strong>ADT Realty <span>Builds Leaders</span></strong></div><div className="core-values"><span>Helping Others</span><span>Do the Right Thing Every Time</span><span>Build Relationships</span></div><EqualHousingLogo /></footer>
     </main>
   );

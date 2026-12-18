@@ -4,6 +4,7 @@ import { AgentConnectionUnavailable, assertAgentLeadOwner, resolveAgentConnectio
 import { agentCreatedLeadId, agentSearchLead, agentDetailLead } from "../../../lib/agent-lead-identity";
 import { readAgentRequest, AgentRequestError } from "../../../lib/agent-request";
 const LOFTY_BASE = "https://api.lofty.com";
+const LEADERS_OWNER_ID = "844769665620463"; // Mike Dingman, verified Lofty team member.
 const OWNER_ID = process.env.LOFTY_ASSIGNED_USER_ID || "844769665620463";
 // Visitor-supplied routing/attribution fields must not masquerade as trusted CRM metadata.
 const RESERVED_NOTE_FIELDS = new Set([
@@ -81,6 +82,13 @@ export async function POST(request: Request) {
   const phone = text("phone", 40);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !kind)
     return NextResponse.json({ error: "Enter a valid email and inquiry type" }, { status: 400 });
+  const isLeaders = kind === "Leaders Recruiting";
+  if (isLeaders && (
+    !name || !text("state", 120) || phone.replace(/\D/g, "").length < 7 ||
+    !["Yes", "No", "Pursuing license"].includes(text("licensed", 30)) ||
+    text("consent", 20) !== "Agreed" || form.getAll("consent").length !== 1 ||
+    form.getAll("leadType").length !== 1 || form.has("agentSlug") || request.headers.has("x-ace-agent")
+  )) return NextResponse.json({error: "Complete all recruiting fields and confirm consent."}, {status: 400});
   if (kind === "Seller home value" && !text("address"))
     return NextResponse.json({ error: "Property address is required" }, { status: 400 });
   if (kind === "Join ADT Realty" && (!name || !text("careerStage")))
@@ -105,6 +113,7 @@ export async function POST(request: Request) {
   try { requested = readAgentRequest(request, form); }
   catch (error) { return NextResponse.json({error: error instanceof AgentRequestError ? error.message : 'Invalid agent request.', code: 'agent_context_invalid'}, {status: error instanceof AgentRequestError ? error.status : 400}); }
   const defaultKey = process.env.LOFTY_API_KEY?.trim();
+  if (isLeaders && requested) return NextResponse.json({error: "Invalid recruiting request."}, {status: 400});
   if (!requested && !defaultKey) return NextResponse.json({ error: "Lead delivery is not configured" }, { status: 503 });
   const resolution = await resolveAgentLeadContext(form, request, inquiryPage);
   if ("error" in resolution) return NextResponse.json({ error: resolution.error, ...(resolution.status === 409 ? {code: "agent_context_invalid"} : {}) }, { status: resolution.status });
@@ -119,7 +128,7 @@ export async function POST(request: Request) {
   }
   const key = activeConnection?.apiKey ?? defaultKey;
   if (!key) return NextResponse.json({error: 'Lead delivery is not configured.'}, {status: 503});
-  const owner = activeConnection?.loftyUserId ?? OWNER_ID;
+  const owner = isLeaders ? LEADERS_OWNER_ID : (activeConnection?.loftyUserId ?? OWNER_ID);
   const crm = (path: string, init: RequestInit = {}, timeoutMs = 10000) => lofty(path, key, init, !!activeConnection, timeoutMs);
   async function readCreatedLead(id: string) {
     // Lofty documents brief 404s while a new lead persists. Repeat only this
@@ -142,11 +151,19 @@ export async function POST(request: Request) {
     }
     throw new Error('Lead verification timed out');
   }
-  const source = agent ? `adtrealtyaz.com/${agent.slug}` : "adtrealtyaz.com";
+  const source = agent ? `adtrealtyaz.com/${agent.slug}` : isLeaders ? "adtrealtyaz.com/leaders" : "adtrealtyaz.com";
   const note = agent ? agentInquiryNote(agent, { kind, name, email, phone, message: text("message", 1000), extra: inquiryPage === 'join' ? [['Career stage', text('careerStage', 120)]] : inquiryPage === 'hero' ? [
     ['Hero category', text('profession', 120)], ['Plan', text('plan', 20)], ['Calculator mode', text('calculatorMode', 20)],
     ['Estimated reward (visitor estimate)', text('estimatedReward', 40)], ['Estimated buy price', text('buyPrice', 40)], ['Estimated sell price', text('sellPrice', 40)],
-  ] : [] }, activeConnection ? `${agent.name} / verified agent integration` : undefined) : [
+  ] : [] }, activeConnection ? `${agent.name} / verified agent integration` : undefined) : isLeaders ? [
+    "ADT REALTY BUILDS LEADERS — RECRUITING INQUIRY",
+    "Name: " + name, "Email: " + email, "Phone: " + phone,
+    "State: " + text("state", 120), "Licensed: " + text("licensed", 30),
+    "Career and brokerage contact consent: Agreed",
+    "Referring leader: " + text("referringLeader", 120),
+    "UTM source: " + text("utmSource", 120), "UTM campaign: " + text("utmCampaign", 120),
+    "UTM content: " + text("utmContent", 120), "Source: " + source,
+  ].join("\n") : [
     "ADT REALTY ARIZONA — WEBSITE INQUIRY",
     "Inquiry: " + kind, "Name: " + (name || "Website visitor"), "Email: " + email,
     ...Array.from(form.entries()).filter(([k, v]) => typeof v === "string" && !RESERVED_NOTE_FIELDS.has(k))

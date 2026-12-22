@@ -125,7 +125,6 @@ export default function MikeDingmanPage() {
           <div className="mikeQuestionsIntro">
             <div className="mikeCasualPhoto">
               <img src="/mike-dingman-presenter.webp" alt="Mike Dingman, Arizona State Leader and Designated Broker" />
-              <span>Relaxed. Approachable. Always himself.</span>
             </div>
             <div>
               <p className="mikeEyebrow">A Little Less Formal</p>

@@ -2,6 +2,8 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { allowedIdxHost } from "../../lib/spark-idx";
+import { fullActive as fullAceActive } from "../../lib/ace-full/public-gates";
+import { renderFullAce } from "../../lib/ace-full/public-pages";
 import { ACE_PARSER, ACE_SEARCH_SCRIPT, ACE_SEARCH_CSS, ACE_SEARCH_MARKUP } from "../../lib/idx-ace-search";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -27,6 +29,7 @@ export async function GET(req:NextRequest){
  if(!publicActive(req))return response("Not found",404);
  const qa=active(req)&&authorized(req);
  if(req.nextUrl.searchParams.get("qa")==="1"&&!qa&&active(req))return response(login(),200);
+ if(fullAceActive(req))return renderFullAce(req,false,qa);
  const view=ACE_SEARCH_MARKUP.replace('id="shell"','id="shell" data-qa="'+(qa?"1":"0")+'"').replace(/<p class="smallprint">[\s\S]*?<\/p>/,qa?'<p class="smallprint">Private showing-request QA · Device voice. No appointments confirmed.</p>':'<p class="smallprint">ACE home search · Voice or text. Information without obligation.</p>');
  const html=layout(view+'<script>'+script+'</script>').replace("Ask ACE · Private IDX test",qa?"Ask ACE · Private showing test":"Ask ACE").replace("Ask ACE — ADT Realty Arizona private test",qa?"Ask ACE — Private showing test":"Ask ACE — ADT Realty Arizona");
  return response(html);

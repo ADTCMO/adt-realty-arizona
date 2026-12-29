@@ -1,0 +1,57 @@
+'use strict';
+// Actual ACE entrance: neutral welcome; home results stay hidden until requested.
+const $=id=>document.getElementById(id),frame=$('aceFrame'),welcome=$('welcome'),workspace=$('workspace'),results=$('results'),status=$('orbStatus'),orb=$('chatOrb');
+const welcomeOrb=$('welcomeOrb'),tap=$('tapHere'),welcomeKey='ace-welcome-seen-public-v1';
+const ownerQa=document.body.dataset.ownerQa==='1';
+let pending=null,observer=null,attempt=0,greetingPlayed=false,greetingActive=false,greetingEpoch=0;
+try{greetingPlayed=localStorage.getItem(welcomeKey)==='1'}catch{}
+function rememberWelcome(){greetingPlayed=true;try{localStorage.setItem(welcomeKey,'1')}catch{}}
+function sendEvent(type,data={}){frame.contentWindow.postMessage({type,...data},location.origin)}
+function stopGreeting(){if(!greetingActive)return;greetingActive=false;greetingEpoch++;if(window.speechSynthesis)speechSynthesis.cancel();welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';sendEvent('ace-widget-greeting-end')}
+function showChat(){welcome.hidden=true;workspace.hidden=false;$('reset').hidden=false;document.body.classList.add('active')}
+function begin(prompt='',voice=false){rememberWelcome();stopGreeting();showChat();pending={prompt,voice};forward()}
+function greetAndTalk(){
+ if(greetingActive){stopGreeting();begin('',true);return}
+ if(greetingPlayed||!window.speechSynthesis){begin('',true);return}
+ rememberWelcome();greetingActive=true;const epoch=++greetingEpoch;welcomeOrb.dataset.state='speaking';tap.textContent='ACE is speaking… Tap to skip';sendEvent('ace-widget-greeting-start');
+ try{
+  const u=new SpeechSynthesisUtterance('Hi, I’m ACE. Ask me anything about real estate. Looking to buy? We can search homes together. Thinking of selling, wondering about financing, or have a general real estate question? Just ask.');
+  u.lang='en-US';u.onend=u.onerror=()=>{if(greetingActive&&epoch===greetingEpoch){stopGreeting();begin('',true)}};speechSynthesis.speak(u);
+ }catch{stopGreeting();begin('',true)}
+}
+function forward(){
+ if(!pending)return;let doc;try{doc=frame.contentDocument}catch{return}
+ if(!doc||!doc.getElementById('composer')||doc.getElementById('aiBadge')?.textContent.includes('Checking')){if(++attempt<65)setTimeout(forward,120);return}
+ const p=pending;pending=null;attempt=0;
+ if(p.voice){sendEvent('ace-widget-start-voice',{skipGreeting:true});return}
+ const input=doc.getElementById('prompt');input.value=p.prompt;doc.getElementById('composer').requestSubmit();input.focus();
+}
+function monitor(){
+ observer?.disconnect();const doc=frame.contentDocument,el=doc?.getElementById('voiceStatus');if(!el)return;
+ const update=()=>{const text=el.textContent||'',st=/thinking|preparing/i.test(text)?'thinking':/listening|microphone/i.test(text)&&!/blocked|paused/i.test(text)?'listening':/speaking|welcoming/i.test(text)?'speaking':'ready';orb.dataset.state=st;status.textContent=st==='thinking'?'Thinking…':st==='listening'?'Listening…':st==='speaking'?'Speaking…':'Ready to help'};
+ observer=new MutationObserver(update);observer.observe(el,{subtree:true,childList:true,characterData:true});update();forward();
+}
+frame.addEventListener('load',monitor);$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
+$('orbVoice').onclick=greetAndTalk;$('startVoice').onclick=greetAndTalk;$('chatVoice').onclick=()=>frame.contentDocument?.getElementById('handsFree')?.click();
+document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>begin(b.dataset.prompt));
+function reset(){stopGreeting();pending=null;sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
+$('reset').onclick=$('returnWelcome').onclick=reset;
+window.addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
+ if(e.data?.type==='ace-widget-cancel-greeting'){stopGreeting();return}
+ if(e.data?.type!=='ace-widget-idx-link')return;
+ const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
+ const u=new URL(r.url);if(u.origin!==location.origin||u.pathname!=='/homes')return;
+ u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');$('homesFrame').src=u.pathname+u.search;
+ // Never read the listings iframe. Sandbox gives it an opaque origin.
+ $('resultSummary').textContent='Live ARMLS results on ADT Realty Arizona';const first=results.hidden;results.hidden=false;workspace.classList.add('has-results');document.body.classList.add('results-active');if(first)results.scrollIntoView({block:'start',behavior:'smooth'});
+});
+
+// The existing signed fragment grant is minted and verified by the brokerage.
+// This script never decides QA access; the server supplies the owner-only flag.
+const grant=new URLSearchParams(location.hash.slice(1)).get('qa');
+if(grant)history.replaceState(null,'',location.pathname+location.search);
+if(grant&&!ownerQa&&/^[0-9]{13}\.[a-f0-9]{24}\.[A-Za-z0-9_-]+$/.test(grant)){
+ const form=new FormData();form.set('grant',grant);
+ fetch('/ask-ace',{method:'POST',body:form,credentials:'same-origin',redirect:'follow'}).then(r=>{if(r.ok)location.replace('/ask-ace');else $('orbStatus').textContent='Private invitation expired. Public conversation remains available.'}).catch(()=>{$('orbStatus').textContent='Private test access could not be verified.'});
+}

@@ -1,0 +1,511 @@
+'use strict';
+const widgetMode=new URLSearchParams(location.search).get('widget')==='1';
+const idxMode=true;
+const idxEmbedded=true;
+if(widgetMode)document.body.classList.add('ace-widget');
+const q=id=>document.getElementById(id), money=v=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(v);
+const rateSnapshot={date:'2026-12-24',long:7.21,short:6.59,url:'https://www.freddiemac.com/pmms'};
+const buyerGuide='https://www.nar.realtor/the-facts/consumer-guide-to-written-buyer-agreements';
+const homes=[];
+let state={name:'',questions:[],filters:{},results:[],mode:null,finance:{},topics:new Set(),home:null,requested:null,contact:{},pending:null,share:false,sms:false},voice=false;
+function elem(tag,cls,txt){const el=document.createElement(tag);if(cls)el.className=cls;if(txt!==undefined)el.textContent=txt;return el}
+function action(container,label,cb){const b=elem('button','',label);b.type='button';b.onclick=cb;container.append(b);return b}
+function suggest(arr){q('suggest').replaceChildren();if(widgetMode)return;arr.forEach(t=>action(q('suggest'),t,()=>ask(t)))}
+function revealInConversation(el,align='end'){requestAnimationFrame(()=>{const pane=q('conversation');if(!el||!pane)return;if(!document.body.classList.contains('active-chat')){el.scrollIntoView({block:'nearest',behavior:'smooth'});return;}const r=el.getBoundingClientRect(),p=pane.getBoundingClientRect(),top=pane.scrollTop+r.top-p.top,bottom=top+r.height;const target=align==='start'?top-10:bottom-pane.clientHeight+16;pane.scrollTo({top:Math.max(0,target),behavior:'smooth'});});}
+function scrollLatest(){const pane=q('conversation'),last=pane.lastElementChild;if(!last)return;revealInConversation(last,'end');}
+function msg(who,text,opts={}){if(who!=='you'&&nextAck){const ack=nextAck;nextAck='';if(ack&&!text.toLowerCase().startsWith(ack.toLowerCase()))text=ack+' '+text;}if(!opts.localOnly&&typeof dialogue!=='undefined'&&!state.pending&&!(who==='you'&&(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)||/^\+?[\d ()-]{10,20}$/.test(text)||/^(?:my name is |call me )/i.test(text)))){let safe=String(text).slice(0,350);if(state.name)safe=safe.replace(new RegExp('\\b'+state.name.replace(/[^a-z]/gi,'')+'\\b','gi'),'[first name]');dialogue.push({role:who==='you'?'user':'assistant',content:safe});dialogue=dialogue.slice(-10);}const row=elem('div','message '+(who==='you'?'you':'ace'));if(who!=='you')row.append(elem('div','badge','ACE'));const box=elem('div','bubble');box.append(elem('p','',text));if(opts.source){const a=elem('a','',opts.source.label);a.href=opts.source.url;a.target='_blank';a.rel='noopener noreferrer';box.append(a)}if(opts.render)opts.render(box);if(opts.choices){const bar=elem('div','actions');opts.choices.forEach(choice=>action(bar,choice[0],choice[1]));box.append(bar)}row.append(box);q('conversation').append(row);if(!opts.silent&&who!=='you'&&(voice||handsFree)&&window.speechSynthesis)speakAce(text,{privateAddress:opts.privateAddress,spokenFallback:opts.spokenFallback});return box}
+const say=(text,opts={})=>msg('ace',text,opts);
+const labelFilter=(f)=>[f.city||f.area,f.max?'Up to '+money(f.max):'',f.min?'From '+money(f.min):'',f.story===1?'Single story':f.story===2?'Two stories':'',f.beds?f.beds+'+ beds':'',f.garage?f.garage+'+ car garage':'',f.pool?f.pool==='any'?'Any pool':f.pool==='none'?'No pool':f.pool+' pool':''].filter(Boolean).join(' · ');
+const num=(n,s='')=>Number(n.replaceAll(',',''))*(s.toLowerCase()==='k'?1e3:s.toLowerCase()==='m'?1e6:1);
+function extractFilters(t){t=t.toLowerCase();const f={};if(/\beast valley\b/.test(t))f.area='East Valley';for(const c of (typeof idxMode!=='undefined'&&idxMode?globalThis.ACE_IDX_LINK.cities:['Queen Creek','Chandler','Gilbert','Mesa','Scottsdale']))if(t.includes(c.toLowerCase()))f.city=c;if(/single[- ](?:stor(?:y|ies)|level)|one[- ](?:story|level)|one floor|ranch/.test(t))f.story=1;if(/two[- ](?:story|level)|2[- ]story/.test(t))f.story=2;const g=t.match(/(\d+|two|three|four)[ -]?(?:car|bay)\s*(?:garage)?/);if(g)f.garage=Number(g[1])||{two:2,three:3,four:4}[g[1]];const b=t.match(/(\d+|one|two|three|four|five|six|seven|eight)\s*[- ]?(?:bedrooms?|beds?)/);if(b)f.beds=+b[1]||{one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8}[b[1]];if(typeof idxMode!=='undefined'&&idxMode){const ba=t.match(/(\d+|one|two|three|four|five|six)\s*[- ]?(?:bathrooms?|baths?)/);if(ba)f.baths=+ba[1]||{one:1,two:2,three:3,four:4,five:5,six:6}[ba[1]];}if(/\bpool\b/.test(t))f.pool=/no pool|without (?:a )?pool/.test(t)?'none':/private pool/.test(t)?'private':/community pool/.test(t)?'community':'any';const rng=t.match(/\$?([\d,.]+)\s*([km])?\s*(?:–|—|-|to|and)\s*\$?([\d,.]+)\s*([km])?/);if(rng){const left=num(rng[1],rng[2]||''),right=num(rng[3],rng[4]||'');let lo=left,hi=right;
+ // Spoken ranges often omit "thousand" on one side: "$500 and 600,000".
+ // Infer that unit only when the paired endpoint is a plausible home price.
+ if(lo>=50&&lo<5000&&!rng[2]&&hi>=50000&&hi<=5000000&&lo*1000<=hi)lo*=1000;
+ if(hi>=50&&hi<5000&&!rng[4]&&lo>=50000&&lo<=5000000&&hi*1000>=lo)hi*=1000;
+ if(lo>=50000&&hi<=5000000&&hi>=lo){f.min=lo;f.max=hi;}}
+else{const m=t.match(/(?:under|below|up to|maximum|max|budget(?: is)?|around|about|approximately)\s*\$?([\d,.]+)\s*([km])?/);if(m&&num(m[1],m[2])>=50000)f.max=num(m[1],m[2]);}return typeof idxMode!=='undefined'&&idxMode?{...f,...globalThis.ACE_IDX_LINK.extract(t)}:f}
+function matches(h,f){return (!f.city||h.city===f.city)&&(!f.min||h.price>=f.min)&&(!f.max||h.price<=f.max)&&(!f.story||h.story===f.story)&&(!f.beds||h.beds>=f.beds)&&(!f.garage||h.garage>=f.garage)&&(!f.pool||f.pool==='any'&&h.pool!=='none'||h.pool===f.pool)}
+function search(t){state.mode='search';state.topics.add('Home search');if(/(?:anywhere|any city|all cities)/i.test(t))delete state.filters.city;if(/(?:any garage|garage does not matter)/i.test(t))delete state.filters.garage;Object.assign(state.filters,buyerProfile?.preferences||{},extractFilters(t));const f=state.filters;if(idxMode){if(globalThis.ACE_IDX_LINK.unsupported(t)){say('Some requested features are not supported as live filters yet. Which supported filters would you like to use?');return;}const r=globalThis.ACE_IDX_LINK.link(f);if(r.error){say(r.error);return;}say(idxEmbedded?globalThis.ACE_IDX_LINK.embeddedReply:globalThis.ACE_IDX_LINK.reply,{render:box=>renderIdxLink(box,r.criteria)});return;}const found=homes.filter(h=>matches(h,f));state.results=found;let answer=found.length?'Here '+(found.length===1?'is one sample match':'are '+found.length+' sample matches')+' for '+(labelFilter(f)||'your search')+'.':'No sample homes match all those details. I wouldn’t quietly loosen your criteria.';
+if(buyerProfile?.monthly)answer+=' These matches are based on property preferences and are not verified to fit your monthly budget.';if(!f.city)answer+=' Which area would you prefer?';else if(!f.max)answer+=' What price range are you comfortable with?';else if(f.pool==='any')answer+=' Would a private pool matter, or is a community pool okay?';else if(found.length)answer+=' Want me to estimate a payment or set up a listing update when we have an approved feed?';if(/school|perry high/i.test(t))answer+=' School boundaries are not verified here; I have not filtered by school.';
+say(answer,{render:box=>{const list=elem('div','homes');found.forEach((h,i)=>{const card=elem('div','home');const meta=elem('div');meta.append(elem('strong','',(i+1)+'. '+h.n+' · '+h.city),elem('span','',money(h.price)+' · '+h.beds+' beds · '+h.garage+' car · '+h.pool+' pool'));const controls=elem('div','home-controls');action(controls,'Ask about this home',()=>ask('Tell me about '+h.n));action(controls,'Estimate payment',()=>ask('Estimate payment on '+h.n));card.append(meta,controls);list.append(card)});box.append(list,elem('p','fine','Fictional listings only. Live IDX feed pending ARMLS approval.'))},choices:[['Save this search',()=>ask('Send me listing updates')],['Ask a real agent',()=>openHandoff('Agent introduction')]]});suggest(['Chandler under $500k','Private pool only','What are today’s rates?'])}
+function monthly(p,r,n){const i=r/1200,m=n*12;return i===0?p/m:p*i/(1-Math.pow(1+i,-m))}
+function availableRate(){return rateSnapshot.long}
+function rates(){state.topics.add('Mortgage rates');state.mode='rates';const age=Math.floor((Date.now()-Date.parse(rateSnapshot.date))/86400000);say((age>8?'The prototype’s stored rate snapshot is no longer current. ':'Here is the latest published snapshot available in this prototype. ')+ 'These are national weekly averages, not Arizona lender quotes.',{source:{label:'Freddie Mac Primary Mortgage Market Survey · Dec 24, 2026',url:rateSnapshot.url},render:box=>{const card=elem('div','data-card rate-row');for(const [n,v] of [['30-year fixed',rateSnapshot.long],['15-year fixed',rateSnapshot.short]]){const el=elem('div');el.append(elem('small','',n),elem('strong','',v.toFixed(2)+'%'));card.append(el)}box.append(card,elem('p','fine','Saved example verified Dec 26, 2026. The production rate integration must refresh the date and value. Actual rates depend on the borrower and loan.'))},choices:[['Estimate my payment',()=>ask('Estimate my payment')],['How do I get financed?',()=>ask('How do I get financed?')]]})}
+function fnum(t,re){const m=t.match(re);return m?num(m[1],m[2]):undefined}
+function finance(t,mode){state.topics.add(mode==='closing'?'Closing costs':mode==='afford'?'Affordability':'Payment estimate');if(state.mode!==mode&&state.mode!=='payment'&&state.mode!=='afford'&&state.mode!=='closing')state.finance={};state.mode=mode;const F=state.finance;if(mode==='afford'&&F.monthly===undefined&&buyerProfile?.monthly)F.monthly=buyerProfile.monthly;
+ const h=homes.find(h=>t.toLowerCase().includes(h.n.toLowerCase()))||(/\b(?:second|2nd)\b/i.test(t)?state.results[1]:/\b(?:first|1st)\b/i.test(t)?state.results[0]:null);if(h){state.home=h;F.price=h.price;}
+ const pr=fnum(t,/\$?([\d,.]+)\s*([km])?\s*(?:home|purchase price|house|price)/i)||fnum(t,/(?:price|home price|purchase price|priced at)\s*(?:is|of|:)??\s*\$?([\d,.]+)\s*([km])?/i);
+ const plain=t.match(/^\$?([\d,.]+)\s*([km])?$/i);
+ if(pr>=50000)F.price=pr;else if(plain&&mode!=='afford'&&num(plain[1],plain[2])>=50000)F.price=num(plain[1],plain[2]);
+ const cashDown=fnum(t,/\$?([\d,.]+)\s*([km])?\s*(?:down payment|down|deposit)/i),pct=t.match(/(\d+(?:\.\d+)?)\s*%\s*down/i);
+ if(pct){F.downPct=+pct[1];delete F.down;}else if(cashDown!==undefined&&!/\d\s*%\s*down/i.test(t)){F.down=cashDown;delete F.downPct;}
+ const rr=t.match(/(?:at\s+|rate\s+(?:of\s+)?)(\d+(?:\.\d+)?)\s*%|(\d+(?:\.\d+)?)\s*%\s*(?:interest|rate)/i);if(rr)F.rate=Number(rr[1]||rr[2]);if(/(?:use|latest|current|today.s) (?:published )?rate/i.test(t))F.rate=availableRate();
+ const term=t.match(/\b(15|20|30)[ -]?years?/i);if(term)F.term=+term[1];
+ const budget=fnum(t,/\$?([\d,.]+)\s*([km])?\s*(?:per month|\/month|monthly|a month)/i)||fnum(t,/(?:monthly budget|payment budget)\s*\$?([\d,.]+)\s*([km])?/i);if(budget)F.monthly=budget;
+ const extra=fnum(t,/\$?([\d,.]+)\s*([km])?\s*(?:other housing costs|taxes and insurance|other costs)/i);if(extra!==undefined)F.extra=extra;
+ if(mode==='closing'){if(!F.price){say('I can show a rough planning range, but financing, title fees, prepaid items and negotiated credits vary. What purchase price are you considering?');suggest(['$400,000 home','$500,000 home']);return;}say('For a '+money(F.price)+' home, a rough example of 2%–5% of price for buyer closing costs and prepaids is '+money(F.price*.02)+' to '+money(F.price*.05)+'. That excludes the down payment and is not a quote. Actual costs depend on lender disclosures, title/escrow, taxes, insurance and credits.',{source:{label:'CFPB: Understand Loan Estimate closing costs',url:'https://www.consumerfinance.gov/owning-a-home/loan-estimate/'},choices:[['Connect me with a lender',()=>openHandoff('Financing introduction')],['Estimate payment',()=>ask('Estimate my payment')]]});suggest(['How do I get financed?','What am I signing before a showing?']);return;}
+ if(mode==='afford'){if(!F.monthly){say('Let’s start with what you want to spend each month, rather than what a lender might approve. What is your comfortable total monthly housing budget?');suggest(['$2500 per month','$3000 per month']);return;}if(F.extra===undefined){say('How much of that budget should we set aside each month for property tax, insurance, HOA and possible mortgage insurance? This is an estimate only.');suggest(['$500 other housing costs','$700 other housing costs']);return;}if(F.down===undefined){say('How much cash are you planning to put down? For this budget illustration, give me a dollar amount, not a percentage.');suggest(['$30k down','$50k down']);return;}}
+ else if(!F.price){say('What home price are you considering?');suggest(['$400,000 home','$500,000 home']);return;}
+ if(mode==='payment'&&F.down===undefined&&F.downPct===undefined){say('How much would you like to put down on '+(state.home?state.home.n:'that home')+'?');suggest(['10% down','20% down','$50k down']);return;}
+ if(F.rate===undefined||F.term===undefined){say('What interest rate and loan term should I use? I can use the '+rateSnapshot.date+' Freddie Mac weekly example for a 30-year fixed loan, or your own rate.');suggest(['Use latest rate for 30 years','at 6.5% for 30 years']);return;}
+ if(!(F.rate>=0&&F.rate<=25&&[15,20,30].includes(F.term))){delete F.rate;say('Please enter a rate between 0% and 25% and a 15-, 20-, or 30-year term for this illustration.');return;}
+ if(mode==='afford'){let pi=F.monthly-F.extra;if(!(pi>0)){say('The extra housing costs need to be less than your total budget. Try a different amount.');return;}let i=F.rate/1200,n=F.term*12,principal=i===0?pi*n:pi*(1-Math.pow(1+i,-n))/i;let target=Math.floor((principal+F.down)/1000)*1000;say('Based on your numbers, a rough price to explore is '+money(target)+'. This is a budget illustration, not a credit or loan-approval decision; there may be other costs.',{render:box=>{const c=elem('div','data-card');c.append(elem('strong','',money(target)),elem('small','',money(F.monthly)+' total monthly budget · '+money(F.extra)+' assumed other costs · '+money(F.down)+' down · '+F.rate+'% / '+F.term+' years'));box.append(c)},choices:[['Find homes in this budget',()=>ask('Homes under '+target)],['Connect me with a lender',()=>openHandoff('Financing introduction')]]});return;}
+ const d=F.down!==undefined?F.down:F.price*F.downPct/100;if(!(d>=0&&d<F.price)){delete F.down;delete F.downPct;say('Enter a down payment below the purchase price.');return;}const payment=monthly(F.price-d,F.rate,F.term);say('Your estimated principal and interest payment would be '+money(payment)+' per month. Property tax, insurance, HOA, mortgage insurance and closing costs are extra.',{render:box=>{let c=elem('div','data-card');c.append(elem('strong','',money(payment)+'/mo'),elem('small','',money(F.price)+' price · '+money(d)+' down · '+F.rate+'% · '+F.term+' years'));box.append(c)},choices:[['Try 20% down',()=>ask('20% down')],['Closing costs',()=>ask('How much are closing costs?')],['Connect me with lender',()=>openHandoff('Financing introduction')]]});suggest(['How do I get financed?','Find homes in Chandler'])}
+
+function publicContactCard(box,kind){
+ const a=elem('a','',kind==='estimate'?'Open the home-value section':'Contact an ADT Realty agent');a.href=kind==='estimate'?'/#sellers':'/#contact';a.target='_top';a.rel='noopener noreferrer';box.append(a);
+}
+function openHandoff(request){
+ if(request==='Buyer brief'){say('Your current preferences: '+(labelFilter({...state.filters,...buyerProfile.preferences})||'None entered yet')+'. You can keep exploring, or contact an agent when you choose.');return;}
+ say(request==='Showing request'?'Choose a home shown in your search, then use its showing request option or contact an agent. No appointment has been booked.':'If you choose, use the ADT Realty contact form. Nothing has been sent from this conversation.',{render:box=>publicContactCard(box)});
+}
+
+function startRequest(request){state.pending=null;openHandoff(request);}
+function captureContact(){if(!state.pending)return false;state.pending=null;say('Please use the ADT Realty contact form for your contact details.',{render:box=>publicContactCard(box)});return true;}
+function namedHome(t){return homes.find(h=>t.toLowerCase().includes(h.n.toLowerCase()))||(/\b(?:second|2nd)\b/i.test(t)?state.results[1]:/\b(?:first|1st)\b/i.test(t)?state.results[0]:null)}
+function property(h){
+ if(state.home!==h)delete state.showing;state.home=h;state.topics.add('Property inquiry');state.mode='property';
+ say('Happy to help. '+h.n+' is a fictional '+h.beds+'-bedroom, '+(h.story===1?'single-story':'two-story')+' home in '+h.city+' at '+money(h.price)+'. It has '+h.sq.toLocaleString()+' sq ft, a '+h.garage+'-car garage and a '+h.pool+' pool. What specifically would you like to know about this home?',{choices:[['Is it a good deal?',()=>ask('Is this home a good deal?')],['Estimate payment',()=>ask('Estimate payment on '+h.n)],['Request a showing',()=>ask('Schedule a showing')]]});
+ suggest(['Can you send me comparables?','What are the HOA fees?','Can I schedule a showing?']);
+}
+function guidedAsk(raw, shownRaw=raw){const t=raw.trim();if(!t)return;q('prompt').value='';document.body.classList.add('active-chat');state.questions.push(state.pending==='email'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)?'[Email supplied]':state.pending==='phone'&&/^\+?\d{10,15}$/.test(t.replace(/[^+\d]/g,''))?'[Mobile supplied]':t);msg('you',shownRaw);
+ const lower=t.toLowerCase(),ft=extractFilters(t);
+ if(captureContact(t)){scrollLatest();return;}
+ const explicitName=t.match(/^(?:my name is |call me |i'm |i am )([a-z][a-z'’-]*(?: [a-z][a-z'’-]*)?)$/i);
+ const bareName=false&&state.questions.length===1&&/^[A-Z][a-z'’-]+(?: [A-Z][a-z'’-]+)?$/.test(t)&&!/^(?:Hi|Hello|Hey|Yes|No|Thanks|Chandler|Gilbert|Mesa|Queen Creek|Help)$/i.test(t);
+ if((explicitName&&!/^(?:looking|buying|selling|interested|ready|not|just|searching|a |an |trying|thinking|moving|preapproved|curious|wondering|here|working|unsure|renting|paying|planning)/i.test(explicitName[1]))||bareName){state.name=(explicitName?explicitName[1]:t).slice(0,40);say('Nice to meet you, '+state.name+'! Are you looking for a particular home, or just getting started?');suggest(['I’m just getting started','Find me a home','What can I afford?']);}
+ else if(/(?:just getting started|getting started|new to buying|first time buyer|first-time buyer)/i.test(t)){state.topics.add('Buyer discovery');say('Welcome'+(state.name?', '+state.name:'')+'! No need to have everything figured out. Would you rather start with what you can afford, or look at homes and see what appeals to you?',{choices:[['What can I afford?',()=>ask('What can I afford?')],['Explore homes',()=>ask('Find homes')]]});}
+ else if(/(?:text me|send (?:me |it )?(?:a )?text|continue (?:by|via) text|sms|text message)/i.test(t)){state.topics.add('Text request');startRequest(state.requested||'Buyer follow-up','phone');}
+ else if(namedHome(t)&&!/(?:payment|monthly|cost|down|worth|comparables?|good deal|schedule|showing)/i.test(t)){property(namedHome(t));}
+ else if(state.home&&/(?:hoa|taxes|roof|condition|year built|school|available|days on market|address|listed)/i.test(t)&&!/payment|afford/i.test(t)){say('That detail isn’t in the fictional record for '+state.home.n+'. I wouldn’t guess. In the real version I would check the approved listing source or ask a licensed agent to verify.',{choices:[['Ask ADT to verify',()=>startRequest('Property details request')]]});}
+ else if(/send.*(?:update|alert)|save.*search|listing updates|notify me/i.test(t)){state.topics.add('Listing alerts');say('I can prepare a listing-update request using the criteria we discussed. Live search is available, but saved listing alerts are not enabled in this conversation.');startRequest('Listing alerts');}
+ else if(/(?:mortgage|interest) rates|today.s rate|current mortgage rate/i.test(t)&&!/use|at\s+\d|down|payment/i.test(t)){rates();}
+ else if(/closing costs|cash.*closing|cash.*close/i.test(t)){finance(t,'closing');}
+ else if(/how much.*afford|what can i afford|affordability|buying power|monthly budget/i.test(t)){finance(t,'afford');}
+ else if(/(?:finance|financed|pre.?approv|lender|mortgage lender|loan options|down payment assistance)/i.test(t)&&!/payment on|estimate.*payment|\d% down|monthly payment/i.test(t)){state.mode=null;state.topics.add('Financing');say('A lender can help you compare conventional, FHA, VA (if eligible), or other loan options and explain closing costs. Preapproval means the lender reviews your income, credit, debts and assets. It is not a final loan approval. We can help you get connected, with your permission.',{choices:[['Connect me with a lender',()=>openHandoff('Financing introduction')],['Estimate affordability',()=>ask('What can I afford?')]]});}
+ else if(/who.*(?:pay|compensation)|commission|broker fee/i.test(t)){state.mode=null;state.topics.add('Agent compensation');say('Agent fees are negotiable, not set by law. Your written agreement describes what your agent is paid. You can ask the seller to contribute, but any difference you might owe depends on the agreement and the negotiated offer. Before signing, ask exactly how payment works.',{source:{label:'NAR consumer guide',url:buyerGuide},choices:[['Explain the buyer agreement',()=>ask('What am I signing before a showing?')],['Talk to a real agent',()=>openHandoff('Agent introduction')]]});}
+ else if(/who.*(?:door|agent.*represent)|represent me|representation|listing agent|who is this agent/i.test(t)){state.mode=null;state.topics.add('Representation');say('The person opening the door may represent the seller, or may be working with you as a buyer. Ask which relationship you’re entering and what services will be provided. Don’t assume someone represents you just because they meet you at a showing.',{source:{label:'NAR questions for a buyer’s agent',url:'https://www.nar.realtor/the-facts/consumer-guide-ten-questions-to-ask-a-buyers-agent'},choices:[['What am I signing?',()=>ask('What am I signing before a showing?')]]});}
+ else if(/(?:agreement|contract|signing|exclusive|bbc|bba)/i.test(t)){state.mode=null;state.topics.add('Buyer-broker agreement');say('Before touring a home with a buyer’s agent, a written buyer agreement is required. It can be limited to one property or one day. Check the services, duration, exclusivity, termination terms and compensation. Those terms can be negotiated. Visiting an open house independently generally does not require a buyer agreement.',{source:{label:'NAR consumer guide to written buyer agreements',url:buyerGuide},choices:[['Who pays the agent?',()=>ask('Who pays my real estate agent?')],['Ask an ADT agent',()=>openHandoff('Agreement question')]]});}
+ else if(/(?:schedule|request|book|arrange).*?(?:tour|showing)|(?:tour|showing).*?(?:schedule|book)/i.test(t)){openHandoff('Showing request');return;/*state.topics.add('Showing request');const h=namedHome(t);if(h)state.home=h;state.pending='showing';say('Of course'+(state.name?', '+state.name:'')+'. '+(state.home?'When would you like to see '+state.home.n+'?':'Which home would you like to see, and what day or time works for you?')+' An ADT agent would confirm availability and explain the showing agreement first. This demo cannot book a tour.',{choices:[['Find a home first',()=>{state.pending=null;ask('Find homes in Chandler')}]]});}
+ */}
+ else if(/(?:speak|text|call|talk|contact).*?(?:agent|human|real person)|real agent/i.test(t)){state.topics.add('Agent introduction');say('I can make a warm introduction, including the questions and preferences you choose to share. No commitment to representation.',{choices:[['Review agent handoff',()=>openHandoff('Agent introduction')]]});}
+ else if(/(?:find|show|search).*homes?/i.test(t)&&Object.keys(ft).length){search(t);}
+ else if(/(?:payment|monthly|how much.*cost|\$?\d+%\s*down|\d+\s*years|(?:at|rate)\s+\d.*%|\$[\d,.]+\s*[k]?\s*down)/i.test(t)||['payment','closing','afford'].includes(state.mode)&&(/\d/.test(t)||/use latest rate/i.test(t))){finance(t,/estimate.*payment|payment on|second one.*cost|first one.*cost/i.test(t)?'payment':['payment','closing','afford'].includes(state.mode)?state.mode:'payment');}
+ else if(wantsResults(t)&&!buyerProfile.pausedSearch){search(t);}
+ else if(Object.keys(ft).length){say('Got it: '+labelFilter(buyerProfile.preferences||ft)+'. Would you like to see homes matching those preferences?');}
+ else if(/send.*comparable|email.*comparable/i.test(t)){state.topics.add('Comparable-sales question');say('I can prepare a comparable-sales request for an ADT agent to verify'+(state.home?' for '+state.home.n:'')+'. I can’t use live comparable sales data to generate an analysis here.');startRequest('Comparable-sales request');}
+ else if(/comparable|best value|good deal|what.*worth/i.test(t)){state.topics.add('Comparable-sales question');say('A good answer needs verified recent comparable sales and property-specific context. I can gather your question for an ADT agent to review. I cannot calculate a verified market value in this conversation.',{choices:[['Send me comparables',()=>startRequest('Comparable-sales request')],['Continue by text',()=>startRequest('Comparable-sales request','phone')]]});}
+ else {say('I don’t have a reliable answer to that question in the current guided version. You can ask about selling, buying, financing, or use the local tools. If you like, an ADT agent can help.',{choices:[['Ask a real agent',()=>openHandoff('Buyer question')]]});}
+ scrollLatest();
+}
+let aiMode=false,busy=false,dialogue=[],nextAck='',buyerProfile={};
+function rememberBuyer(t){
+ const saved=fnum(t,/\$?([\d,.]+)\s*([km])?\s*(?:saved|in savings|available for a down payment)/i);
+ const monthlyBudget=fnum(t,/\$?([\d,.]+)\s*([km])?\s*(?:per month|a month|monthly|\/month)/i);
+ if(saved!==undefined&&saved>0&&saved<10000000)buyerProfile.saved=saved;
+ if(monthlyBudget!==undefined&&monthlyBudget>=200&&monthlyBudget<=50000&&/budget|(?:want|like|looking) to (?:pay|spend|stay)|stay around|comfortable|housing payment|mortgage payment/i.test(t)&&!/income|salary|earn|make|car payment|student loan|credit card/i.test(t))buyerProfile.monthly=monthlyBudget;
+ const f=extractFilters(t);const prefs=buyerProfile.preferences||=( {} );if(/(?:anywhere|any city|all cities)/i.test(t)){delete prefs.city;delete prefs.area;}if(/(?:any garage|garage does not matter)/i.test(t))delete prefs.garage;if(idxMode&&/(?:any pool is fine|pool does not matter|no pool preference|remove (?:the )?pool filter|no pool filter)/i.test(t))delete prefs.pool;if(f.city&&!f.area)delete prefs.area;if(f.area&&!f.city)delete prefs.city;if(idxMode&&/(?:any pool is fine|pool does not matter|no pool preference|remove (?:the )?pool filter|no pool filter)/i.test(t))delete f.pool;Object.assign(prefs,f);
+}
+function contextSummary(){return [state.combinedMove?.sequence?'Combined purchase and sale: '+state.combinedMove.sequence+(state.combinedMove.equity?' ; sale equity needed: '+state.combinedMove.equity:'')+(state.combinedMove.listing?' ; sale status: '+state.combinedMove.listing:''):'',labelFilter({...state.filters,...buyerProfile.preferences}),buyerProfile.saved?'Buyer stated savings '+money(buyerProfile.saved):'',buyerProfile.monthly?'Buyer stated desired monthly budget '+money(buyerProfile.monthly):'',state.home?'Selected fictional home '+state.home.n:'',state.idxPrepared?'Previously prepared live IDX search; no listing facts or results shared with ACE.':state.results.length?'Previously displayed fictional results in order: '+state.results.slice(0,8).map(h=>h.n+' '+money(h.price)).join(', '):'',buyerProfile.pausedSearch?'Buyer asked to pause home search':'',state.mode?'Flow: '+state.mode:'',buyerProfile.localDtiUsed?'Buyer used the private DTI worksheet; figures stay local. A follow-up may ask whether buying alone or with a co-borrower, or ask about purchase timing.': '',buyerProfile.jointDtiUpdated?'Buyer completed combined worksheet; do not re-ask for co-borrower figures.': '',state.paymentPlan?.active?'A private browser payment conversation is active; the confirmed property price, down payment, rate and term if known stay local. Do not invent, assume, or re-ask those details in generic AI. A search maximum is not the selected home price.':'',sellerLookup.intent==='considering'?'Seller stated they are considering selling'+(sellerLookup.timeline?'; timeline provided: '+sellerLookup.timeline:'; timeline not yet stated'):'',sellerLookup.intent==='curious'?'Seller explicitly is only curious about value / not looking to sell. Respect this.':'',sellerLookup.facts&&Object.keys(sellerLookup.facts).length?'Seller property details already captured locally: '+Object.keys(sellerLookup.facts).join(', ')+'. Do not repeat questions about these known fields.':'',sellerLookup.systemAges?'Roof and AC age already asked and answered (possibly unknown).':'',sellerLookup.improvements?'Major improvements already asked and answered.':'',sellerLookup.cmaDisposition==='declined'?'Seller declined the CMA; respect that decision. A short acknowledgment is not a new estimate or report request. Do not restart intake or push for contacts.':'',sellerLookup.cmaDisposition==='saved'?'The requested test CMA intake was already saved; no email was sent. Do not restart intake or promise delivery.':'',sellerLookup.status==='success'?'A real RPR estimate was displayed in a private browser card; no address or amount is shared with the AI. It is not a CMA.': ''].filter(Boolean).join('; ')}
+function wantsResults(t){return (!!buyerProfile.preferences?.city&&/\b(?:show|see|browse|list|pull up|look at)\s+(?:me\s+)?(?:those|them|these|the ones|matching ones|some options)\b/i.test(t))||/(?:show|find|search|list|see|browse|look (?:for|at)|pull up|match).*?(?:home|house|properties|listing|options|matches)|^yes,? (?:show|find|list)|what.*(?:available|on the market)/i.test(t)||(state.results.length>0||state.idxPrepared)&&/pool|garage|single.story|bedroom|under \$?\d|any city/i.test(t)}
+function discoveryReply(t,a){document.body.classList.add('active-chat');state.questions.push(t);msg('you',t);if(a?.reply&&a.reply.length>0&&a.reply.includes('?')&&!/here are|found \d|matches below/i.test(a.reply))say(a.reply);else{const area=labelFilter(buyerProfile.preferences||{});let ack=area?'Got it: '+area+'. ':'Got it. ';if(buyerProfile.monthly)ack+='With your '+money(buyerProfile.monthly)+' monthly target'+(buyerProfile.saved?' and '+money(buyerProfile.saved)+' in savings':'')+', let’s work out a comfortable price before looking at listings. Is that your total monthly housing budget, including taxes and insurance?';else ack+='Before we look at homes, what monthly housing payment would feel comfortable for you?';say(ack);}suggest(['Estimate what I can afford','I already have a price range']);scrollLatest();}
+
+function routeBuyerShowing(t){
+ if(!/\b(?:schedule|book|request|arrange|set up|would like|want to|can i)\b.{0,65}\b(?:showing|tour|view it|see it|see (?:that|this|the) (?:home|house|property))\b/i.test(t)||/\b(?:what|how|why|if|would i)\b.{0,50}\b(?:showing|tour)\b/i.test(t))return false;
+ sellerTurn(t);sellerReply('Choose a property from the live search results and use its showing-request option, or contact an ADT Realty agent. Your agent will verify availability and explain any buyer agreement before touring. Nothing is booked in this conversation.',{render:box=>publicContactCard(box)});return true;
+}
+function routeBuyerPayment(t){
+ // Only a buyer payment calculation/VA question, never a general affordability,
+ // seller net or DTI question. Keep its inputs local, separate from the AI history.
+ const result=buyerPaymentDecision(t,state.paymentPlan||{},{prices:state.results.map(h=>h.price),selectedPrice:state.home?.price,rateSnapshot,money,monthly});
+ if(!result)return false;
+ state.paymentPlan=result.state;
+ q('prompt').value='';document.body.classList.add('active-chat');msg('you',t,{localOnly:true});state.topics.add('Payment estimate');
+ say(result.reply,{localOnly:true,source:result.source,render:result.card?box=>{const c=result.card,d=elem('div','data-card');d.append(elem('strong','',money(c.payment)+'/mo'),elem('small','',money(c.price)+' price · '+money(c.down)+' down · '+c.rate+'% · '+c.term+' years'+(c.program==='VA'?' · VA illustration':'')),elem('p','fine',c.notice));box.append(d)}:undefined});suggest([]);scrollLatest();return true;
+}
+function publicPrivateInput(t){return /[\w.+-]+\s*(?:@| at )\s*[\w.-]+(?:\.[a-z]{2,}| dot [a-z]{2,})|\b(?:\d{3}[-. ]?){2}\d{4}\b|\b\d{1,6}\s+(?:[NSEW]\s+)?(?:[a-z]+\s+){1,5}(?:street|st|road|rd|drive|dr|avenue|ave|lane|ln|court|ct|circle|cir|way|place|pl|trail|trl|boulevard|blvd)\b|\b(?:my name is|call me|MLS\s*(?:#|number))\b/i.test(t);}
+function privateInput(t){return publicPrivateInput(t);}
+
+function edu(t){document.body.classList.add('active-chat');state.questions.push(t);msg('you',t);if(/already.*agent|have.*agent|my agent/i.test(t))say('If you already have an agent, coordinate with them before signing anything new. The listing agent may represent the seller, not you. Your own agent can clarify the agreement and terms.');else if(/video|virtual/i.test(t))say('Watching a prerecorded listing video is different from having a buyer’s agent conduct a live virtual tour for you. Ask the agent about the written agreement and who they represent before a live tour.');else say('Attending an open house independently generally does not require a buyer agreement. An ordinary sign-in may still be requested. If a buyer’s agent is working with you on a tour, a written buyer agreement is required beforehand.');scrollLatest();}
+const defaults={afford:'What can I afford?',payment:'Estimate payment',closing:'How much are closing costs?',rates:'What are today’s mortgage rates?',financing:'How do I get financed?',representation:'Who am I meeting at the door?',compensation:'Who pays my real estate agent?',agreement:'What am I signing before a showing?',showing:'Schedule a showing',comps:'Can you send me comparables?',alerts:'Send me listing updates',text:'Continue by text',human:'Talk to a real agent'};
+let privateDtiDraft=null; // memory only, never added to dialogue, buyer profile or requests
+function localDtiCard(box,c){
+ const combined=c.mode==='combined'||Boolean(privateDtiDraft?.coIncome||privateDtiDraft?.coDebt);
+ const d=elem('div','data-card private-dti');d.append(elem('p','', combined?'If the other borrower was not included, update the private worksheet with their income and monthly debts.':'Want to see your numbers? Use the private calculator.'));
+ const show=action(d,combined?'Add co-borrower and recalculate':'Calculate my debt-to-income ratio',()=>{if(handsFree)stopHandsFree('Voice paused while you use the private worksheet. Tap Talk with ACE to resume.');
+  show.remove();d.replaceChildren();d.append(elem('strong','dti-heading',combined?'Update your combined monthly numbers':'Your monthly numbers'),elem('p','fine',combined?'Your previous entries are prefilled in this browser. Only add income and debt not included before. Enter 0 when already included. Nothing is sent to ACE or a lender.':'Enter real or example amounts here. These fields stay in this browser; ACE does not send or save them. Amounts are monthly; enter 0 if you do not have that payment.'));
+  const form=elem('form','dti-fields');const list=[['income','Gross income before taxes',null],['housing','Proposed total housing payment',c.housing??buyerProfile.monthly??null],['car','Car payments',null],['cards','Credit card minimum payments',null],['student','Student loan payments',null],['other','Other recurring debt payments',null]];if(combined)list.push(['coIncome','Additional co-borrower gross monthly income',0],['coDebt','Additional co-borrower monthly debt (car, cards, loans, etc.)',0]);
+  const inputs={};for(const [key,label,value] of list){const wrap=elem('label','dti-field'),field=elem('input');field.type='number';field.min=key==='income'?'1':'0';field.step='any';field.inputMode='decimal';field.required=true;field.autocomplete='off';field.placeholder='0';const prefill=privateDtiDraft?.[key]??value;if(prefill!==null&&Number.isFinite(prefill))field.value=String(prefill);inputs[key]=field;wrap.append(elem('span','',label),field);form.append(wrap)}
+  const next=elem('button','send','Next');next.type='submit';form.append(next);const result=elem('div','dti-result');result.setAttribute('aria-live','polite');form.addEventListener('submit',e=>{e.preventDefault();if(!form.reportValidity())return;const vals=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,Number(v.value)]));const r=calculateLocalDti(vals);if(!r)return;privateDtiDraft={...vals};buyerProfile.localDtiUsed=true;buyerProfile.jointDtiUpdated=combined;result.replaceChildren(elem('strong','',r.totalRatio.toFixed(1)+'% total debt-to-income'),elem('small','',r.housingRatio.toFixed(1)+'% housing share · '+money(r.otherDebt)+' other debt'),elem('p','fine',localDtiExplanation(r)));const a=elem('a','','How DTI works · CFPB');a.href='https://www.consumerfinance.gov/ask-cfpb/what-is-a-debt-to-income-ratio-en-1791/';a.target='_blank';a.rel='noopener noreferrer';result.append(a,elem('p','',localDtiNextQuestion(r,dialogue)));if(showDtiShortcuts(r)){const choices=elem('div','actions');action(choices,'Talk to a lender',()=>ask('I would like information about a lender introduction.'));action(choices,'I have more questions',()=>{q('prompt').focus();q('prompt').placeholder='What else would you like to know?';});result.append(choices);}else{q('prompt').placeholder='Tell ACE a little more about your plans…';}revealInConversation(result,'end')});
+  d.append(form,result);action(d,'Clear private numbers',()=>{Object.values(inputs).forEach(x=>x.value='');privateDtiDraft=null;result.replaceChildren()});requestAnimationFrame(()=>revealInConversation(d,'start'))
+ });box.append(d)
+}
+function localDtiExplanation(r){const housingAbove=r.housingRatio>31,totalAbove=r.totalRatio>43;const comparison=housingAbove||totalAbove?'For context, '+(housingAbove&&totalAbove?'both ratios are above':housingAbove?'the housing ratio is above':'the total debt ratio is above')+' the common FHA manual-underwriting reference (31% housing / 43% total debt). That is not a loan decision. You could explore a lower monthly target, ways to reduce recurring debt, or explore whether buying with a co-borrower is part of your plans. Loan programs vary.':'These figures are a useful starting point. The common FHA manual-underwriting reference is 31% housing / 43% total debt, but loan programs vary; ratios do not establish qualification. Lenders also review credit, income, debt and assets.';return comparison}
+function showDtiShortcuts(r){return r.totalRatio<65;}
+function localDtiNextQuestion(r,history=[]){const timingKnown=history.some(x=>x.role==='user'&&/(?:in|within|over the next)\s+(?:\d+|a|one|two|three|six|twelve)\s*(?:month|week|year)|(?:this|next)\s+(?:spring|summer|fall|winter|year|month)|lease (?:ends|expires)|not in a rush/i.test(x.content||''));if(r.totalRatio>43||r.housingRatio>31){const borrowerKnown=history.some(x=>x.role==='user'&&/(?:buying|purchase|buy) (?:alone|on my own|with)|co.borrower|co.signer|my spouse|my partner/i.test(x.content||''));if(!borrowerKnown&&r.totalRatio>=65)return 'That is a high ratio compared with the usual reference. Are you planning to purchase on your own, or with a co-borrower contributing income? We can work through your situation and timeline together.';return timingKnown?'Would you consider a lower monthly housing payment, or would you like to talk through ways to reduce your monthly debts? We can keep exploring together.':'How soon are you hoping to buy? If your timing is flexible, we can talk through ways to lower your monthly debts or adjust the housing budget before you move. You can keep asking questions.'}return 'Would you like to talk to a lender, or do you have other questions? We can keep exploring financing, timing, or homes at your pace.'}
+function calculateLocalDti(v){const {income,housing,car,cards,student,other,coIncome=0,coDebt=0}=v;if(![income,housing,car,cards,student,other,coIncome,coDebt].every(Number.isFinite)||income<=0||[housing,car,cards,student,other,coIncome,coDebt].some(x=>x<0))return null;const otherDebt=car+cards+student+other+coDebt,totalIncome=income+coIncome;return {housingRatio:100*housing/totalIncome,totalRatio:100*(housing+otherDebt)/totalIncome,otherDebt}}
+function renderIdxLink(box,criteria){
+ const r=globalThis.ACE_IDX_LINK.link(criteria);if(r.error){box.append(elem('p','fine',r.error));return;}
+ state.mode='search';state.topics.add('Home search');state.filters={...r.criteria};state.results=[];state.home=null;state.idxPrepared=true;
+ if(!idxEmbedded){const a=elem('a','', 'Open live home search');a.href=r.url;a.target='_blank';a.rel='noopener noreferrer';box.append(a);}
+ box.append(elem('p','fine',labelFilter(r.criteria)+' · Live listings are displayed by ADT Realty.'));
+ if(widgetMode)window.parent.postMessage({type:'ace-widget-idx-link',criteria:r.criteria},location.origin);
+}
+function renderCards(box,cards){
+ for(const c of (Array.isArray(cards)?cards:[])){
+ if(c.type==='idx-link'&&idxMode){renderIdxLink(box,c.criteria);continue;}
+ if(c.type==='homes'&&idxMode){const r=globalThis.ACE_IDX_LINK.link(c.criteria);if(r.error)box.append(elem('p','fine',r.error));else renderIdxLink(box,r.criteria);continue;}
+ if(c.type==='homes'){
+  state.mode='search';state.topics.add('Home search');state.filters={...c.criteria};state.results=Array.isArray(c.homes)?c.homes:[];
+  if(widgetMode){window.parent.postMessage({type:'ace-widget-homes',criteria:c.criteria||{},homes:state.results},location.origin);box.append(elem('p','fine',state.results.length+' fictional property '+(state.results.length===1?'match':'matches')+' shown on the main page.'));continue;}
+  const list=elem('div','homes');for(const [i,h] of state.results.entries()){const item=elem('div','home'),meta=elem('div');meta.append(elem('strong','',(i+1)+'. '+h.n+' · '+h.city),elem('span','',money(h.price)+' · '+h.beds+' beds · '+h.garage+' car · '+h.pool+' pool'));const buttons=elem('div','home-controls');action(buttons,'Ask about this home',()=>{state.home=h;ask('Tell me more about '+h.n)});action(buttons,'Estimate payment',()=>{state.home=h;ask('Estimate the payment on '+h.n)});item.append(meta,buttons);list.append(item)}
+  if(!state.results.length)list.append(elem('p','fine','No fictional sample matches with those criteria.'));
+  box.append(list,elem('p','fine',c.notice||'Sample homes only.'));
+ }else if(c.type==='home'&&c.home){
+  state.home=c.home;state.topics.add('Property inquiry');let h=c.home,d=elem('div','data-card');d.append(elem('strong','',money(h.price)),elem('small','',h.n+' · '+h.city+' · '+h.beds+' beds · '+h.sq+' sq ft · '+h.garage+'-car garage · '+h.pool+' pool'),elem('p','fine',c.notice));box.append(d);
+ }else if(c.type==='rates'){
+  state.topics.add('Mortgage rates');const d=elem('div','data-card rate-row');for(const [k,v] of [['30-year fixed',c.long],['15-year fixed',c.short]]){const a=elem('div');a.append(elem('small','',k),elem('strong','',Number(v).toFixed(2)+'%'));d.append(a)}const a=elem('a','','Freddie Mac PMMS · '+c.date);a.href='https://www.freddiemac.com/pmms';a.target='_blank';a.rel='noopener noreferrer';box.append(d,a,elem('p','fine',c.notice));
+ }else if(c.type==='payment'||c.type==='afford'||c.type==='closing'){
+  state.topics.add(c.type==='payment'?'Payment estimate':c.type==='afford'?'Affordability':'Closing costs');state.finance={...state.finance,...c};const d=elem('div','data-card');
+  if(c.type==='payment')d.append(elem('strong','',money(c.payment)+'/mo'),elem('small','',money(c.price)+' price · '+money(c.down)+' down · '+c.rate+'% · '+c.term+' years'));
+  if(c.type==='afford')d.append(elem('strong','',money(c.price)),elem('small','',money(c.budget)+' monthly budget · '+money(c.extra)+' other costs · '+money(c.down)+' down · '+c.rate+'% · '+c.term+' years'));
+  if(c.type==='closing')d.append(elem('strong','',money(c.low)+' – '+money(c.high)),elem('small','',money(c.price)+' example purchase price'));
+  d.append(elem('p','fine',c.notice));box.append(d);
+ }else if(c.type==='local-dti'){localDtiCard(box,c);
+ }else if(c.type==='dti'){
+  state.topics.add('Debt-to-income');const d=elem('div','data-card');d.append(elem('strong','',c.totalRatio+'% total debt-to-income'),elem('small','',c.housingRatio+'% housing share · '+money(c.housing)+' housing · '+money(c.otherDebt)+' other debt · '+money(c.grossMonthly)+' gross monthly income'),elem('p','fine',c.notice));const a=elem('a','','How DTI works · CFPB');a.href='https://www.consumerfinance.gov/ask-cfpb/what-is-a-debt-to-income-ratio-en-1791/';a.target='_blank';a.rel='noopener noreferrer';d.append(a);box.append(d);
+ }else if(c.type==='public-help'){box.append(elem('p','fine',c.notice));publicContactCard(box);
+ }else if(c.type==='request'){
+  state.topics.add(c.kind);if(c.home){const h=homes.find(x=>x.n===c.home);if(h)state.home=h}if(c.when)state.showing=c.when;const d=elem('div','data-card');d.append(elem('p','',c.notice));action(d,'Review '+c.kind.toLowerCase(),()=>widgetMode&&c.kind==='Showing request'?ask('I’d like to set up a showing'):openHandoff(c.kind));box.append(d);
+ }
+ }
+}
+// Real seller estimator, distinct from the sample IDX search and CRM preview.
+let sellerLookup={stage:null,status:null,partial:'',address:'',cancel:null,known:false,facts:{},detailKey:null,systemAges:'',roofAnswered:false,acAnswered:false,upgradesAnswered:false,intent:'unknown',timeline:'',cmaDisposition:'unknown'};
+function resetSellerEstimate(){if(sellerLookup.cancel)sellerLookup.cancel();sellerLookup={stage:null,status:null,partial:'',address:'',cancel:null,known:false,facts:{},detailKey:null,systemAges:'',roofAnswered:false,acAnswered:false,upgradesAnswered:false,intent:'unknown',timeline:'',cmaDisposition:'unknown'};}
+function sellerTurn(text){q('prompt').value='';document.body.classList.add('active-chat');msg('you',text,{localOnly:true});scrollLatest();}
+function sellerReply(text,opts={}){say(text,{...opts,localOnly:true});if(!opts.keepEstimateVisible)scrollLatest();}
+function revealEstimateResult(frame){
+ requestAnimationFrame(()=>{
+  const pane=q('conversation');if(!pane||!frame?.isConnected)return;
+  // Give the authorized estimate priority over the following CMA invitation.
+  const r=frame.getBoundingClientRect(),p=pane.getBoundingClientRect(),top=pane.scrollTop+r.top-p.top;
+  const end=pane.lastElementChild?.getBoundingClientRect().bottom??r.bottom;
+  const total=end-r.top+18;
+  // If result and follow-up fit, show both; otherwise align the card's top,
+  // rather than clipping its headline figure while jumping to the last reply.
+  const target=total<=pane.clientHeight?Math.min(top-6,pane.scrollTop+end-p.bottom+12):top-6;
+  pane.scrollTo({top:Math.max(0,target),behavior:'instant'});
+ });
+}
+function sellerWaiting(flag){busy=flag;const button=q('composer').querySelector('button[type=submit]');button.disabled=flag;button.textContent=flag?'Looking up…':'Send';}
+function openRprLookup(){publicSellerHelp('estimate');}
+function wantsCmaRequest(t){
+ if(sellerCmaOfferDecision(t)==='decline'||/\b(?:want to know what|want to know how|what is|what does|tell me about|how do you)\b/i.test(t)&&!/\b(?:prepare|send|create|make|request)\b/i.test(t))return false;
+ return /\b(?:cma|comps|comparables|comparable sales|market analysis|comp request)\b/i.test(t)&&/\b(?:want|need|please|request|prepare|make|send|get|do|provide|would like|can you|could you)\b/i.test(t)&&!/^\s*(?:what (?:is|are)|how (?:do|does)|why)\b/i.test(t);
+}
+function publicSellerHelp(kind){
+ const p=sellerLookup;p.stage=null;p.address='';p.partial='';p.cma=null;p.agentReview=null;p.known=true;p.cmaDisposition='held';
+ sellerReply(kind==='estimate'?'I can explain how home values work. For an actual estimate, use ADT Realty’s home-value section. No address or valuation is sent by this conversation.':'A detailed CMA needs verified comparable sales and your home’s condition. You can request help directly from ADT Realty if you choose. No report has been requested or emailed here.',{render:box=>publicContactCard(box,kind)});
+}
+async function routeCmaAgentReview(){return false;}
+function handleCmaTurn(){return false;}
+function handleSellerEstimate(t){
+ const p=sellerLookup;
+ if(wantsSellerEstimate(t,p.known)){sellerTurn(t);publicSellerHelp('estimate');return true;}
+ if(wantsCmaRequest(t)){sellerTurn(t);publicSellerHelp('cma');return true;}
+ return false;
+}
+
+function sellerBrainPause(goal='other'){
+ sellerLookup.stage=null;sellerLookup.detailKey=null;sellerLookup.pendingAddress='';sellerLookup.brainGoal=goal;
+ if(goal==='buyer'){sellerLookup.known=false;sellerLookup.partial='';}
+}
+function askSellerAddressBrain(){publicSellerHelp('estimate');}
+function sellerLocalAddressTurn(){return false;}
+function renderSellerProceeds(box){
+ const card=elem('div','data-card');card.append(elem('strong','','Estimate your seller net'),elem('p','fine','Enter your own figures. This is a plain estimate, not a settlement statement; nothing is stored or shared.'));
+ const fields=[['Sale price','0'],['Mortgage and other payoffs','0'],['Negotiated brokerage compensation','0'],['Closing costs, credits and other expenses','0']];
+ const inputs=fields.map(([label,placeholder])=>{const wrap=elem('label','fine',label);const input=elem('input','');input.type='number';input.min='0';input.step='0.01';input.placeholder=placeholder;input.inputMode='decimal';input.setAttribute('aria-label',label);input.style.cssText='display:block;width:100%;padding:8px;max-width:100%;margin-bottom:8px';wrap.append(input);card.append(wrap);return input;});
+ const out=elem('p','fine','Enter each amount (use zero only if it truly does not apply).');action(card,'Calculate estimated net',()=>{
+  if(inputs.some(input=>!input.value.trim()||!Number.isFinite(Number(input.value))||Number(input.value)<0)){out.textContent='Please enter each amount, including zero where appropriate.';return;}
+  const [price,payoff,comp,other]=inputs.map(input=>Number(input.value));
+  if(price<=0){out.textContent='Please enter a positive estimated sale price.';return;}
+  out.textContent='Estimated net: '+money(price-payoff-comp-other)+'. Actual proceeds depend on final contract and closing figures.';
+ });
+ card.append(out);box.append(card);
+}
+async function routeSellerBrain(t){
+ if(!widgetMode)return 'generic';
+ const p=sellerLookup;
+ if((p.known||p.stage)&&sellerConsentHold(t)){sellerTurn(t);sellerBrainPause('seller');sellerReply('Of course. No email or follow-up. We can keep talking here.');return 'handled';}
+ if(wantsSellerEstimate(t,p.known)){sellerTurn(t);publicSellerHelp('estimate');return 'handled';}
+ if(wantsCmaRequest(t)){sellerTurn(t);publicSellerHelp('cma');return 'handled';}
+ if(!sellerBrainShouldPlan(t,p,widgetMode))return 'generic';
+ const packet=sellerBrainPacket(t,p);if(!packet||!aiMode)return 'generic';
+ packet.context.education=true;
+ let plan=null;sellerWaiting(true);
+ try{const r=await fetch('/ask-ace/full/api/seller-brain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(packet)});if(r.ok)plan=validatedSellerPlan(await r.json());}catch{}finally{sellerWaiting(false);}
+ if(!plan||plan.action!=='answer'||!plan.reply)return 'generic';
+ sellerTurn(t);sellerReply(plan.reply);return 'handled';
+}
+
+async function routeDay2Education(t){
+ const brain=globalThis.ACE_DAY2_PLAYBOOK,p=sellerLookup;
+ if(!(brain?.wantsEducation(t)||globalThis.ACE_DAY3_PLAYBOOK?.wantsEducation(t))||!aiMode||['lookup','cmaEmail','cmaName','cmaReview'].includes(p.stage)||privateInput(t)||sellerConsentHold(t))return false;
+ const packet=sellerBrainPacket(t,p);if(!packet)return false;
+ // Only private-safe redacted data, the educational topic(s), and already captured flags.
+ // Even if the model tries to start an action, this detour has no authority.
+ const topics=[...brain.likelyTopics(t),...(globalThis.ACE_DAY3_PLAYBOOK?.likelyTopics(t)||[])];
+ const prior=state.adviceTopics||[];
+ packet.context.education=true;packet.context.educationTopics=topics;packet.context.adviceTopics=[...new Set([...prior,...topics])].slice(-5);
+ sellerWaiting(true);
+ let reply='';
+ try{
+  const r=await fetch('/ask-ace/full/api/seller-brain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(packet)});
+  if(r.ok){const plan=validatedSellerPlan(await r.json());if(plan?.action==='answer')reply=plan.reply;}
+ }catch{}finally{sellerWaiting(false);}
+ if(!reply||/\b(?:I(?:'ve| have| just)?|we(?:'ve| have| just)?)\s+(?:already\s+)?(?:sent|emailed|submitted|booked|scheduled|created a lead)\b|\b(?:your email|your phone number)\b/i.test(reply)){sellerTurn(t);sellerReply('I couldn’t get a reliable answer to that question just now. Could you try asking it again?');return true;}
+ state.adviceTopics=packet.context.adviceTopics;
+ state.lastAdvice={topics:packet.context.educationTopics,reply};
+ const explicitSeller= /\b(?:i|we)(?:.m| am| are|.re| might| want| need| plan| would like| intend| have to| will|.ll| should)\b.{0,60}\b(?:sell|selling)\b.{0,65}\b(?:my|our|current|home|house|property|in six months|later this year)\b/i.test(t);
+ if(explicitSeller||topics.includes('D2-20')){const remembered=rememberSellerContext(t,p);p.intent=remembered.intent;p.timeline=remembered.timeline;if(p.intent==='considering')p.known=true;}
+ sellerTurn(t);sellerReply(reply);return true;
+}
+async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
+ const t=String(raw||'').trim();if(!t||busy)return;
+ if(publicPrivateInput(t)){q('prompt').value='';document.body.classList.add('active-chat');msg('you','[Personal or listing detail not sent]',{localOnly:true});sellerReply('Please don’t enter personal contact information, a full property address or listing number here. Use the ADT Realty website to view a listing or contact us directly if you choose. Nothing was submitted.',{render:box=>publicContactCard(box)});return;}
+ if(widgetMode){const revised=rememberSellerContext(t,sellerLookup);sellerLookup.intent=revised.intent;sellerLookup.timeline=revised.timeline;if(sellerLookup.agentReview&&await routeCmaAgentReview(t))return;}
+ const lastAdvice=state.lastAdvice;state.lastAdvice=null;
+ const comparisonReply=globalThis.ACE_DAY3_PLAYBOOK?.cmaComparisonContinuation(t,lastAdvice);
+ if(widgetMode&&comparisonReply&&!sellerLookup.stage&&!privateInput(t)&&!sellerConsentHold(t)){sellerTurn(t);sellerReply(comparisonReply);return;}
+ if(widgetMode){
+  const policy=globalThis.ACE_DAY2_PLAYBOOK.activeListingDecision(t,state.activeListingAdvice);
+  state.activeListingAdvice={active:policy.active,inAdvice:policy.inAdvice,turns:policy.turns};
+  if(policy.handled&&!sellerLookup.stage){sellerTurn(t);sellerReply(policy.reply);return;}
+ }
+ const bbaEducation=globalThis.ACE_DAY3_PLAYBOOK?.buyerAgreementRequirementReply(t);
+ if(bbaEducation&&!['lookup','cmaEmail','cmaName','cmaReview'].includes(sellerLookup.stage)&&!privateInput(t)&&!sellerConsentHold(t)){sellerTurn(t);sellerReply(bbaEducation,{source:{label:'Arizona REALTORS®: written buyer agreements',url:'https://www.aaronline.com/thegreateight/'}});state.topics.add('Buyer-broker agreement');dialogue.push({role:'user',content:'Asked whether a buyer agreement is required to browse or tour.'},{role:'assistant',content:bbaEducation});return;}
+ if(widgetMode&&(explicitOwnerValuation(t)||wantsCmaRequest(t))&&!sellerConsentHold(t)){sellerTurn(t);publicSellerHelp(explicitOwnerValuation(t)?'estimate':'cma');return;}
+ if(widgetMode&&await routeDay2Education(t))return;
+ // A direct rate or DTI educational question interrupts a stale buyer
+ // showing, while leaving genuine private seller intake and approvals alone.
+ if(widgetMode&&!sellerLookup.stage&&!state.paymentPlan?.active&&standaloneRateQuestion(t)){
+  if(state.showingDraft)state.showingDraft={...state.showingDraft,active:false};
+  sellerTurn(t);
+  const is15=/\b15[ -]year\b/i.test(t),is30=/\b30[ -]year\b/i.test(t),age=Math.floor((Date.now()-Date.parse(rateSnapshot.date))/86400000);
+  const values=is15&&!is30?'15-year fixed '+rateSnapshot.short.toFixed(2)+'%':is30&&!is15?'30-year fixed '+rateSnapshot.long.toFixed(2)+'%':'30-year fixed '+rateSnapshot.long.toFixed(2)+'% and 15-year fixed '+rateSnapshot.short.toFixed(2)+'%';
+  sellerReply((age>8?'The stored national average is dated ':'The latest national average I have is from ')+rateSnapshot.date+': '+values+'. Your lender’s quote may differ. Are you planning to buy or refinance?',{source:{label:'Freddie Mac weekly national average · '+rateSnapshot.date,url:rateSnapshot.url}});return;
+ }
+ // Consider a combined buy/sell dependency before a single-purpose funnel.
+ // Preserve active private intake and explicit consent gates; never use this
+ // conversational branch to create records or trigger tools.
+ if(widgetMode&&!sellerLookup.stage&&!state.showingDraft?.active&&!state.paymentPlan?.active){
+  const combined=combinedMoveDecision(t,state.combinedMove||{});state.combinedMove=combined.state;
+  if(combined.handled){sellerTurn(t);sellerReply(combined.reply);return;}
+  const advice=adtAdviceDecision(t,{localDtiUsed:buyerProfile.localDtiUsed});
+  if(advice){rememberBuyer(t);sellerTurn(t);
+   const opts=advice.tool==='proceeds'?{render:renderSellerProceeds}:advice.tool==='dti'||advice.tool==='combined-dti'?{render:box=>localDtiCard(box,{housing:buyerProfile.monthly??null,mode:advice.tool==='combined-dti'?'combined':undefined})}:{};
+   // Only non-sensitive intent/context is retained; never save private inputs.
+   sellerReply(advice.reply,opts);return;
+  }
+ }
+ if(widgetMode&&routeBuyerShowing(t))return;const remembered=rememberSellerContext(t,sellerLookup);sellerLookup.intent=remembered.intent;sellerLookup.timeline=remembered.timeline;if((sellerLookup.intent==='considering'||sellerLookup.intent==='curious')&&sellerLookup.brainGoal!=='buyer')sellerLookup.known=true;if(sellerLookup.known&&!sellerLookup.address&&(!sellerLookup.stage||sellerLookup.stage==='address'))sellerLookup.facts=collectSellerFacts(t,sellerLookup.facts||{});const routed=await routeSellerBrain(t);if(routed==='handled')return;if(routed!=='generic'&&handleSellerEstimate(t))return;rememberBuyer(t);if(widgetMode&&routeBuyerPayment(t))return;
+ if(/(?:not ready|not looking|don.t want|no longer|stop|rather not).*?(?:home|house|listing|look)/i.test(t)){state.mode=null;buyerProfile.pausedSearch=true;}
+ else if(wantsResults(t))buyerProfile.pausedSearch=false;
+ if(!aiMode){
+  const publicAnswer=globalThis.ACE_PUBLIC_ANSWERS?.reply(t);if(publicAnswer){sellerTurn(t);sellerReply(publicAnswer);return;}
+  if(/\b(?:looking to sell|thinking about selling|considering selling|planning to sell|want to sell|i need to sell)\b/i.test(t)&&!wantsResults(t)){sellerTurn(t);sellerReply('Got it. Would you like to understand the selling process, your home’s value, or your estimated net proceeds?');return;}
+  const last=dialogue.at(-1);if(/^(?:yes|sure|okay|ok|go ahead|sounds good|yeah|yep|please do)[.! ]*$/i.test(t)&&last?.role==='assistant'&&/would you like to see homes matching those preferences/i.test(last.content)&&buyerProfile.preferences?.city){sellerTurn(t);search(t);return;}
+  if(/^(?:buy|buying|sell|selling|both|general(?: real estate)?(?: questions?)?|i(?:'m| am) (?:thinking about|looking to|want to|considering) sell(?:ing)? (?:my |a |our )?(?:home|house|property)|i(?:'m| am) looking to buy (?:a )?(?:home|house))[.! ]*$/i.test(t)){
+   sellerTurn(t);sellerReply(/sell/i.test(t)?'Got it. Would you like to understand the selling process, the value of your home, or your potential proceeds?':/^buy/i.test(t)||/buy/i.test(t)?'Of course. Are you beginning to explore, working out your budget, or ready to search homes?':'Absolutely. What would you like to know?');return;}
+  if(wantsResults(t)&&!buyerProfile.pausedSearch){document.body.classList.add('active-chat');state.questions.push(t);msg('you',t);search(t);return;}
+  guidedAsk(t);return;
+ }
+ if(privateInput(t)){guidedAsk(t);return;} // local-only name and contact capture
+ busy=true;q('composer').querySelector('button[type=submit]').disabled=true;q('composer').querySelector('button[type=submit]').textContent='Thinking…';q('prompt').value='';q('voiceStatus').textContent='ACE is thinking…';const start=performance.now();
+ document.body.classList.add('active-chat');const history=dialogue.slice(-12);state.questions.push(t);msg('you',t);scrollLatest();
+ try{
+ const r=await fetch('/ask-ace/full/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:t,context:contextSummary(),history,ui:widgetMode?'widget':'buyer',idx:idxMode,idxEmbedded,profile:{monthly:buyerProfile.monthly,saved:buyerProfile.saved,paused:buyerProfile.pausedSearch,preferences:buyerProfile.preferences}})});
+ if(!r.ok)throw Error('unavailable');const a=await r.json();
+ if(typeof a.reply!=='string'||!a.reply.trim())throw Error('empty reply');
+ say(a.reply,{render:box=>renderCards(box,a.cards)});suggest([]);scrollLatest();if(!widgetMode&&a.cards?.some(c=>c.type==='request'&&c.kind==='Showing request')&&/(?:i (?:would like|want) to (?:see|tour|view)|schedule|book|request).*(?:it|home|house|property|tour|showing|viewing)/i.test(t)&&!/not ready|don.t want|rather not|if i|what happens/i.test(t))openHandoff('Showing request');
+ if(!handsFree)q('voiceStatus').textContent='AI response in '+((performance.now()-start)/1000).toFixed(1)+'s';
+ }catch{q('voiceStatus').textContent='Live AI temporarily unavailable.';say('Sorry, I couldn’t get a live response just now. Please try again.',{choices:[['Retry',()=>ask(t)]]});scrollLatest()}
+ finally{busy=false;q('composer').querySelector('button[type=submit]').disabled=false;q('composer').querySelector('button[type=submit]').textContent='Send'}
+}
+fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{if(x?.enabled){aiMode=true;q('aiBadge').textContent=idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
+q('composer').onsubmit=e=>{e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);ask(value)};
+q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);ask(value)}};
+document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));
+q('summaryBtn').onclick=()=>openHandoff('Buyer brief');q('humanBtn').onclick=()=>openHandoff('Agent introduction');
+q('restart').onclick=()=>{resetSellerEstimate();stopHandsFree();stopDictation(true);dialogue=[];nextAck='';buyerProfile={};privateDtiDraft=null;state={name:'',questions:[],filters:{},results:[],mode:null,finance:{},topics:new Set(),home:null,requested:null,contact:{},pending:null,share:false,sms:false};q('conversation').replaceChildren();q('prompt').value='';document.body.classList.remove('active-chat');suggest(['What are today’s interest rates?','What can I afford?','Where do I get financed?','Find a home with a pool']);window.scrollTo(0,0)};
+q('listen').onclick=()=>{voice=!voice;q('listen').setAttribute('aria-pressed',String(voice));q('voiceStatus').textContent=voice?'Spoken replies are enabled using your device voice.':'Spoken replies off.';if(!voice)cancelAceSpeech();if(voice&&!window.speechSynthesis){voice=false;q('listen').setAttribute('aria-pressed','false');q('voiceStatus').textContent='Speech playback is not available in this browser.'}};
+let recognition=null,recordTimer=null,voiceEpoch=0;
+function micUI(active){q('mic').setAttribute('aria-pressed',String(active));q('mic').setAttribute('aria-label',active?'Stop dictation':'Speak to ACE');q('mic').querySelector('span').textContent=active?'Stop':'Speak';}
+function stopDictation(abort=false){if(!recognition)return;const rec=recognition;if(abort){recognition=null;++voiceEpoch;clearTimeout(recordTimer);micUI(false);try{rec.abort()}catch{};return;}try{rec.stop()}catch{recognition=null;clearTimeout(recordTimer);micUI(false)}}
+q('mic').onclick=()=>{
+ if(handsFree)stopHandsFree();
+ if(recognition){stopDictation();return;}
+ const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!Rec){q('voiceStatus').textContent='This browser does not support dictation. Use the keyboard microphone or type here.';return;}
+ if(window.speechSynthesis)speechSynthesis.cancel();
+ const epoch=++voiceEpoch;const original=q('prompt').value.trim();let got=false,error=false;
+ try{
+ const rec=new Rec();recognition=rec;rec.lang='en-US';rec.interimResults=true;rec.continuous=true;micUI(true);
+ q('voiceStatus').textContent='Starting microphone… browser voice processing may be remote.';
+ rec.onstart=()=>{if(epoch!==voiceEpoch)return;q('voiceStatus').textContent='Listening… speak naturally. Tap Stop when you’re done.';recordTimer=setTimeout(()=>stopDictation(),45000);};
+ rec.onresult=e=>{if(epoch!==voiceEpoch)return;const parts=[];for(let i=0;i<e.results.length;i++){const part=e.results[i][0]?.transcript;if(part)parts.push(part.trim());}if(parts.length){got=true;q('prompt').value=[original,...parts].filter(Boolean).join(' ');q('voiceStatus').textContent='Listening… tap Stop when finished, then review and Send.';}};
+ rec.onerror=e=>{if(epoch!==voiceEpoch)return;error=true;const reason=e.error;q('voiceStatus').textContent=reason==='not-allowed'||reason==='service-not-allowed'?'Microphone permission is blocked. Allow the microphone in your browser or type instead.':reason==='no-speech'?'No speech detected. Try again or type.':reason==='audio-capture'?'No microphone available. Check your microphone or type.':'Voice recognition interrupted. Try again or type.';};
+ rec.onend=()=>{if(epoch!==voiceEpoch)return;recognition=null;clearTimeout(recordTimer);micUI(false);if(!error)q('voiceStatus').textContent=got?'Transcription ready. Edit if needed, then Send.':'No speech received. Tap Speak to try again.';if(got)q('prompt').focus();};
+ rec.start();
+ }catch{recognition=null;clearTimeout(recordTimer);micUI(false);q('voiceStatus').textContent='The microphone could not start. You can type instead.';}
+};
+// Buyer-controlled, half-duplex browser voice loop; no provider-specific speech API or recorded audio storage.
+let handsFree=false,hfRec=null,hfEpoch=0,hfTimer=null,hfSpeech=null,hfStart=0,hfIdleSince=0;
+let hfSettleTimer=null,hfCarry='',hfLastSpeechAt=0;
+const jeremyEnabled=false;let hfAudioURL=null,hfVoiceAbort=null,voiceChars=0,widgetGreetingActive=false,widgetWelcomePlayed=false,widgetVoiceRequestNonce=0;
+const VOICE_SESSION_LIMIT=1000;
+// Device voice only; no paid voice provider is available on this page.
+function cancelAceSpeech(){
+ if(hfVoiceAbort){hfVoiceAbort.abort();hfVoiceAbort=null;}
+ if(hfSpeech?.pause){hfSpeech.pause();hfSpeech.src='';}
+ if(hfAudioURL){URL.revokeObjectURL(hfAudioURL);hfAudioURL=null;}
+ if(window.speechSynthesis)try{speechSynthesis.cancel()}catch{};hfSpeech=null;
+}
+// Screen stays available during an active, user-started voice session only.
+let screenWakeLock=null,screenWakeEpoch=0;
+async function requestAceWakeLock(){
+ const token=++screenWakeEpoch;
+ if(!handsFree||document.hidden||!globalThis.navigator?.wakeLock?.request)return;
+ if(screenWakeLock&&!screenWakeLock.released)return;
+ try{
+  const sentinel=await navigator.wakeLock.request('screen');
+  if(!handsFree||document.hidden||token!==screenWakeEpoch){await sentinel.release().catch(()=>{});return;}
+  screenWakeLock=sentinel;
+  sentinel.addEventListener?.('release',()=>{if(screenWakeLock===sentinel)screenWakeLock=null;});
+ }catch{/* Unsupported browser or OS denial must not interrupt ACE. */}
+}
+function releaseAceWakeLock(){
+ ++screenWakeEpoch;const sentinel=screenWakeLock;screenWakeLock=null;
+ if(sentinel&&!sentinel.released)Promise.resolve(sentinel.release()).catch(()=>{});
+}
+function stopHandsFree(message='Hands-free conversation off.'){
+ handsFree=false;releaseAceWakeLock();++hfEpoch;clearTimeout(hfTimer);clearTimeout(hfSettleTimer);hfTimer=null;hfSettleTimer=null;hfCarry='';hfLastSpeechAt=0;const rec=hfRec;hfRec=null;if(rec)try{rec.abort()}catch{}
+ cancelAceSpeech();
+ q('handsFree').setAttribute('aria-pressed','false');q('handsFree').textContent='Talk with ACE';
+ q('voiceStatus').textContent=message;
+}
+async function speakAce(text,opts={}){
+ if(!window.speechSynthesis)return;
+ const localVoice=opts.privateAddress?(speechSynthesis.getVoices?.()||[]).find(v=>v.localService===true&&v.lang?.toLowerCase().startsWith('en')):null;
+ const isCall=handsFree,epoch=hfEpoch;const clean=String(opts.privateAddress&&!localVoice?(opts.spokenFallback||'I’ve put what I heard in the chat.'):text).replace(/\*\*/g,'').replace(/https?:\/\/\S+/g,'source available on screen');
+ if(isCall){const rec=hfRec;hfRec=null;if(rec)try{rec.abort()}catch{};clearTimeout(hfTimer);clearTimeout(hfSettleTimer);hfSettleTimer=null;hfCarry='';hfLastSpeechAt=0;q('voiceStatus').textContent='ACE is speaking…';}
+ try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(clean);u.lang='en-US';if(localVoice)u.voice=localVoice;u.rate=1;hfSpeech=u;
+ u.onend=()=>{if(hfSpeech!==u)return;hfSpeech=null;if(isCall&&handsFree&&epoch===hfEpoch){q('voiceStatus').textContent='Opening microphone…';listenHandsFree(epoch);}};
+ u.onerror=()=>{if(hfSpeech===u)hfSpeech=null;if(isCall&&handsFree&&epoch===hfEpoch)stopHandsFree('Voice playback interrupted. Tap Talk with ACE to retry.');};
+ speechSynthesis.speak(u);
+ }catch{if(isCall)stopHandsFree('Voice playback unavailable. You can type instead.');}
+}
+// Give detailed seller answers a longer silence window; recognize multiple final segments.
+// Mobile browsers may stop a recognition session on their own. Keep its partial turn,
+// reopen the microphone during the grace period, then submit just once after silence.
+function voiceTurnPauseMs(stage){
+ return ['cmaSystems','cmaUpgrades','showingPhone'].includes(stage)?4000:['address','cmaAddress','cmaTimeline','cmaEmail','cmaName','details','showingEmail','showingName'].includes(stage)?3000:2100;
+}
+function voiceTurnText(prefix,segments){
+ return [prefix,...segments].map(v=>String(v||'').trim()).filter(Boolean).join(' ').replace(/\s+/g,' ').trim();
+}
+function finishHandsFreeTurn(epoch,text){
+ if(!handsFree||epoch!==hfEpoch)return;
+ clearTimeout(hfTimer);clearTimeout(hfSettleTimer);hfTimer=null;hfSettleTimer=null;hfCarry='';hfLastSpeechAt=0;
+ const active=hfRec;hfRec=null;if(active)try{active.abort()}catch{}
+ text=String(text||'').trim();q('prompt').value='';
+ if(!text){listenHandsFree(epoch);return;}
+ if(/^(?:stop(?: listening| conversation)?|end voice|goodbye|bye)[.! ]*$/i.test(text)){stopHandsFree();return;}
+ ask(text);
+}
+function listenHandsFree(epoch){
+ if(!handsFree||epoch!==hfEpoch)return;if(widgetGreetingActive)return;if(document.hidden||Date.now()-hfStart>300000){stopHandsFree('Voice paused. Tap Talk with ACE to resume.');return;}
+ if(busy){setTimeout(()=>listenHandsFree(epoch),50);return;}if(hfRec||hfSpeech||hfVoiceAbort)return;
+ const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Rec){stopHandsFree('Hands-free speech is not supported by this browser.');return;}
+ const prefix=hfCarry;const showingStage=typeof state!=='undefined'&&state.showingDraft?.active?({phone:'showingPhone',email:'showingEmail',name:'showingName'}[state.showingDraft.stage]):null;const pause=voiceTurnPauseMs(showingStage||sellerLookup.stage);
+ let finalText='',shown='',stopping=false,ended=false;
+ const total=()=>voiceTurnText(prefix,[shown||finalText]);
+ try{
+  const rec=new Rec();hfRec=rec;rec.lang='en-US';rec.continuous=true;rec.interimResults=true;
+  const valid=()=>handsFree&&epoch===hfEpoch&&hfRec===rec&&!ended;
+  function resetIdle(){clearTimeout(hfTimer);hfTimer=setTimeout(()=>{if(!valid())return;const t=total();if(t)finishHandsFreeTurn(epoch,t);else stopHandsFree('Voice paused after waiting. Tap Talk with ACE to resume.');},30000);}
+  function scheduleFinish(){
+   clearTimeout(hfSettleTimer);hfSettleTimer=null;
+   if(!valid()||!total())return;
+   const left=Math.max(0,pause-(Date.now()-hfLastSpeechAt));
+   hfSettleTimer=setTimeout(()=>{if(!valid())return;stopping=true;try{rec.stop();}catch{finishHandsFreeTurn(epoch,total());return;}
+    // Some browsers never deliver onend after stop. Finalize only this recognition, once.
+    hfSettleTimer=setTimeout(()=>{if(valid())finishHandsFreeTurn(epoch,total());},1000);
+   },left);
+  }
+  function completeOrResume(){
+   if(!valid())return;const t=total();ended=true;hfRec=null;clearTimeout(hfTimer);clearTimeout(hfSettleTimer);hfSettleTimer=null;
+   if(t){hfCarry=t;if(!hfLastSpeechAt)hfLastSpeechAt=Date.now();
+    if(stopping||Date.now()-hfLastSpeechAt>=pause){finishHandsFreeTurn(epoch,t);return;}
+    q('prompt').value=t;q('voiceStatus').textContent='Still listening… take your time.';
+    setTimeout(()=>{if(handsFree&&epoch===hfEpoch&&!hfRec)listenHandsFree(epoch);},40);return;
+   }
+   if(Date.now()-hfIdleSince<30000){setTimeout(()=>listenHandsFree(epoch),50);return;}
+   stopHandsFree('Voice paused after waiting. Tap Talk with ACE to resume.');
+  }
+  rec.onstart=()=>{if(!valid())return;q('voiceStatus').textContent='Listening now — speak naturally. Tap End voice to stop.';resetIdle();if(prefix)scheduleFinish();};
+  rec.onspeechstart=()=>{if(!valid()||stopping)return;clearTimeout(hfSettleTimer);hfSettleTimer=null;hfLastSpeechAt=Date.now();hfIdleSince=hfLastSpeechAt;resetIdle();};
+  rec.onspeechend=()=>{if(!valid()||stopping)return;if(total()){hfLastSpeechAt=Date.now();scheduleFinish();}};
+  rec.onresult=e=>{
+   if(!valid())return;const finals=[],all=[];
+   for(let i=0;i<e.results.length;i++){const part=(e.results[i][0]?.transcript||'').trim();if(!part)continue;all.push(part);if(e.results[i].isFinal)finals.push(part);}
+   const next=voiceTurnText('',all);finalText=voiceTurnText('',finals);
+   if(next!==shown){shown=next;hfLastSpeechAt=Date.now();hfIdleSince=hfLastSpeechAt;}
+   q('prompt').value=total();q('voiceStatus').textContent='Listening now — take your time.';resetIdle();
+   if(!stopping&&total())scheduleFinish();
+  };
+  rec.onerror=e=>{if(!valid())return;if(e.error==='no-speech'){completeOrResume();return;}
+   // A permission or hardware error is different from a short pause. Keep the displayed draft for manual Send.
+   if(total())q('prompt').value=total();stopHandsFree(e.error==='not-allowed'?'Microphone permission is blocked. Allow it in your browser to talk.':'Voice paused: '+e.error+'. Tap Talk with ACE to resume.');
+  };
+  rec.onend=()=>completeOrResume();
+  q('voiceStatus').textContent=prefix?'Still listening… take your time.':'Starting microphone… browser speech processing may be remote.';
+  rec.start();
+ }catch{if(prefix)q('prompt').value=prefix;stopHandsFree('Microphone could not start. You can type instead.');}
+}
+function startHandsFree(){
+ if(handsFree)return;
+ if(!aiMode){q('voiceStatus').textContent='Live AI is not available yet. Please try again.';return;}
+ if(!(window.SpeechRecognition||window.webkitSpeechRecognition)||!window.speechSynthesis){q('voiceStatus').textContent='Hands-free voice is not supported in this browser. Try Chrome or use typing.';return;}
+ stopDictation(true);cancelAceSpeech();handsFree=true;requestAceWakeLock();const epoch=++hfEpoch;hfCarry='';hfLastSpeechAt=0;hfStart=Date.now();hfIdleSince=hfStart;q('handsFree').setAttribute('aria-pressed','true');q('handsFree').textContent='End voice';
+ if(!dialogue.length&&!widgetWelcomePlayed){document.body.classList.add('active-chat');say(widgetMode?'Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?':'Hi, I’m ACE, your ADT Realty Arizona homebuying concierge. How can I help with your home search today?');scrollLatest();}
+ else listenHandsFree(epoch);
+}
+q('handsFree').onclick=()=>{if(handsFree){stopHandsFree();return;}startHandsFree();};
+function localTestChatText(){
+ const lines=[...q('conversation').querySelectorAll('.message')].map(row=>{
+  const body=row.querySelector('.bubble > p');return body?(row.classList.contains('you')?'You: ':'ACE: ')+body.textContent.trim():'';
+ }).filter(Boolean);
+ return ['Ask ACE conversation (visible replies only).',...lines].join('\n\n');
+}
+if(widgetMode){
+ q('copyTestChat').hidden=false;
+ q('copyTestChat').onclick=()=>{if(handsFree)stopHandsFree('Voice paused for chat review.');q('testChatText').value=localTestChatText();q('testChatCopyStatus').textContent='Review the transcript before sharing it.';q('testChatDialog').showModal();};
+ q('closeTestChat').onclick=()=>q('testChatDialog').close();
+ q('copyReviewedTestChat').onclick=async()=>{const field=q('testChatText');try{await navigator.clipboard.writeText(field.value);q('testChatCopyStatus').textContent='Copied. Paste it into your conversation with Nigel.';}catch{field.focus();field.select();q('testChatCopyStatus').textContent='Select and copy the text, then paste it into your conversation with Nigel.';}};
+ q('testChatDialog').addEventListener('close',()=>{q('testChatText').value='';});
+}
+
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&handsFree)stopHandsFree('Voice paused when you left this tab.');});window.addEventListener('pagehide',()=>{if(handsFree)stopHandsFree();});
+if(widgetMode){q('intro').querySelector('h1').textContent='Welcome to ADT Realty';q('intro').querySelector('.lead').textContent='Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?';q('intro').querySelector('.name-line').textContent='Talk with ACE or type your answer.';q('prompt').placeholder='Speak or type here…';q('humanBtn').textContent='Talk with an ADT agent';}
+window.addEventListener('message',e=>{
+ if(!widgetMode||e.origin!==location.origin||e.source!==window.parent)return;
+ if(e.data?.type==='ace-widget-greeting-start'){widgetGreetingActive=true;widgetWelcomePlayed=true;q('voiceStatus').textContent='ACE is welcoming you…';if(!dialogue.length)dialogue.push({role:'assistant',content:'Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?'});}
+ if(e.data?.type==='ace-widget-greeting-end'){widgetGreetingActive=false;if(handsFree)listenHandsFree(hfEpoch);else q('voiceStatus').textContent='Talk with ACE or type your answer.';}
+ if(e.data?.type==='ace-widget-start-voice'){if(e.data.skipGreeting===true)widgetWelcomePlayed=true;const nonce=++widgetVoiceRequestNonce;if(!aiMode){let tries=0;const attempt=()=>{if(handsFree||nonce!==widgetVoiceRequestNonce)return;if(aiMode){startHandsFree();return;}if(++tries<20)setTimeout(attempt,200);};attempt();}else startHandsFree();}
+ if(e.data?.type==='ace-widget-home-selected'){const h=state.results.find(h=>h.n===e.data.name);if(h&&!busy){state.home=h;ask('Tell me more about '+h.n);}}
+ if(e.data?.type==='ace-widget-close'){++widgetVoiceRequestNonce;widgetGreetingActive=false;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);cancelAceSpeech();}
+});
+suggest(['What are today’s interest rates?','What can I afford?','Where do I get financed?','Find a home with a pool']);

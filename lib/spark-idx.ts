@@ -2,6 +2,7 @@
 // hosting, IDX scope and the actual metadata/display profile have been verified.
 // No credential is stored in this source and no raw-feed endpoint is exposed.
 import type { SearchCriteria } from "./idx-search";
+import { publicDetailMetadata, publicDetailLabels, projectDetailFields, type PublicDetails } from "./idx-detail-fields";
 
 export type SparkProfile = {
   mlsId: string;
@@ -177,15 +178,18 @@ export async function searchSparkIdx(criteria: SearchCriteria, host: string, pag
 }
 
 // Individual listing detail is fetched only from the authorized IDX feed.
-export async function getSparkIdxDetail(key: string, host: string, fetcher: typeof fetch=fetch): Promise<{card: IdxCard; photos: string[]}|undefined> {
+export async function getSparkIdxDetail(key: string, host: string, fetcher: typeof fetch=fetch): Promise<{card: IdxCard; photos: string[]; details: PublicDetails}|undefined> {
   if (!/^\d{20,32}$/.test(key) || !allowedIdxHost(host) || process.env.VERCEL_ENV!=="production" || process.env.IDX_LIVE_ENABLED!=="1" || process.env.IDX_HOSTING_CONFIRMED!=="1") return;
   const token=process.env.SPARK_IDX_ACCESS_TOKEN, profile=parseSparkProfile(process.env.SPARK_IDX_PROFILE);
   if(!token||!profile) return;
   try {
+    const fields=await publicDetailMetadata(SPARK,token,profile.mlsId,profile.residentialType,fetcher);
     const url=new URL(SPARK+"/listings/"+key);
-    url.searchParams.set("_select",profile.displayFields.join(","));
+    url.searchParams.set("_select",[...new Set([...profile.displayFields,...fields.map(x=>x.spec.key)])].join(","));
     url.searchParams.set("_expand","Photos");
-    const res=await fetcher(url,{headers:{Authorization:"OAuth "+token,Accept:"application/json","User-Agent":"ADT Realty Arizona IDX"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)});
+    const request=()=>fetcher(url,{headers:{Authorization:"OAuth "+token,Accept:"application/json","User-Agent":"ADT Realty Arizona IDX"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)});
+    let res=await request();
+    if(!res.ok&&fields.length){url.searchParams.set("_select",profile.displayFields.join(","));res=await request();}
     if(!res.ok)return;
     const data=object(object(await res.json())?.D);
     if(data?.Success!==true||!Array.isArray(data.Results)||data.Results.length!==1)return;
@@ -203,6 +207,8 @@ export async function getSparkIdxDetail(key: string, host: string, fetcher: type
       if(pr?.ok){const pd=object(object(await pr.json())?.D);if(pd?.Success===true&&Array.isArray(pd.Results))
         photos.push(...pd.Results.slice(0,100).map(approvedPhoto).filter((v):v is string=>!!v));}
     }
-    return {card,photos:[...new Set(photos)]};
+    const labels=await publicDetailLabels(SPARK,token,profile.mlsId,fields,f||{},fetcher);
+    const details=projectDetailFields(f,fields,labels,profile.residentialType,!!card.address);
+    return {card,photos:[...new Set(photos)],details};
   }catch{return;}
 }

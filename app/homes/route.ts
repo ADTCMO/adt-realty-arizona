@@ -37,7 +37,7 @@ export async function GET(req:NextRequest){
  let data='<div class="box">Choose a city to start.</div>';
  if(errors.length)data='<div class="box">'+errors.map(e=>'<p>'+esc(e)+'</p>').join("")+'</div>';
  else if(result?.state==="ok"){
-  data='<p>Live ARMLS results · '+(result.totalRows!==undefined?esc(result.totalRows)+' feed matches · '+result.cards.length+' displayable on this page · ':'')+' Page '+pg+' · Fetched '+esc(new Date(result.fetchedAt).toLocaleString("en-US",{timeZone:"America/Phoenix"}))+' Arizona time</p>';
+  data='<p class="resultCount">'+(result.totalRows!==undefined?esc(result.totalRows)+' matches, ':'')+result.cards.length+' displayed</p>';
   if(!result.cards.length)data+='<div class="box">No displayable listings on this page. Continue to the next page if available, or adjust the filters.</div>';
   else data+='<div class="grid">'+result.cards.map(c=>{
    const q=new URLSearchParams();for(const [k,v] of Object.entries(criteria))if(v!==undefined)q.set(k,String(v));q.set("page",String(pg));q.set("listing",c.key);

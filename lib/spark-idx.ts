@@ -2,6 +2,7 @@
 // hosting, IDX scope and the actual metadata/display profile have been verified.
 // No credential is stored in this source and no raw-feed endpoint is exposed.
 import type { SearchCriteria } from "./idx-search";
+import { ADVANCED_KEYS, advancedTerms, resolveAdvancedOptions, EMPTY_ADVANCED, type AdvancedOptions } from "./idx-advanced";
 import { publicDetailMetadata, publicDetailLabels, projectDetailFields, type PublicDetails } from "./idx-detail-fields";
 
 export type SparkProfile = {
@@ -80,7 +81,7 @@ function quote(value: string): string {
   if (!/^[A-Za-z0-9 _-]{1,80}$/.test(value)) throw new Error("Unsupported filter value");
   return "'" + value + "'";
 }
-export function buildSparkQuery(criteria: SearchCriteria, profile: SparkProfile, page=1): URL | undefined {
+export function buildSparkQuery(criteria: SearchCriteria, profile: SparkProfile, page=1, advanced:AdvancedOptions=EMPTY_ADVANCED): URL | undefined {
   if (!Number.isInteger(page) || page<1 || page>100) return;
   const terms=[`MlsId Eq ${quote(profile.mlsId)}`,`PropertyType Eq ${quote(profile.residentialType)}`, "StandardStatus Eq 'Active'"];
   const fields = new Set(profile.searchFields);
@@ -96,6 +97,7 @@ export function buildSparkQuery(criteria: SearchCriteria, profile: SparkProfile,
     if(!profile.poolFilter || criteria.pool!=="private") return;
     const v=profile.poolFilter.value; terms.push(`${profile.poolFilter.field} Eq ${typeof v==="boolean" ? (v?"true":"false") : quote(v)}`);
   }
+  const extra=advancedTerms(criteria,advanced);if(!extra)return;terms.push(...extra);
   const u = new URL(SPARK+"/listings");
   u.searchParams.set("_filter",terms.join(" And "));
   u.searchParams.set("_select",profile.displayFields.join(","));
@@ -138,7 +140,7 @@ export async function searchSparkIdx(criteria: SearchCriteria, host: string, pag
   const profile=parseSparkProfile(process.env.SPARK_IDX_PROFILE);
   if(!token||!profile) return {state:"not_configured"};
   let url: URL|undefined;
-  try { url=buildSparkQuery(criteria,profile,page); } catch { return {state:"unsupported_filter"}; }
+  try { const options=ADVANCED_KEYS.some(k=>criteria[k]!==undefined)?await resolveAdvancedOptions(SPARK,token,profile.mlsId,profile.residentialType,fetcher):EMPTY_ADVANCED;url=buildSparkQuery(criteria,profile,page,options); } catch { return {state:"unsupported_filter"}; }
   if(!url) return {state:"unsupported_filter"};
   try {
     const res=await fetcher(url,{method:"GET",headers:{Authorization:"OAuth "+token,Accept:"application/json","User-Agent":"ADT Realty Arizona IDX"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
@@ -211,4 +213,10 @@ export async function getSparkIdxDetail(key: string, host: string, fetcher: type
     const details=projectDetailFields(f,fields,labels,profile.residentialType,!!card.address);
     return {card,photos:[...new Set(photos)],details};
   }catch{return;}
+}
+
+export async function getIdxAdvancedOptions(host:string,fetcher:typeof fetch=fetch):Promise<AdvancedOptions>{
+ if(!allowedIdxHost(host)||process.env.VERCEL_ENV!=="production"||process.env.IDX_LIVE_ENABLED!=="1"||process.env.IDX_HOSTING_CONFIRMED!=="1")return EMPTY_ADVANCED;
+ const token=process.env.SPARK_IDX_ACCESS_TOKEN,profile=parseSparkProfile(process.env.SPARK_IDX_PROFILE);
+ return token&&profile?resolveAdvancedOptions(SPARK,token,profile.mlsId,profile.residentialType,fetcher):EMPTY_ADVANCED;
 }

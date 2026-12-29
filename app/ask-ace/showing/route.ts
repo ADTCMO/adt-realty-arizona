@@ -3,6 +3,7 @@ import {type NextRequest} from "next/server";
 import {getSparkIdxDetail} from "../../../lib/spark-idx";
 import {authorizedAceCookie,BROKER_ORIGIN,PRIVATE_ACE_COOKIE,issueShowingTicket,verifyShowingTicket,type PrivateEnv} from "../../../lib/idx-showing-auth";
 import {arizonaToday,deliverShowing,reconcileShowing,propertyLabel,isListingKey,validateShowing,QA_EMAIL,QA_LEAD_ID,SHOWING_STATUS,type Property,type ShowingRequest} from "../../../lib/idx-showing-core";
+import {showingBackUrl} from "../../../lib/idx-showing-return";
 import {existingQaLofty} from "../../../lib/idx-showing-lofty";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -14,17 +15,17 @@ const css='*{box-sizing:border-box}body{font-family:Arial,sans-serif;background:
 const esc=(v:unknown)=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c));
 function page(body:string,status=200){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>ADT Realty Arizona — private showing request</title><style>'+css+'</style></head><body><main>'+body+'</main><script>'+script+'</script></body></html>',{status,headers});}
 function auth(req:NextRequest){const cookie=req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"";return authorizedAceCookie(cookie,req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now())?cookie:"";}
-function back(key:string){return "/homes?listing="+encodeURIComponent(key)+"&embed=ace&qa=1";}
-function errorPage(text:string,key="",status=400){return page('<h1>Showing request</h1><p class="error">'+esc(text)+'</p><p><a href="'+esc(isListingKey(key)?back(key):"/ask-ace")+'">Return to private ACE</a></p>',status);}
-function formPage(p:Property,cookie:string,existing?:Record<string,unknown>,error?:string,status=200){
+function back(key:string,returnTo?:unknown){return showingBackUrl(key,returnTo);}
+function errorPage(text:string,key="",status=400,returnTo?:unknown){return page('<h1>Showing request</h1><p class="error">'+esc(text)+'</p><p><a href="'+esc(isListingKey(key)?back(key,returnTo):"/ask-ace")+'">Return to private ACE</a></p>',status);}
+function formPage(p:Property,cookie:string,existing?:Record<string,unknown>,error?:string,status=200,returnTo?:unknown){
  const key=p.listingKey, label=propertyLabel(p), ticket=issueShowingTicket(cookie,key,process.env.IDX_PREVIEW_PASSWORD!,Date.now());
  // Never repopulate authentication input or an unknown request's sensitive data.
  const v=(field:string,max=500)=>typeof existing?.[field]==="string"?esc(String(existing[field]).slice(0,max)):"";
  const selected=(field:string,option:string)=>existing?.[field]===option?" selected":"";
  const delivery=process.env.IDX_SHOWING_QA_DELIVERY==="1";
- return page('<p><a href="'+esc(back(key))+'">‹ Back to property</a></p><span class="status">Showing request only</span><h1>Request a showing</h1><p class="sub">'+esc(label)+'</p><p class="qa">'+(delivery?"Private QA. The reserved do-not-contact test record may receive a note for the owner to review. Nothing will be confirmed or sent to the test visitor.":"Private QA preview. Nothing will be written to Lofty or emailed. Use fictional test details only.")+'</p>'+
+ return page('<p><a href="'+esc(back(key,returnTo))+'">‹ Back to property</a></p><span class="status">Showing request only</span><h1>Request a showing</h1><p class="sub">'+esc(label)+'</p><p class="qa">'+(delivery?"Private QA. The reserved do-not-contact test record may receive a note for the owner to review. Nothing will be confirmed or sent to the test visitor.":"Private QA preview. Nothing will be written to Lofty or emailed. Use fictional test details only.")+'</p>'+
  (error?'<p class="error">'+esc(error)+'</p>':'')+
- '<form id="showingForm" method="post" action="'+PATH+'"><input type="hidden" name="ticket" value="'+esc(ticket)+'"><input type="hidden" name="listing" value="'+esc(key)+'">'+
+ '<form id="showingForm" method="post" action="'+PATH+'"><input type="hidden" name="ticket" value="'+esc(ticket)+'"><input type="hidden" name="listing" value="'+esc(key)+'"><input type="hidden" name="returnTo" value="'+esc(back(key,returnTo))+'">'+
  '<label>Your preferred date<input type="date" name="date" min="'+arizonaToday(Date.now())+'" max="'+arizonaToday(Date.now()+90*86400000)+'" value="'+v("date",10)+'" required></label>'+
  '<label>Preferred time (Arizona time, Phoenix)<input type="time" name="time" value="'+v("time",5)+'" required></label>'+
  '<label>Name<input name="name" autocomplete="off" maxlength="120" placeholder="ACE Buyer Test" value="'+v("name",120)+'" required></label>'+
@@ -44,13 +45,13 @@ export async function GET(req:NextRequest){
  const key=req.nextUrl.searchParams.get("listing");
  if(req.nextUrl.searchParams.getAll("listing").length!==1||!isListingKey(key))return errorPage("Select a real property in the private ACE search first.","",400);
  const detail=await getSparkIdxDetail(key,req.headers.get("host")||"");
- if(!detail||detail.card.key!==key)return errorPage("This property is no longer available to display. Return to your search.",key,404);
- return formPage(project(detail),cookie);
+ if(!detail||detail.card.key!==key)return errorPage("This property is no longer available to display. Return to your search.",key,404,req.nextUrl.searchParams.get("returnTo"));
+ return formPage(project(detail),cookie,undefined,undefined,200,req.nextUrl.searchParams.get("returnTo"));
 }
-function receivedPage(r:ShowingRequest,mode:"preview"|"recorded",repeated=false){
+function receivedPage(r:ShowingRequest,mode:"preview"|"recorded",repeated=false,returnTo?:unknown){
  return page('<span class="status">'+esc(mode==="preview"?"Preview only":SHOWING_STATUS)+'</span><h1>'+(mode==="preview"?"Showing-request preview":"Test showing request recorded")+'</h1>'+
  '<div class="facts"><p><strong>Property:</strong> '+esc(propertyLabel(r.property))+'</p><p><strong>Preferred Arizona date / time:</strong> '+esc(r.date+" "+r.time+" (Phoenix, UTC−07)")+'</p><p><strong>Preferred contact:</strong> '+esc(r.contact)+'</p><p><strong>Request reference:</strong> '+esc(r.requestId)+'</p></div>'+
- '<p class="note">'+(mode==="preview"?"Preview only. No Lofty note, email, appointment, or customer contact was made.":"The private QA note was verified in Lofty."+ (repeated?" This was an existing request, not a new note.":"") +" The owner may review this request. Email alert delivery is separate and has not been confirmed here. No appointment is scheduled or confirmed. Do not contact the test visitor.")+'</p><p><a href="'+esc(back(r.property.listingKey))+'">Return to the property</a> · <a href="/ask-ace" target="_top">Private ACE search</a></p>');
+ '<p class="note">'+(mode==="preview"?"Preview only. No Lofty note, email, appointment, or customer contact was made.":"The private QA note was verified in Lofty."+ (repeated?" This was an existing request, not a new note.":"") +" The owner may review this request. Email alert delivery is separate and has not been confirmed here. No appointment is scheduled or confirmed. Do not contact the test visitor.")+'</p><p><a href="'+esc(back(r.property.listingKey,returnTo))+'">Return to the property</a> · <a href="/ask-ace" target="_top">Private ACE search</a></p>');
 }
 export async function POST(req:NextRequest){
  const cookie=auth(req);
@@ -62,26 +63,26 @@ export async function POST(req:NextRequest){
  try{while(true){const next=await reader.read();if(next.done)break;size+=next.value.length;if(size>8192){await reader.cancel();return errorPage("Request too large.","",413);}parts.push(next.value)}}finally{reader.releaseLock()}
  const body=new Uint8Array(size);let off=0;for(const b of parts){body.set(b,off);off+=b.length;}
  const params=new URLSearchParams(new TextDecoder().decode(body));
- const allowed=new Set(["ticket","listing","date","time","name","email","contact","phone","representation","message","consent","website","mode"]);
+ const allowed=new Set(["ticket","listing","date","time","name","email","contact","phone","representation","message","consent","website","mode","returnTo"]);
  for(const k of params.keys())if(!allowed.has(k)||params.getAll(k).length!==1)return errorPage("Invalid request fields.","",400);
  if(params.get("website"))return errorPage("Invalid request.","",400);
- const key=params.get("listing");if(!isListingKey(key))return errorPage("Invalid property.","",400);
+ const returnTo=params.get("returnTo");const key=params.get("listing");if(!isListingKey(key))return errorPage("Invalid property.","",400);
  const requestId=verifyShowingTicket(params.get("ticket"),cookie,process.env.IDX_PREVIEW_PASSWORD!,key,Date.now());
- if(!requestId)return errorPage("The private request expired or changed. Open the property again.",key,400);
- const detail=await getSparkIdxDetail(key,req.headers.get("host")||"");if(!detail||detail.card.key!==key)return errorPage("This property is no longer available to display.",key,404);
- const property=project(detail), input:Record<string,unknown>={...Object.fromEntries(params),requestId,consent:params.get("consent")==="yes"};
+ if(!requestId)return errorPage("The private request expired or changed. Open the property again.",key,400,returnTo);
+ const detail=await getSparkIdxDetail(key,req.headers.get("host")||"");if(!detail||detail.card.key!==key)return errorPage("This property is no longer available to display.",key,404,returnTo);
+ const property=project(detail), input:Record<string,unknown>={...Object.fromEntries(params),requestId,consent:params.get("consent")==="yes"};delete input.returnTo;
  const validated=validateShowing(input,property,Date.now());
  // Represented buyers get a clear redirect rather than a form immediately resending.
- if(!validated.ok){if(input.representation==="represented")return errorPage(validated.error,key,400);return formPage(property,cookie,input,validated.error,400);}
- if(process.env.IDX_SHOWING_QA_DELIVERY!=="1")return receivedPage(validated.request,"preview");
- const crmKey=process.env.LOFTY_API_KEY?.trim();if(!crmKey)return errorPage("Private QA delivery has not been configured. No note was sent.",key,503);
+ if(!validated.ok){if(input.representation==="represented")return errorPage(validated.error,key,400,returnTo);return formPage(property,cookie,input,validated.error,400,returnTo);}
+ if(process.env.IDX_SHOWING_QA_DELIVERY!=="1")return receivedPage(validated.request,"preview",false,returnTo);
+ const crmKey=process.env.LOFTY_API_KEY?.trim();if(!crmKey)return errorPage("Private QA delivery has not been configured. No note was sent.",key,503,returnTo);
  const crm=existingQaLofty(crmKey);const reconcile=params.get("mode")==="reconcile";
- if(params.has("mode")&&!reconcile)return errorPage("Invalid private request mode.",key,400);
+ if(params.has("mode")&&!reconcile)return errorPage("Invalid private request mode.",key,400,returnTo);
  const result=reconcile?await reconcileShowing(validated.request,crm):await deliverShowing(validated.request,crm,{fixedLeadId:QA_LEAD_ID});
  if(!result.ok&&result.state==="unknown"){
   const fields=Array.from(params.entries()).filter(([k])=>k!=="mode"&&k!=="website").map(([k,v])=>'<input type="hidden" name="'+esc(k)+'" value="'+esc(v)+'">').join("");
-  return page('<span class="status">Verification pending</span><h1>Showing request status</h1><p class="note">The request may have been recorded, but we are still checking. Do not submit another request. No showing has been confirmed.</p><form method="post" action="'+PATH+'">'+fields+'<input type="hidden" name="mode" value="reconcile"><button type="submit">Check request status</button></form><p><a href="'+esc(back(key))+'">Return to property</a></p>',202);
+  return page('<span class="status">Verification pending</span><h1>Showing request status</h1><p class="note">The request may have been recorded, but we are still checking. Do not submit another request. No showing has been confirmed.</p><form method="post" action="'+PATH+'">'+fields+'<input type="hidden" name="mode" value="reconcile"><button type="submit">Check request status</button></form><p><a href="'+esc(back(key,returnTo))+'">Return to property</a></p>',202);
  }
- if(!result.ok)return errorPage(result.message,key,result.state==="not_sent"?503:409);
- return receivedPage(validated.request,"recorded",result.state==="already_recorded");
+ if(!result.ok)return errorPage(result.message,key,result.state==="not_sent"?503:409,returnTo);
+ return receivedPage(validated.request,"recorded",result.state==="already_recorded",returnTo);
 }

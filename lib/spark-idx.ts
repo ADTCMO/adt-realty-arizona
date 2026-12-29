@@ -102,8 +102,13 @@ export function toIdxCard(raw: unknown, profile: SparkProfile): IdxCard | undefi
   if (!record || !f || !compliance || f.StandardStatus!=="Active" || f.MlsId!==profile.mlsId || f.PropertyType!==profile.residentialType) return;
   const get=(key:string)=>profile.displayFields.includes(key)?f[key]:undefined;
   const key=str(get("ListingKey"),100), city=str(get("City"),120), price=number(get("ListPrice"));
-  const office=str(get(profile.listingOfficeField),200), attribution=str(get(profile.listingAttributionField),250);
+  const office=str(get(profile.listingOfficeField),200), preferredAttribution=str(get(profile.listingAttributionField),250);
   const officePhone=str(get("ListOfficePhone"),100), officeEmail=str(get("ListOfficeEmail"),250), updatedAt=str(get("ListingUpdateTimestamp"),100);
+  // When the designated attribution field is empty, the IDX feed's listing-office
+  // phone or email is the participant's published office contact. Never use the
+  // buyer/seller/occupant or private agent fields or replace an explicit preference.
+  const officeContact=officePhone && /\d/.test(officePhone) ? officePhone : officeEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(officeEmail) ? officeEmail : undefined;
+  const attribution=preferredAttribution || officeContact;
   if(!key||!city||price===undefined||price===0||!office||!attribution||!updatedAt||!Number.isFinite(Date.parse(updatedAt))) return;
   if(!isYes(get("PermitInternetYN"))||!isYes(get("IDXParticipant"))) return;
   // Only display approved list brokerage attribution; do not fall back to other contacts.
@@ -179,11 +184,19 @@ export async function getSparkIdxDetail(key: string, host: string, fetcher: type
     if(data?.Success!==true||!Array.isArray(data.Results)||data.Results.length!==1)return;
     const raw=object(data.Results[0]), f=object(raw?.StandardFields), card=toIdxCard(raw,profile);
     if(!card||card.key!==key)return;
-    const photos=Array.isArray(f?.Photos)?f.Photos.slice(0,100).map(p=>{
+    const approvedPhoto=(p:unknown)=>{
       const x=object(p);
       if(!x||(x.Privacy&&x.Privacy!=="Public")||(x.CurrentPrivacy&&x.CurrentPrivacy!=="Public"))return;
       return safeImage(x.Uri1280??x.Uri640??x.Uri300,profile.approvedPhotoHosts);
-    }).filter((v):v is string=>!!v):[];
+    };
+    const photos=Array.isArray(f?.Photos)?f.Photos.slice(0,100).map(approvedPhoto).filter((v):v is string=>!!v):[];
+    // The replication listing expansion may return only a primary photograph.
+    // Get the listing's photo collection directly when the expansion is sparse.
+    if(photos.length<=1){
+      const pr=await fetcher(new URL(SPARK+"/listings/"+key+"/photos"),{headers:{Authorization:"OAuth "+token,Accept:"application/json","User-Agent":"ADT Realty Arizona IDX"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)}).catch(()=>undefined);
+      if(pr?.ok){const pd=object(object(await pr.json())?.D);if(pd?.Success===true&&Array.isArray(pd.Results))
+        photos.push(...pd.Results.slice(0,100).map(approvedPhoto).filter((v):v is string=>!!v));}
+    }
     return {card,photos:[...new Set(photos)]};
   }catch{return;}
 }

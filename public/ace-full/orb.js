@@ -3,21 +3,33 @@
 const $=id=>document.getElementById(id),frame=$('aceFrame'),welcome=$('welcome'),workspace=$('workspace'),results=$('results'),status=$('orbStatus'),orb=$('chatOrb');
 const welcomeOrb=$('welcomeOrb'),tap=$('tapHere'),welcomeKey='ace-welcome-seen-public-v1';
 const ownerQa=document.body.dataset.ownerQa==='1';
-let pending=null,observer=null,attempt=0,greetingPlayed=false,greetingActive=false,greetingEpoch=0;
+const WELCOME_AUDIO='/ace-full/ace-full-welcome-v51-cache.mp3';
+const WELCOME_FALLBACK='Hi, I’m ACE with Ay Dee Tee Realty Arizona. Ask me anything about real estate. Looking to buy? You can search for homes here. Thinking of selling? We can help you understand your home’s value. Or just ask your real estate question, and I’ll do my best to answer.';
+let pending=null,observer=null,attempt=0,greetingPlayed=false,greetingActive=false,greetingEpoch=0,greetingAudio=null;
 try{greetingPlayed=localStorage.getItem(welcomeKey)==='1'}catch{}
 function rememberWelcome(){greetingPlayed=true;try{localStorage.setItem(welcomeKey,'1')}catch{}}
 function sendEvent(type,data={}){frame.contentWindow.postMessage({type,...data},location.origin)}
-function stopGreeting(){if(!greetingActive)return;greetingActive=false;greetingEpoch++;if(window.speechSynthesis)speechSynthesis.cancel();welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';sendEvent('ace-widget-greeting-end')}
+function stopGreeting(){if(!greetingActive)return;greetingActive=false;greetingEpoch++;if(greetingAudio){greetingAudio.onended=null;greetingAudio.onerror=null;greetingAudio.pause();greetingAudio=null;}if(window.speechSynthesis)speechSynthesis.cancel();welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';sendEvent('ace-widget-greeting-end')}
 function showChat(){welcome.hidden=true;workspace.hidden=false;$('reset').hidden=false;document.body.classList.add('active')}
 function begin(prompt='',voice=false){rememberWelcome();stopGreeting();showChat();pending={prompt,voice};forward()}
 function greetAndTalk(){
  if(greetingActive){stopGreeting();begin('',true);return}
- if(greetingPlayed||!window.speechSynthesis){begin('',true);return}
+ if(greetingPlayed){begin('',true);return}
  rememberWelcome();greetingActive=true;const epoch=++greetingEpoch;welcomeOrb.dataset.state='speaking';tap.textContent='ACE is speaking… Tap to skip';sendEvent('ace-widget-greeting-start');
+ let fallbackStarted=false;
+ const finish=()=>{if(greetingActive&&epoch===greetingEpoch){stopGreeting();begin('',true)}};
+ const fallback=()=>{
+  if(!greetingActive||epoch!==greetingEpoch||fallbackStarted)return;fallbackStarted=true;
+  if(greetingAudio){greetingAudio.onerror=null;greetingAudio.onended=null;greetingAudio.pause();greetingAudio=null;}
+  if(!window.speechSynthesis){finish();return}
+  try{const u=new SpeechSynthesisUtterance(WELCOME_FALLBACK);u.lang='en-US';u.onend=u.onerror=finish;speechSynthesis.speak(u);}catch{finish()}
+ };
+ // The original, byte-identical cached Jeremy introduction from protected v57.
+ // Loaded only when a visitor taps. No voice provider call, token or credits.
  try{
-  const u=new SpeechSynthesisUtterance('Hi, I’m ACE. Ask me anything about real estate. Looking to buy? We can search homes together. Thinking of selling, wondering about financing, or have a general real estate question? Just ask.');
-  u.lang='en-US';u.onend=u.onerror=()=>{if(greetingActive&&epoch===greetingEpoch){stopGreeting();begin('',true)}};speechSynthesis.speak(u);
- }catch{stopGreeting();begin('',true)}
+  const a=new Audio(WELCOME_AUDIO);greetingAudio=a;a.preload='auto';a.onended=finish;a.onerror=fallback;
+  Promise.resolve(a.play()).catch(fallback);
+ }catch{fallback()}
 }
 function forward(){
  if(!pending)return;let doc;try{doc=frame.contentDocument}catch{return}
@@ -36,6 +48,7 @@ $('orbVoice').onclick=greetAndTalk;$('startVoice').onclick=greetAndTalk;$('chatV
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>begin(b.dataset.prompt));
 function reset(){stopGreeting();pending=null;sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
 $('reset').onclick=$('returnWelcome').onclick=reset;
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&greetingActive)stopGreeting()});
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
  if(e.data?.type==='ace-widget-cancel-greeting'){stopGreeting();return}

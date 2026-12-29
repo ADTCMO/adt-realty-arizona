@@ -477,7 +477,7 @@ function listenHandsFree(epoch){
 }
 function startHandsFree(){
  if(handsFree)return;
- if(!aiMode){q('voiceStatus').textContent='Live AI is not available yet. Please try again.';return;}
+ // Browser microphone and guided local tools work even when the paid model is disabled.
  if(!(window.SpeechRecognition||window.webkitSpeechRecognition)||!window.speechSynthesis){q('voiceStatus').textContent='Hands-free voice is not supported in this browser. Try Chrome or use typing.';return;}
  stopDictation(true);cancelAceSpeech();handsFree=true;requestAceWakeLock();const epoch=++hfEpoch;hfCarry='';hfLastSpeechAt=0;hfStart=Date.now();hfIdleSince=hfStart;q('handsFree').setAttribute('aria-pressed','true');q('handsFree').textContent='End voice';
  if(!dialogue.length&&!widgetWelcomePlayed){document.body.classList.add('active-chat');say(widgetMode?'Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?':'Hi, I’m ACE, your ADT Realty Arizona homebuying concierge. How can I help with your home search today?');scrollLatest();}
@@ -504,7 +504,7 @@ window.addEventListener('message',e=>{
  if(!widgetMode||e.origin!==location.origin||e.source!==window.parent)return;
  if(e.data?.type==='ace-widget-greeting-start'){widgetGreetingActive=true;widgetWelcomePlayed=true;q('voiceStatus').textContent='ACE is welcoming you…';if(!dialogue.length)dialogue.push({role:'assistant',content:'Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?'});}
  if(e.data?.type==='ace-widget-greeting-end'){widgetGreetingActive=false;if(handsFree)listenHandsFree(hfEpoch);else q('voiceStatus').textContent='Talk with ACE or type your answer.';}
- if(e.data?.type==='ace-widget-start-voice'){if(e.data.skipGreeting===true)widgetWelcomePlayed=true;const nonce=++widgetVoiceRequestNonce;if(!aiMode){let tries=0;const attempt=()=>{if(handsFree||nonce!==widgetVoiceRequestNonce)return;if(aiMode){startHandsFree();return;}if(++tries<20)setTimeout(attempt,200);};attempt();}else startHandsFree();}
+ if(e.data?.type==='ace-widget-start-voice'){if(e.data.skipGreeting===true)widgetWelcomePlayed=true;++widgetVoiceRequestNonce;startHandsFree();}
  if(e.data?.type==='ace-widget-home-selected'){const h=state.results.find(h=>h.n===e.data.name);if(h&&!busy){state.home=h;ask('Tell me more about '+h.n);}}
  if(e.data?.type==='ace-widget-close'){++widgetVoiceRequestNonce;widgetGreetingActive=false;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);cancelAceSpeech();}
 });

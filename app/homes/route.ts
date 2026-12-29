@@ -16,7 +16,7 @@ export async function GET(req:NextRequest){
  
  const search=req.nextUrl.searchParams;const params:Record<string,string|string[]>={};for(const key of ["city","minPrice","maxPrice","beds","baths","stories","pool","garage"]){const v=search.getAll(key);if(v.length)params[key]=v.length===1?v[0]:v}
  const {criteria,errors}=parseSearchCriteria(params);
- const pageRaw=search.get("page")||"1";const pg=/^\d{1,2}$/.test(pageRaw)?Math.min(10,Math.max(1,Number(pageRaw))):1;
+ const pageRaw=search.get("page")||"1";const pg=/^\d{1,3}$/.test(pageRaw)?Math.min(100,Math.max(1,Number(pageRaw))):1;
  const result=criteria.city&&!errors.length?await searchSparkIdx(criteria,req.headers.get("host")||"",pg):null;
  const prices=PRICE_OPTIONS.map(v=>[String(v),"$"+v.toLocaleString("en-US")] as [string,string]);
  const simple=(ns:number[])=>ns.map(n=>[String(n),n+"+"] as [string,string]);
@@ -25,7 +25,7 @@ export async function GET(req:NextRequest){
  if(errors.length)data='<div class="box">'+errors.map(e=>'<p>'+esc(e)+'</p>').join("")+'</div>';
  else if(result?.state==="ok"){
   data='<p>Live ARMLS results · '+(result.totalRows!==undefined?esc(result.totalRows)+' feed matches · '+result.cards.length+' displayable on this page · ':'')+' Page '+pg+' · Fetched '+esc(new Date(result.fetchedAt).toLocaleString("en-US",{timeZone:"America/Phoenix"}))+' Arizona time</p>';
-  if(!result.cards.length)data+='<div class="box">No displayable listings on this page. Try adjusting the filters.</div>';
+  if(!result.cards.length)data+='<div class="box">No displayable listings on this page. Continue to the next page if available, or adjust the filters.</div>';
   else data+='<div class="grid">'+result.cards.map(c=>'<article class="card">'+(c.photo?'<img class="photo" src="'+esc(c.photo)+'" alt="Listing photo">':'')+'<h2>$'+esc(c.price.toLocaleString("en-US"))+'</h2><p>'+esc(c.address?c.address+", "+c.city:c.city)+'</p><p>'+esc([c.beds===undefined?"":c.beds+" beds",c.baths===undefined?"":c.baths+" baths",c.sqft===undefined?"":c.sqft.toLocaleString("en-US")+" sq ft",c.stories===undefined?"":c.stories+" stories",c.garage===undefined?"":c.garage+" garage spaces",c.privatePool?"Private pool":""].filter(Boolean).join(" · "))+'</p><p>MLS #'+esc(c.listingNumber||"")+'</p><p class="attribution"><strong>Listed by '+esc(c.office)+'</strong><br>'+esc(c.attribution)+'<br>'+esc(c.officePhone)+' · '+esc(c.officeEmail)+'</p><p class="fine">Listing updated: '+esc(c.updatedAt)+'</p><img class="logo" alt="ARMLS IDX" src="'+esc(c.logoUrl)+'"><p class="fine">Source: ARMLS. '+esc(c.disclaimer)+'</p></article>').join("")+'</div>';
   const url=(page:number)=>{const q=new URLSearchParams();for(const [key,value] of Object.entries(criteria))if(value!==undefined)q.set(key,String(value));q.set("page",String(page));return PATH+"?"+q.toString()};
   data+='<div class="nav">'+(pg>1?'<a href="'+esc(url(pg-1))+'">Previous page</a>':'')+(result.hasNext?'<a href="'+esc(url(pg+1))+'">Next page</a>':'')+'</div>';

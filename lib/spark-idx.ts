@@ -73,7 +73,7 @@ function quote(value: string): string {
   return "'" + value + "'";
 }
 export function buildSparkQuery(criteria: SearchCriteria, profile: SparkProfile, page=1): URL | undefined {
-  if (!Number.isInteger(page) || page<1 || page>10) return;
+  if (!Number.isInteger(page) || page<1 || page>100) return;
   const terms=[`MlsId Eq ${quote(profile.mlsId)}`,`PropertyType Eq ${quote(profile.residentialType)}`, "StandardStatus Eq 'Active'"];
   const fields = new Set(profile.searchFields);
   function numeric(key: string, op: "Ge"|"Le"|"Eq", n: number|undefined) {
@@ -142,9 +142,8 @@ export async function searchSparkIdx(criteria: SearchCriteria, host: string, pag
       if(criteria.pool==="private"&&card.privatePool!==true) return false;
       return true;
     });
-    if(data.Results.length && cards.length===0) return {state:"unavailable"};
     const paging=object(data.Pagination);
     const totalPages=number(paging?.TotalPages); const totalRows=number(paging?.TotalRows);
-    return {state:"ok",cards,fetchedAt:new Date().toISOString(),page,totalRows,hasNext:page<10&&(totalPages!==undefined?page<totalPages:data.Results.length===24)};
+    return {state:"ok",cards,fetchedAt:new Date().toISOString(),page,totalRows,hasNext:page<100&&(totalPages!==undefined?page<totalPages:data.Results.length===24)};
   } catch { return {state:"unavailable"}; }
 }

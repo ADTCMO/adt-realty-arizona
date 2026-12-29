@@ -11,7 +11,7 @@ export const FEATURES=[["mountain","Mountain view"],["golf","Golf course lot"],[
 export type Feature=typeof FEATURES[number][0];
 export type AdvancedOptions={features:Partial<Record<Feature,Term[]>>;numeric:Partial<Record<"sqft"|"year"|"lot"|"dom",string>>};
 export const ADVANCED_KEYS=["minSqft","maxSqft","minYear","maxYear","minLotSqft","minDOM",...FEATURES.map(([f])=>f)] as const;
-const FIELD_NAMES=new Set(["view","viewfeatures","lotfeatures","propertydescription","propertyfeatures","exteriorfeatures","basement","basementyn","basementdescription","guesthouse","guesthouseyn","guesthousefeatures","otherstructures","additionaldwelling","additionaldwellingyn","casita","casitayn","parkingfeatures","parking","garagetype","rvgarage","rvgarageyn","waterfrontfeatures","waterfrontyn","propertylotdescription","lotdescription","mountainview","mountainviews","mountainviewyn","golfcourselot","golfcourselotyn","golfcourse","separateguesthouse","guesthouseyn","otherrooms","guestquarters","guesthousecasita","guesthouseaccessorydwellingunit","additionaldwellingunit","additionaldwellingunityn","accessorydwellingunit","accessorydwellingunityn","views","propertyviews","viewyn","lotfeaturesyn"]);
+const FIELD_NAMES=new Set(["view","viewfeatures","lotfeatures","propertydescription","propertyfeatures","exteriorfeatures","basement","basementyn","basementdescription","guesthouse","guesthouseyn","guesthousefeatures","otherstructures","additionaldwelling","additionaldwellingyn","casita","casitayn","parkingfeatures","parking","garagetype","rvgarage","rvgarageyn","waterfrontfeatures","waterfrontyn","propertylotdescription","lotdescription","mountain","mountains","mountainview","mountainviews","mountainviewyn","golfcourselot","golfcourselotyn","golfcourse","separateguesthouse","guesthouseyn","otherrooms","guestquarters","guesthousecasita","guesthouseaccessorydwellingunit","additionaldwellingunit","additionaldwellingunityn","accessorydwellingunit","accessorydwellingunityn","views","propertyviews","viewyn","lotfeaturesyn"]);
 function makeCandidates(standard:unknown,custom:unknown,pt:string):Candidate[]{
  const out:Candidate[]=[];const add=(field:string,meta:Obj,group?:string)=>{
    const n=[norm(field),norm(meta.Label)];if(!n.some(x=>FIELD_NAMES.has(x))||meta.Searchable!==true||!visible(meta,pt).includes(pt))return;
@@ -40,7 +40,7 @@ function classify(c:Candidate,items:Item[],pt:string):Partial<Record<Feature,Ter
  const match=(xs:string[])=>xs.some(x=>names.has(x));
  const dedicatedBasement=match(["basement","basementyn","basementdescription"]);
  const dedicatedGuest=match(["guesthouse","guesthouseyn","guesthousefeatures","additionaldwelling","additionaldwellingyn","casita","casitayn","separateguesthouse","guesthousecasita","additionaldwellingunit","additionaldwellingunityn","accessorydwellingunit","accessorydwellingunityn"]);
- const dedicatedMountain=match(["mountainview","mountainviews","mountainviewyn"]),dedicatedGolf=match(["golfcourselot","golfcourselotyn"]);
+ const dedicatedMountain=match(["mountain","mountains","mountainview","mountainviews","mountainviewyn"]),dedicatedGolf=match(["golfcourselot","golfcourselotyn"]);
  const dedicatedRV=match(["rvgarage","rvgarageyn"]),dedicatedWater=match(["waterfrontyn"]);
  const expr=c.group?'"'+c.group+'"."'+c.field+'"':c.field;
  const options:Partial<Record<Feature,Term[]>>={};const add=(feature:Feature,value:string|boolean)=>{const a=options[feature]||(options[feature]=[]);if(!a.some(t=>t.value===value))a.push({field:expr,value});};
@@ -68,18 +68,6 @@ export async function resolveAdvancedOptions(base:string,token:string,mlsId:stri
  const p=(async()=>{try{
    const [standard,custom]=await Promise.all([fetchJson("/standardfields"),fetchJson("/customfields")]);
    const candidates=makeCandidates(standard,custom,pt);
-   // One-time schema-only developer diagnostics: metadata labels, never listing values,
-   // contact info, or secrets. Helps match local ARMLS feature names.
-   if(process.env.VERCEL_ENV==="production"){
-    const relevant=(v:string)=>/mountain|golf|guest|casita|view|basement|propertydescription|lotfeatures|otherstructures|additionaldwelling|accessorydwelling|otherrooms/i.test(norm(v));
-    const metaSummary=(field:string,m:Obj,group?:string)=>({field,group,label:m.Label,searchable:m.Searchable,visible:visible(m,pt).includes(pt),type:m.Type,list:m.HasList});
-    const infos:unknown[]=[];
-    const std=obj(obj(standard)?.D)?.Results;
-    if(Array.isArray(std))for(const row of std)for(const [f,v] of Object.entries(obj(row)||{})){const m=obj(v);if(m&&(relevant(f)||relevant(String(m.Label||""))))infos.push(metaSummary(f,m));}
-    const cus=obj(obj(custom)?.D)?.Results;
-    if(Array.isArray(cus))for(const row of cus)for(const [group,g] of Object.entries(obj(row)||{}))for(const [f,v] of Object.entries(obj(obj(g)?.Fields)||{})){const m=obj(v);if(m&&(relevant(f)||relevant(String(m.Label||""))))infos.push(metaSummary(f,m,group));}
-    console.info("IDX advanced schema",JSON.stringify(infos.slice(0,45)));
-   }
    const all=Object.assign({},...((obj(obj(standard)?.D)?.Results as unknown[]||[]).map(x=>obj(x)||{})));
    const numeric:AdvancedOptions["numeric"]={};
    for(const [k,fields] of [["sqft",["BuildingAreaTotal","LivingArea"]],["year",["YearBuilt"]],["lot",["LotSizeSquareFeet"]],["dom",["DaysOnMarket"]]] as const){
@@ -92,7 +80,6 @@ export async function resolveAdvancedOptions(base:string,token:string,mlsId:stri
       if(Array.isArray(c.meta.FieldList))items=c.meta.FieldList as Item[];
       else{const j=await fetchJson("/"+(c.group?"customfields":"standardfields")+"/"+encodeURIComponent(c.field)+"/FieldList");const r=obj(obj(j)?.D);if(r?.Success===true&&Array.isArray(r.Results))items=r.Results as Item[];}
     }
-    if(process.env.VERCEL_ENV==="production"&&items.length)console.info("IDX advanced options",JSON.stringify({field:c.field,group:c.group,options:items.map(i=>String(i.Name)).filter(n=>/mountain|golf|guest|casita|view|basement|yes|house|waterfront|rv garage/i.test(n)).slice(0,20)}));
     return classify(c,items,pt);
    }));
    for(const feature of FEATURES.map(([k])=>k)){

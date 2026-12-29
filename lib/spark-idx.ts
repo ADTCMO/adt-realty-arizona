@@ -32,7 +32,7 @@ const HOSTS = new Set(["adtrealtyaz.com", "www.adtrealtyaz.com"]);
 const FIELD = /^[A-Za-z][A-Za-z0-9]{0,79}$/;
 const MLS_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const MASK = /^\*+$/;
-const ALLOWED_DISPLAY = new Set(["ListingKey","ListingId","MlsId","PropertyType","StandardStatus","ListPrice","City","StateOrProvince","UnparsedFirstLineAddress","BedsTotal","BathsTotal","BuildingAreaTotal","ListOfficeName","ListOfficePhone","ListOfficeEmail","ListAgentDirectPhone","ListAgentEmail","BrokerAttribution","AttributionContact","StoriesTotal","GarageSpaces","PoolFeatures","PermitInternetYN","IDXParticipant","VOWAddressDisplayYN","ListingUpdateTimestamp"]);
+const ALLOWED_DISPLAY = new Set(["ListingKey","ListingId","MlsId","PropertyType","StandardStatus","ListPrice","City","StateOrProvince","UnparsedFirstLineAddress","BedsTotal","BathsTotal","BuildingAreaTotal","ListOfficeName","ListOfficePhone","ListOfficeEmail","ListAgentDirectPhone","ListAgentEmail","BrokerAttribution","AttributionContact","StoriesTotal","GarageSpaces","PoolFeatures","PoolYN","PermitInternetYN","IDXParticipant","VOWAddressDisplayYN","ListingUpdateTimestamp"]);
 const REQUIRED_SEARCH = ["MlsId","PropertyType","StandardStatus","City"];
 const REQUIRED_DISPLAY = ["MlsId","PropertyType","StandardStatus","ListingKey","ListPrice","City","PermitInternetYN","IDXParticipant","VOWAddressDisplayYN","ListingUpdateTimestamp","ListOfficePhone","ListOfficeEmail"];
 
@@ -128,7 +128,28 @@ export function toIdxCard(raw: unknown, profile: SparkProfile): IdxCard | undefi
   const logoUrl = logo?.Type==="Uri" ? safeImage(logo.LogoUri,profile.approvedPhotoHosts) : undefined;
   if(!logoUrl) return;
   const pool = object(get("PoolFeatures"));
-  return {key,listingNumber:str(get("ListingId"),100),city,price,address:isYes(get("VOWAddressDisplayYN"))?str(get("UnparsedFirstLineAddress"),250):undefined,beds:number(get("BedsTotal")),baths:number(get("BathsTotal")),sqft:number(get("BuildingAreaTotal")),office,attribution,officePhone,officeEmail,updatedAt,photo,logoUrl,disclaimer:profile.disclaimer,stories:number(get("StoriesTotal")),garage:number(get("GarageSpaces")),privatePool:pool?pool.Private===true:undefined};
+  return {key,listingNumber:str(get("ListingId"),100),city,price,address:isYes(get("VOWAddressDisplayYN"))?str(get("UnparsedFirstLineAddress"),250):undefined,beds:number(get("BedsTotal")),baths:number(get("BathsTotal")),sqft:number(get("BuildingAreaTotal")),office,attribution,officePhone,officeEmail,updatedAt,photo,logoUrl,disclaimer:profile.disclaimer,stories:number(get("StoriesTotal")),garage:number(get("GarageSpaces")),privatePool:get("PoolYN")!==undefined?isYes(get("PoolYN")):pool?pool.Private===true:undefined};
+}
+// ARMLS supplies a dedicated Private Pool Y/N standard field. Verify the current
+// licensed role before projecting/filtering it; generic PoolFeatures is not reliable here.
+let poolSchemaCache: {mlsId:string;pt:string;until:number;ok:boolean}|undefined;
+async function privatePoolProfile(profile:SparkProfile,token:string,fetcher:typeof fetch):Promise<SparkProfile|undefined>{
+  const cached=poolSchemaCache;
+  let ok=cached?.mlsId===profile.mlsId&&cached.pt===profile.residentialType&&cached.until>Date.now()?cached.ok:undefined;
+  if(ok===undefined){
+    try{
+      const u=new URL(SPARK+"/standardfields");u.searchParams.set("_mls",profile.mlsId);
+      const r=await fetcher(u,{headers:{Authorization:"OAuth "+token,Accept:"application/json","User-Agent":"ADT Realty Arizona IDX"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(3500)});
+      const d=r.ok?object(object(await r.json())?.D):undefined;
+      const all=Object.assign({},...((d?.Success===true&&Array.isArray(d.Results)?d.Results:[]).map(x=>object(x)||{})));
+      const field=object(all.PoolYN),v=field?.MlsVisible;
+      const types=Array.isArray(v)?v:object(v)?.PropertyTypes;
+      ok=field?.Searchable===true&&typeof field.Label==="string"&&field.Label.trim().toLowerCase()==="private pool y/n"&&String(field.Type).toLowerCase()==="boolean"&&field.HasList!==true&&Array.isArray(types)&&types.includes(profile.residentialType);
+    }catch{ok=false;}
+    poolSchemaCache={mlsId:profile.mlsId,pt:profile.residentialType,ok,until:Date.now()+(ok?3600000:60000)};
+  }
+  if(!ok)return;
+  return {...profile,poolFilter:{field:"PoolYN",value:true},searchFields:[...new Set([...profile.searchFields,"PoolYN"])],displayFields:[...new Set([...profile.displayFields,"PoolYN"])]};
 }
 export async function searchSparkIdx(criteria: SearchCriteria, host: string, page=1, fetcher: typeof fetch=fetch, privatePreview=false): Promise<IdxResult> {
   const authorized = privatePreview ? process.env.IDX_PRIVATE_PREVIEW_ENABLED==="1" : process.env.IDX_LIVE_ENABLED==="1";
@@ -137,8 +158,9 @@ export async function searchSparkIdx(criteria: SearchCriteria, host: string, pag
   // generic API route; a request cannot supply an upstream URL or arbitrary query.
   if(!allowedIdxHost(host)||process.env.VERCEL_ENV!=="production") return {state:"not_authorized"};
   const token=process.env.SPARK_IDX_ACCESS_TOKEN;
-  const profile=parseSparkProfile(process.env.SPARK_IDX_PROFILE);
+  let profile=parseSparkProfile(process.env.SPARK_IDX_PROFILE);
   if(!token||!profile) return {state:"not_configured"};
+  if(criteria.pool==="private"){const verified=await privatePoolProfile(profile,token,fetcher);if(!verified)return {state:"unsupported_filter"};profile=verified;}
   let url: URL|undefined;
   try { const options=ADVANCED_KEYS.some(k=>criteria[k]!==undefined)?await resolveAdvancedOptions(SPARK,token,profile.mlsId,profile.residentialType,fetcher):EMPTY_ADVANCED;url=buildSparkQuery(criteria,profile,page,options); } catch { return {state:"unsupported_filter"}; }
   if(!url) return {state:"unsupported_filter"};

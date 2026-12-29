@@ -18,7 +18,7 @@ export const DETAIL_SPECS:Spec[]=[
  f("ExteriorFeatures","Exterior features","Exterior & lot","list"),f("ArchitecturalStyle","Architectural style","Exterior & lot","list"),
  f("ConstructionMaterials","Construction","Exterior & lot","list"),f("Roof","Roof","Exterior & lot","list"),
  f("Fencing","Fencing","Exterior & lot","list"),f("LotFeatures","Lot features","Exterior & lot","list"),f("PatioAndPorchFeatures","Patio and porch","Exterior & lot","list"),
- f("PoolFeatures","Pool features","Exterior & lot","list"),f("SpaFeatures","Spa features","Exterior & lot","list"),
+ f("PoolYN","Private pool","Exterior & lot","yesno"),f("PoolFeatures","Pool features","Exterior & lot","list"),f("SpaFeatures","Spa features","Exterior & lot","list"),
  f("ParkingFeatures","Parking","Exterior & lot","list"),f("CarportSpaces","Carport spaces","Exterior & lot","number"),
  f("WaterSource","Water","Utilities","list"),f("Sewer","Sewer","Utilities","list"),f("Electric","Electric","Utilities","list"),
  f("AssociationYN","HOA","HOA & financial","yesno"),f("AssociationFee","HOA fee","HOA & financial","money"),

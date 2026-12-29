@@ -30,7 +30,7 @@ if(idxMode){
  const idx=globalThis.ACE_IDX_LINK;
  const prior=state.idxPrepared?state.filters:{...state.filters,...buyerProfile.preferences};
  const f=idx.mergeCriteria(prior,t,extractFilters(t));
- const unsupportedReason=idx.explainUnsupported(t);if(unsupportedReason){say(unsupportedReason);return;}
+ const unsupportedReason=idx.explainUnsupported(t);if(unsupportedReason){state.idxPendingBathChoice=state.idxPrepared?idx.fractionalBath(t):null;say(unsupportedReason);return;}state.idxPendingBathChoice=null;
  const r=idx.link(f);
  if(r.error){
   // Preserve intentionally-cleared values while gathering a required city; don't silently restore them.
@@ -306,6 +306,11 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }
  const bbaEducation=globalThis.ACE_DAY3_PLAYBOOK?.buyerAgreementRequirementReply(t);
  if(bbaEducation&&!['lookup','cmaEmail','cmaName','cmaReview'].includes(sellerLookup.stage)&&!privateInput(t)&&!sellerConsentHold(t)){sellerTurn(t);sellerReply(bbaEducation,{source:{label:'Arizona REALTORS®: written buyer agreements',url:'https://www.aaronline.com/thegreateight/'}});state.topics.add('Buyer-broker agreement');dialogue.push({role:'user',content:'Asked whether a buyer agreement is required to browse or tour.'},{role:'assistant',content:bbaEducation});return;}
+ if(idxMode&&state.idxPrepared&&state.idxPendingBathChoice){
+  const choice=globalThis.ACE_IDX_LINK.resolveBathChoice(t,state.idxPendingBathChoice);
+  state.idxPendingBathChoice=null;
+  if(choice!==undefined&&!sellerConsentHold(t)){sellerTurn(t);search(choice+' bathrooms');return;}
+ }
  if(idxMode&&state.idxPrepared&&globalThis.ACE_IDX_LINK.refineIntent(t,state.filters)&&!sellerConsentHold(t)){
   buyerProfile.pausedSearch=false;if(state.paymentPlan)state.paymentPlan={...state.paymentPlan,active:false};sellerTurn(t);search(t);return;
  }
@@ -358,8 +363,8 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  finally{busy=false;q('composer').querySelector('button[type=submit]').disabled=false;q('composer').querySelector('button[type=submit]').textContent='Send'}
 }
 fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{if(x?.enabled){aiMode=true;q('aiBadge').textContent=idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
-q('composer').onsubmit=e=>{e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);ask(value)};
-q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);ask(value)}};
+q('composer').onsubmit=e=>{e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)};
+q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));
 q('summaryBtn').onclick=()=>openHandoff('Buyer brief');q('humanBtn').onclick=()=>openHandoff('Agent introduction');
 q('restart').onclick=()=>{resetSellerEstimate();stopHandsFree();stopDictation(true);dialogue=[];nextAck='';buyerProfile={};privateDtiDraft=null;state={name:'',questions:[],filters:{},results:[],mode:null,finance:{},topics:new Set(),home:null,requested:null,contact:{},pending:null,share:false,sms:false};q('conversation').replaceChildren();q('prompt').value='';document.body.classList.remove('active-chat');suggest(['What are today’s interest rates?','What can I afford?','Where do I get financed?','Find a home with a pool']);window.scrollTo(0,0)};

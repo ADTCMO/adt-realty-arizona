@@ -46,8 +46,25 @@ function monitor(){
 frame.addEventListener('load',monitor);$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
 $('orbVoice').onclick=greetAndTalk;$('startVoice').onclick=greetAndTalk;$('chatVoice').onclick=()=>frame.contentDocument?.getElementById('handsFree')?.click();
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>begin(b.dataset.prompt));
-function reset(){$('mobileExpandChat').checked=false;stopGreeting();pending=null;sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
+function reset(){$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
 $('reset').onclick=$('returnWelcome').onclick=reset;
+$('mobileCopyChat').onclick=()=>{
+ const copy=frame.contentDocument?.getElementById('copyTestChat'),dialog=frame.contentDocument?.getElementById('testChatDialog');
+ if(!copy||!dialog||copy.hidden){$('orbStatus').textContent='Chat is still loading. Please try Copy chat again.';return;}
+ $('mobileExpandChat').checked=true;
+ workspace.classList.add('copy-review');
+ // Run the existing local review dialog, never copy or send transcript automatically.
+ dialog.addEventListener('close',()=>{workspace.classList.remove('copy-review');$('mobileCopyChat').focus();},{once:true});
+ copy.click();
+};
+$('mobileExpandChat').addEventListener('change',()=>{
+ if(!$('mobileExpandChat').checked){
+  const dialog=frame.contentDocument?.getElementById('testChatDialog');
+  if(dialog?.open)dialog.close();
+  workspace.classList.remove('copy-review');
+ }
+});
+
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&greetingActive)stopGreeting()});
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;

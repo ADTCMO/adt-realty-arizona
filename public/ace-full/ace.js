@@ -533,7 +533,7 @@ if(widgetMode){
  q('copyTestChat').hidden=false;
  q('copyTestChat').onclick=()=>{if(handsFree)stopHandsFree('Voice paused for chat review.');q('testChatText').value=localTestChatText();q('testChatCopyStatus').textContent='Review the transcript before sharing it.';q('testChatDialog').showModal();};
  q('closeTestChat').onclick=()=>q('testChatDialog').close();
- q('copyReviewedTestChat').onclick=async()=>{const field=q('testChatText');try{await navigator.clipboard.writeText(field.value);q('testChatCopyStatus').textContent='Copied. Paste it into your conversation with Nigel.';}catch{field.focus();field.select();q('testChatCopyStatus').textContent='Select and copy the text, then paste it into your conversation with Nigel.';}};
+ q('copyReviewedTestChat').onclick=async()=>{const field=q('testChatText');try{await navigator.clipboard.writeText(field.value);q('testChatCopyStatus').textContent='Copied. Paste it into your conversation with Nigel.';}catch{field.focus();field.select();let copied=false;try{copied=document.execCommand('copy')===true;}catch{}q('testChatCopyStatus').textContent=copied?'Copied. Paste it into your conversation with Nigel.':'Select and copy the text, then paste it into your conversation with Nigel.';}};
  q('testChatDialog').addEventListener('close',()=>{q('testChatText').value='';});
 }
 

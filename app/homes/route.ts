@@ -46,5 +46,5 @@ export async function GET(req:NextRequest){
   const url=(page:number)=>{const q=new URLSearchParams();for(const [key,value] of Object.entries(criteria))if(value!==undefined)q.set(key,String(value));q.set("page",String(page));return PATH+"?"+q.toString()};
   data+='<div class="nav">'+(pg>1?'<a href="'+esc(url(pg-1))+'">Previous page</a>':'')+(result.hasNext?'<a href="'+esc(url(pg+1))+'">Next page</a>':'')+'</div>';
  }else if(result)data='<div class="box">The IDX search could not return verified displayable listings. '+(result.state==="unsupported_filter"?"This filter is not available in the current feed.": "Please try again or adjust the filters.")+'</div>';
- return response(layout('<div class="notice">Information without obligation · Live ARMLS listings · No registration required</div><h1>Search homes</h1><div class="box"><form method="get" action="'+PATH+'">'+fields+'<button>Search homes</button></form></div>'+data));
+ return response(layout('<div class="notice">Information without obligation · No registration required</div><h1>Search homes</h1><div class="box"><form method="get" action="'+PATH+'">'+fields+'<button>Search homes</button></form></div>'+data));
 }

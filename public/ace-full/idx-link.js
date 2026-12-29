@@ -190,7 +190,7 @@
   const amount='(?:\\$?(?:\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)\\s*(?:million|thousand|k|m)?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)(?:[ -](?:and|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million))*)';
   function priceBounds(text=''){
     const count='(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)';
-    const countUnit='(?:bedrooms?|beds?|bathrooms?|baths?|car(?:\\s+garage)?|garages?|stories?|levels?)';
+    const countUnit='(?:bedrooms?|beds?|bathrooms?|baths?|car(?:\\s+garages?)?|garage(?:s?|\\s+bays?)|stories?|levels?)';
     let t=String(text||'').toLowerCase();
     // Strip explicitly supported count criteria to avoid treating "at least 4 bedrooms" as a price.
     t=t.replace(new RegExp('(?:at least|minimum(?: of)?|min|over|above)?\\s*'+count+'\\s*(?:\\+|plus|or more|and up|or greater)?\\s*[- ]?'+countUnit+'\\b','gi'),' ');
@@ -235,9 +235,9 @@
     if(/\beast valley\b/.test(t)&&!f.city)f.area='East Valley';
     const matches=(p)=>t.match(p);
     const int=m=>m&&(Number(m[1])||wordNums[m[1]]);
-    for(const [k,re] of [['beds',/(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:\+|plus|or more|and up|or greater)?\s*[- ]?(?:bedrooms?|beds?)\b/],['baths',/(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:\+|plus|or more|and up|or greater)?\s*[- ]?(?:bathrooms?|baths?)\b/],['garage',/(\d+|one|two|three|four|five|six)\s*[- ]?car garage\b/]]){const n=int(matches(re));if(n)f[k]=n;}
-    if(/single[- ]stor(?:y|ies)|single[- ]level|one[- ]story|one[- ]level/.test(t))f.story=1;
-    if(/two[- ]stor(?:y|ies)|two[- ]level|2[- ]story/.test(t))f.story=2;
+    for(const [k,re] of [['beds',/(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:\+|plus|or more|and up|or greater)?\s*[- ]?(?:bedrooms?|beds?)\b/],['baths',/(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:\+|plus|or more|and up|or greater)?\s*[- ]?(?:bathrooms?|baths?)\b/],['garage',/(\d+|one|two|three|four|five|six)\s*[- ]?(?:car garages?|garage bays?)\b/]]){const n=int(matches(re));if(n)f[k]=n;}
+    if(/single[- ]stor(?:y|ies)|single[- ]level|one[- ]stor(?:y|ies)|one[- ]level|\b1[- ]stor(?:y|ies)\b|\b1[- ]level\b/.test(t))f.story=1;
+    if(/two[- ]stor(?:y|ies)|two[- ]level|\b2[- ]stor(?:y|ies)\b|\b2[- ]level\b/.test(t))f.story=2;
     if(/\bpools?\b/.test(t))f.pool=/\b(?:no\s+(?:private\s+)?pools?|without\s+(?:any\s+|a\s+)?(?:private\s+)?pools?|(?:don't|don’t|do not)\s+(?:want|need)\s+(?:a\s+|any\s+)?(?:private\s+)?pools?)\b/.test(t)?'none':/\b(?:community|shared|public)\s+pools?\b/.test(t)?'community':'private';
     Object.assign(f,priceBounds(a.remaining).criteria);
     if(fractionalBath(text))delete f.baths;
@@ -291,7 +291,18 @@
     const exactCity=Object.hasOwn(f,'city')&&cities.some(c=>text.trim().replace(/[.!?]$/,'').toLowerCase()===c.toLowerCase());
     const advancedStandalone=Object.keys(f).some(k=>advancedKeys.includes(k))&&(!/^(?:what|why|how|is|are|does|do|can|should|would)\b/i.test(text.trim())||explicit);
     const poolDesire=Object.hasOwn(f,'pool')&&/^(?:\s*(?:i(?:'d|’d|\s+would)?\s+(?:want|like|prefer|need)|(?:ones|those|them|homes|houses)\s+with|with|without|no\s+pools?))\b/i.test(text);
-    return explicit||directPrice||exactFeature||exactCity||advancedStandalone||poolDesire;
+
+    // In an active results conversation, a standalone list of supported features
+    // is an actual refinement, not another offer requiring confirmation. Keep
+    // the expression anchored to avoid misreading educational questions or
+    // descriptions of the consumer's existing home.
+    const count='(?:[0-9]+|one|two|three|four|five|six|seven|eight|nine|ten)';
+    const rooms='(?:(?:at least|minimum(?: of)?|min)\\s+)?'+count+'\\s*(?:\\+|plus|or more|and up|or greater)?\\s*[- ]?(?:bedrooms?|beds?|bathrooms?|baths?|car garages?|garage bays?)(?:\\s+(?:or more|and up|or greater|or bigger|or larger))?';
+    const story='(?:single|one|two|1|2)[- ](?:stor(?:y|ies)|level)';
+    const roomFeature='(?:'+rooms+'|'+story+')';
+    const roomPrefix="(?:(?:i(?:'d|’d| would)?\\s+(?:want|like|prefer|need)\\s+)(?:(?:them|those|ones|homes|houses)\\s+)?|(?:ones|those|them|homes|houses)\\s+)?(?:with\\s+)?(?:a\\s+)?";
+    const roomList=new RegExp('^\\s*'+roomPrefix+roomFeature+'(?:(?:\\s*,\\s*|\\s+and\\s+|\\s+)(?:with\\s+)?(?:a\\s+)?'+roomFeature+')*[,!.? ]*$','i').test(text);
+    return explicit||directPrice||exactFeature||exactCity||advancedStandalone||poolDesire||roomList;
   }
   function mergeCriteria(prior={},text='',parsed=extract(text)){
     const f=resetSearch(text)?{}:{...prior};

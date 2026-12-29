@@ -1,0 +1,150 @@
+// Server-side Spark IDX transport. This deliberately fails closed until ARMLS
+// hosting, IDX scope and the actual metadata/display profile have been verified.
+// No credential is stored in this source and no raw-feed endpoint is exposed.
+import type { SearchCriteria } from "./idx-search";
+
+export type SparkProfile = {
+  mlsId: string;
+  residentialType: string;
+  searchFields: string[];
+  displayFields: string[];
+  listingOfficeField: string;
+  listingAttributionField: string;
+  approvedPhotoHosts: string[];
+  disclaimer: string;
+  logoUrl: string;
+  poolFilter?: { field: string; value: string | boolean };
+};
+export type IdxCard = {
+  key: string; listingNumber?: string; city: string; price: number;
+  address?: string; beds?: number; baths?: number; sqft?: number;
+  office: string; attribution: string; officePhone: string; officeEmail: string; updatedAt: string; photo?: string; logoUrl: string; disclaimer: string;
+  stories?: number; garage?: number; privatePool?: boolean;
+};
+export type IdxResult =
+  | { state: "not_configured" | "not_authorized" | "unavailable" | "unsupported_filter" }
+  | { state: "ok"; cards: IdxCard[]; fetchedAt: string; page: number; totalRows?: number; hasNext: boolean };
+
+const SPARK = "https://replication.sparkapi.com/v1";
+const HOSTS = new Set(["adtrealtyaz.com", "www.adtrealtyaz.com"]);
+const FIELD = /^[A-Za-z][A-Za-z0-9]{0,79}$/;
+const MLS_ID = /^[A-Za-z0-9_-]{1,80}$/;
+const MASK = /^\*+$/;
+const ALLOWED_DISPLAY = new Set(["ListingKey","ListingId","MlsId","PropertyType","StandardStatus","ListPrice","City","StateOrProvince","UnparsedFirstLineAddress","BedsTotal","BathsTotal","BuildingAreaTotal","ListOfficeName","ListOfficePhone","ListOfficeEmail","ListAgentDirectPhone","ListAgentEmail","BrokerAttribution","AttributionContact","StoriesTotal","GarageSpaces","PoolFeatures","PermitInternetYN","IDXParticipant","VOWAddressDisplayYN","ListingUpdateTimestamp"]);
+const REQUIRED_SEARCH = ["MlsId","PropertyType","StandardStatus","City"];
+const REQUIRED_DISPLAY = ["MlsId","PropertyType","StandardStatus","ListingKey","ListPrice","City","PermitInternetYN","IDXParticipant","VOWAddressDisplayYN","ListingUpdateTimestamp","ListOfficePhone","ListOfficeEmail"];
+
+function object(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+function str(value: unknown, max = 500): string | undefined {
+  if (typeof value !== "string") return;
+  const v = value.trim();
+  return v && v.length <= max && !MASK.test(v) ? v : undefined;
+}
+function number(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+function isYes(value: unknown): boolean { return value === true || value === 1 || (typeof value==="string" && ["y","yes","true","1"].includes(value.toLowerCase())); }
+function safeImage(value: unknown, hosts: string[]): string | undefined {
+  const raw = str(value, 2048); if (!raw) return;
+  try { const u = new URL(raw); if (u.protocol === "https:" && !u.username && !u.password && hosts.includes(u.hostname.toLowerCase())) return u.href; } catch { /* Drop invalid metadata. */ }
+}
+export function parseSparkProfile(json?: string): SparkProfile | undefined {
+  if (!json) return;
+  try {
+    const p = JSON.parse(json) as SparkProfile;
+    if (!p || !MLS_ID.test(p.mlsId) || !str(p.residentialType, 30) || !/^[A-Za-z0-9_-]+$/.test(p.residentialType)) return;
+    if (!Array.isArray(p.searchFields) || !p.searchFields.every(f=>typeof f==="string"&&FIELD.test(f)) || !REQUIRED_SEARCH.every(f=>p.searchFields.includes(f))) return;
+    if (!Array.isArray(p.displayFields) || !p.displayFields.every(f=>ALLOWED_DISPLAY.has(f)) || !REQUIRED_DISPLAY.every(f=>p.displayFields.includes(f))) return;
+    if (!["ListOfficeName"].includes(p.listingOfficeField) || !["ListOfficePhone","ListOfficeEmail","ListAgentDirectPhone","ListAgentEmail","BrokerAttribution","AttributionContact"].includes(p.listingAttributionField) || ![p.listingOfficeField,p.listingAttributionField].every(f=>p.displayFields.includes(f))) return;
+    if (!Array.isArray(p.approvedPhotoHosts) || !p.approvedPhotoHosts.length || p.approvedPhotoHosts.some(h=>typeof h!=="string"||!/^[a-z0-9.-]+$/.test(h))) return;
+    if (!str(p.disclaimer, 3000) || !safeImage(p.logoUrl,p.approvedPhotoHosts)) return;
+    if (p.poolFilter && (!FIELD.test(p.poolFilter.field) || !p.searchFields.includes(p.poolFilter.field) || !(typeof p.poolFilter.value==="boolean" || (typeof p.poolFilter.value==="string" && /^[A-Za-z0-9 _-]{1,60}$/.test(p.poolFilter.value))))) return;
+    return p;
+  } catch { return; }
+}
+export function allowedIdxHost(host: string): boolean {
+  return HOSTS.has(host.toLowerCase().trim());
+}
+function quote(value: string): string {
+  // Spark's query language uses quoted strings; allow only a bounded field value.
+  if (!/^[A-Za-z0-9 _-]{1,80}$/.test(value)) throw new Error("Unsupported filter value");
+  return "'" + value + "'";
+}
+export function buildSparkQuery(criteria: SearchCriteria, profile: SparkProfile, page=1): URL | undefined {
+  if (!Number.isInteger(page) || page<1 || page>10) return;
+  const terms=[`MlsId Eq ${quote(profile.mlsId)}`,`PropertyType Eq ${quote(profile.residentialType)}`, "StandardStatus Eq 'Active'"];
+  const fields = new Set(profile.searchFields);
+  function numeric(key: string, op: "Ge"|"Le"|"Eq", n: number|undefined) {
+    if (n===undefined) return true;
+    if (!fields.has(key) || !Number.isSafeInteger(n) || n<1 || n>25000000) return false;
+    terms.push(`${key} ${op} ${n}`); return true;
+  }
+  if(criteria.city) { if (!fields.has("City")) return; terms.push(`City Eq ${quote(criteria.city)}`); }
+  if(!numeric("ListPrice","Ge",criteria.minPrice) || !numeric("ListPrice","Le",criteria.maxPrice) || !numeric("BedsTotal","Ge",criteria.beds) || !numeric("BathsTotal","Ge",criteria.baths) || !numeric("StoriesTotal","Eq",criteria.stories) || !numeric("GarageSpaces","Ge",criteria.garage)) return;
+  if(criteria.minPrice && criteria.maxPrice && criteria.minPrice>criteria.maxPrice) return;
+  if(criteria.pool) {
+    if(!profile.poolFilter || criteria.pool!=="private") return;
+    const v=profile.poolFilter.value; terms.push(`${profile.poolFilter.field} Eq ${typeof v==="boolean" ? (v?"true":"false") : quote(v)}`);
+  }
+  const u = new URL(SPARK+"/listings");
+  u.searchParams.set("_filter",terms.join(" And "));
+  u.searchParams.set("_select",profile.displayFields.join(","));
+  u.searchParams.set("_expand","PrimaryPhoto");
+  u.searchParams.set("_limit","24");
+  u.searchParams.set("_page",String(page));
+  u.searchParams.set("_pagination","1");
+  return u;
+}
+export function toIdxCard(raw: unknown, profile: SparkProfile): IdxCard | undefined {
+  const record=object(raw), f=object(record?.StandardFields), compliance=object(record?.DisplayCompliance);
+  if (!record || !f || !compliance || f.StandardStatus!=="Active" || f.MlsId!==profile.mlsId || f.PropertyType!==profile.residentialType) return;
+  const get=(key:string)=>profile.displayFields.includes(key)?f[key]:undefined;
+  const key=str(get("ListingKey"),100), city=str(get("City"),120), price=number(get("ListPrice"));
+  const office=str(get(profile.listingOfficeField),200), attribution=str(get(profile.listingAttributionField),250);
+  const officePhone=str(get("ListOfficePhone"),100), officeEmail=str(get("ListOfficeEmail"),250), updatedAt=str(get("ListingUpdateTimestamp"),100);
+  if(!key||!city||price===undefined||price===0||!office||!attribution||!officePhone||!officeEmail||!updatedAt||!Number.isFinite(Date.parse(updatedAt))) return;
+  if(!isYes(get("PermitInternetYN"))||!isYes(get("IDXParticipant"))) return;
+  // Only display approved list brokerage attribution; do not fall back to other contacts.
+  const photoSource=Array.isArray(f.Photos)?object(f.Photos[0]):object(f.PrimaryPhoto);
+  const photo=(photoSource?.Privacy && photoSource.Privacy!=="Public" || photoSource?.CurrentPrivacy && photoSource.CurrentPrivacy!=="Public") ? undefined : safeImage(photoSource?.Uri640??photoSource?.Uri300,profile.approvedPhotoHosts);
+  const logo = object(compliance.IDXLogo);
+  const logoUrl = logo?.Type==="Uri" ? safeImage(logo.LogoUri,profile.approvedPhotoHosts) : undefined;
+  if(!logoUrl) return;
+  const pool = object(get("PoolFeatures"));
+  return {key,listingNumber:str(get("ListingId"),100),city,price,address:isYes(get("VOWAddressDisplayYN"))?str(get("UnparsedFirstLineAddress"),250):undefined,beds:number(get("BedsTotal")),baths:number(get("BathsTotal")),sqft:number(get("BuildingAreaTotal")),office,attribution,officePhone,officeEmail,updatedAt,photo,logoUrl,disclaimer:profile.disclaimer,stories:number(get("StoriesTotal")),garage:number(get("GarageSpaces")),privatePool:pool?pool.Private===true:undefined};
+}
+export async function searchSparkIdx(criteria: SearchCriteria, host: string, page=1, fetcher: typeof fetch=fetch, privatePreview=false): Promise<IdxResult> {
+  const authorized = privatePreview ? process.env.IDX_PRIVATE_PREVIEW_ENABLED==="1" : process.env.IDX_LIVE_ENABLED==="1";
+  if(!authorized || process.env.IDX_HOSTING_CONFIRMED!=="1") return {state:"not_authorized"};
+  // Render exclusively on licensed production domain. No previews, agents or
+  // generic API route; a request cannot supply an upstream URL or arbitrary query.
+  if(!allowedIdxHost(host)||process.env.VERCEL_ENV!=="production") return {state:"not_authorized"};
+  const token=process.env.SPARK_IDX_ACCESS_TOKEN;
+  const profile=parseSparkProfile(process.env.SPARK_IDX_PROFILE);
+  if(!token||!profile) return {state:"not_configured"};
+  let url: URL|undefined;
+  try { url=buildSparkQuery(criteria,profile,page); } catch { return {state:"unsupported_filter"}; }
+  if(!url) return {state:"unsupported_filter"};
+  try {
+    const res=await fetcher(url,{method:"GET",headers:{Authorization:"OAuth "+token,Accept:"application/json","User-Agent":"ADT Realty Arizona IDX"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
+    if(!res.ok) return {state:"unavailable"};
+    const json=object(await res.json()), data=object(json?.D);
+    if(data?.Success!==true||!Array.isArray(data.Results)) return {state:"unavailable"};
+    const cards=data.Results.slice(0,24).map(r=>toIdxCard(r,profile)).filter((r):r is IdxCard=>!!r).filter(card=>{
+      if(criteria.city && card.city.toLowerCase()!==criteria.city.toLowerCase()) return false;
+      if(criteria.minPrice!==undefined&&card.price<criteria.minPrice || criteria.maxPrice!==undefined&&card.price>criteria.maxPrice) return false;
+      if(criteria.beds!==undefined&&(card.beds===undefined||card.beds<criteria.beds)) return false;
+      if(criteria.baths!==undefined&&(card.baths===undefined||card.baths<criteria.baths)) return false;
+      if(criteria.stories!==undefined&&card.stories!==criteria.stories) return false;
+      if(criteria.garage!==undefined&&(card.garage===undefined||card.garage<criteria.garage)) return false;
+      if(criteria.pool==="private"&&card.privatePool!==true) return false;
+      return true;
+    });
+    if(data.Results.length && cards.length===0) return {state:"unavailable"};
+    const paging=object(data.Pagination);
+    const totalPages=number(paging?.TotalPages); const totalRows=number(paging?.TotalRows);
+    return {state:"ok",cards,fetchedAt:new Date().toISOString(),page,totalRows,hasNext:page<10&&(totalPages!==undefined?page<totalPages:data.Results.length===24)};
+  } catch { return {state:"unavailable"}; }
+}

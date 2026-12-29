@@ -1,0 +1,47 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { type NextRequest } from "next/server";
+import { allowedIdxHost, searchSparkIdx } from "../../lib/spark-idx";
+import { EAST_VALLEY_CITIES, PRICE_OPTIONS, parseSearchCriteria } from "../../lib/idx-search";
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+const PATH="/idx-preview";
+const COOKIE="adt_idx_private";
+const CSP="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https://sparkmark-cdn.flexmls.cloud https://cdn.photos.sparkplatform.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+const common = {"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store, max-age=0","X-Robots-Tag":"noindex, nofollow, noarchive","Referrer-Policy":"no-referrer","Content-Security-Policy":CSP,"X-Content-Type-Options":"nosniff"};
+const esc=(s: unknown)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c));
+function response(html:string,status=200,extras:Record<string,string>={}){return new Response(html,{status,headers:{...common,...extras}})}
+function enabled(req:NextRequest){return process.env.IDX_PRIVATE_PREVIEW_ENABLED==="1"&&process.env.IDX_HOSTING_CONFIRMED==="1"&&process.env.VERCEL_ENV==="production"&&allowedIdxHost(req.headers.get("host")||"")&&req.nextUrl.protocol==="https:"&&!!process.env.IDX_PREVIEW_PASSWORD&&Date.now()<Date.parse(process.env.IDX_PRIVATE_EXPIRES_AT||"")}
+function equal(a:string,b:string){const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y)}
+function sign(exp:number){return createHmac("sha256",process.env.IDX_PREVIEW_PASSWORD!).update("adt-private-idx:"+exp).digest("base64url")}
+function auth(req:NextRequest){const value=req.cookies.get(COOKIE)?.value||"";const [exp,sig,...extra]=value.split(".");if(extra.length||!exp||!sig||!/^\d{13}$/.test(exp)||Number(exp)<=Date.now()||Number(exp)>Date.now()+7200000)return false;return equal(sig,sign(Number(exp)))}
+function layout(body:string){return '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>ADT Realty Arizona — private IDX test</title><style>body{font-family:Arial,sans-serif;background:#f3f6fa;margin:0;color:#071943}header{padding:14px 22px;background:#011a59;color:#fff;font-weight:800;display:flex;align-items:center;gap:12px}header img{height:60px;background:white;border-radius:5px}main{max-width:1080px;margin:24px auto;padding:0 18px}h1{font-size:clamp(27px,5vw,42px)}.box{background:white;padding:22px;border:1px solid #d4dce9;border-radius:10px;margin:18px 0}form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;align-items:end}label{font-size:13px;font-weight:bold}select,input{width:100%;height:44px;border:1px solid #b8c3d6;padding:8px 10px;border-radius:5px;margin:5px 0 0;font:inherit;box-sizing:border-box}button{background:#b00101;color:white;border:0;border-radius:5px;min-height:44px;font:bold 14px Arial;cursor:pointer}button:focus,select:focus,input:focus{outline:3px solid #69aaff}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}.card{background:white;padding:14px;border:1px solid #d8e0ea;border-radius:10px}.card img.photo{width:100%;height:180px;object-fit:contain;background:#eef1f6}.card img.logo{max-width:100px;max-height:38px;object-fit:contain}.card p{line-height:1.5;margin:9px 0;font-size:14px}.card h2{font-size:24px;margin:12px 0}.attribution{font-size:15px!important;color:#071943}.fine{font-size:12px!important;color:#3c4a61}.nav{display:flex;gap:15px;padding:16px 0}.notice{background:#e8effa;padding:12px;font-size:13px}.login form{grid-template-columns:1fr;max-width:440px}.login input{font-size:18px}a{color:#011a59}</style></head><body><header><img src="/adt-realty-arizona-outline.png" alt="">ADT Realty Arizona · Private IDX test</header><main>'+body+'</main></body></html>'}
+function login(error=false){return layout('<div class="box login"><h1>Private IDX preview</h1><p>For the brokerage owner only. Enter the private preview access code.</p>'+(error?'<p>Incorrect or expired code. Please try again.</p>':'')+'<form method="post" action="'+PATH+'"><label>Preview access code<input name="password" type="password" autocomplete="current-password" required></label><button type="submit">Open private search</button></form></div>')}
+function select(name:string,label:string,options:Array<[string,string]>,selected:unknown){return '<label>'+esc(label)+'<select name="'+esc(name)+'">'+options.map(([v,t])=>'<option value="'+esc(v)+'"'+(String(selected??"")===v?' selected':'')+'>'+esc(t)+'</option>').join("")+'</select></label>'}
+export async function GET(req:NextRequest){
+ if(!enabled(req))return response("Not found",404);
+ if(!auth(req))return response(login(),200);
+ const search=req.nextUrl.searchParams;const params:Record<string,string|string[]>={};for(const key of ["city","minPrice","maxPrice","beds","baths","stories","pool","garage"]){const v=search.getAll(key);if(v.length)params[key]=v.length===1?v[0]:v}
+ const {criteria,errors}=parseSearchCriteria(params);
+ const pageRaw=search.get("page")||"1";const pg=/^\d{1,2}$/.test(pageRaw)?Math.min(10,Math.max(1,Number(pageRaw))):1;
+ const result=criteria.city&&!errors.length?await searchSparkIdx(criteria,req.headers.get("host")||"",pg,fetch,true):null;
+ const prices=PRICE_OPTIONS.map(v=>[String(v),"$"+v.toLocaleString("en-US")] as [string,string]);
+ const simple=(ns:number[])=>ns.map(n=>[String(n),n+"+"] as [string,string]);
+ const fields=[select("city","City",[["","Choose city"],...EAST_VALLEY_CITIES.map(c=>[c,c] as [string,string])],criteria.city),select("minPrice","Min price",[["","Any"],...prices],criteria.minPrice),select("maxPrice","Max price",[["","Any"],...prices],criteria.maxPrice),select("beds","Bedrooms",[["","Any"],...simple([2,3,4,5,6])],criteria.beds),select("baths","Bathrooms",[["","Any"],...simple([1,2,3,4,5])],criteria.baths),select("stories","Exterior stories",[["","Any"],["1","Single story"],["2","Two story"]],criteria.stories),select("pool","Pool",[["","Any"],["private","Private pool"]],criteria.pool),select("garage","Garage spaces",[["","Any"],...simple([1,2,3,4])],criteria.garage)].join("");
+ let data='<div class="box">Choose a city to start.</div>';
+ if(errors.length)data='<div class="box">'+errors.map(e=>'<p>'+esc(e)+'</p>').join("")+'</div>';
+ else if(result?.state==="ok"){
+  data='<p>Live ARMLS results · '+(result.totalRows!==undefined?esc(result.totalRows)+' feed matches · ':'')+' Page '+pg+' · Fetched '+esc(new Date(result.fetchedAt).toLocaleString("en-US",{timeZone:"America/Phoenix"}))+' Arizona time</p>';
+  if(!result.cards.length)data+='<div class="box">No matching homes were returned. Try adjusting the filters.</div>';
+  else data+='<div class="grid">'+result.cards.map(c=>'<article class="card">'+(c.photo?'<img class="photo" src="'+esc(c.photo)+'" alt="Listing photo">':'')+'<h2>$'+esc(c.price.toLocaleString("en-US"))+'</h2><p>'+esc(c.address?c.address+", "+c.city:c.city)+'</p><p>'+esc([c.beds===undefined?"":c.beds+" beds",c.baths===undefined?"":c.baths+" baths",c.sqft===undefined?"":c.sqft.toLocaleString("en-US")+" sq ft",c.stories===undefined?"":c.stories+" stories",c.garage===undefined?"":c.garage+" garage spaces",c.privatePool?"Private pool":""].filter(Boolean).join(" · "))+'</p><p>MLS #'+esc(c.listingNumber||"")+'</p><p class="attribution"><strong>Listed by '+esc(c.office)+'</strong><br>'+esc(c.attribution)+'<br>'+esc(c.officePhone)+' · '+esc(c.officeEmail)+'</p><p class="fine">Listing updated: '+esc(c.updatedAt)+'</p><img class="logo" alt="ARMLS IDX" src="'+esc(c.logoUrl)+'"><p class="fine">Source: ARMLS. '+esc(c.disclaimer)+'</p></article>').join("")+'</div>';
+  const url=(page:number)=>{const q=new URLSearchParams();for(const [key,value] of Object.entries(criteria))if(value!==undefined)q.set(key,String(value));q.set("page",String(page));return PATH+"?"+q.toString()};
+  data+='<div class="nav">'+(pg>1?'<a href="'+esc(url(pg-1))+'">Previous page</a>':'')+(result.hasNext?'<a href="'+esc(url(pg+1))+'">Next page</a>':'')+'</div>';
+ }else if(result)data='<div class="box">The IDX search could not return verified displayable listings. '+(result.state==="unsupported_filter"?"This filter is not available in the current feed.": "Please try again.")+'</div>';
+ return response(layout('<div class="notice">Private brokerage test · Real MLS data · No public launch or registration</div><h1>Search homes</h1><div class="box"><form method="get" action="'+PATH+'">'+fields+'<button>Search homes</button></form></div>'+data));
+}
+export async function POST(req:NextRequest){
+ if(!enabled(req))return response("Not found",404);
+ if(req.headers.get("origin")!==req.nextUrl.origin)return response("Not found",404);
+ let password="";try{const form=await req.formData();const raw=form.get("password");if(typeof raw==="string"&&raw.length<=100)password=raw;}catch{return response(login(true),403)}
+ if(!equal(password,process.env.IDX_PREVIEW_PASSWORD!)){return response(login(true),403)}
+ const exp=Math.min(Date.now()+7200000,Date.parse(process.env.IDX_PRIVATE_EXPIRES_AT!));return new Response(null,{status:303,headers:{...common,Location:PATH,"Set-Cookie":COOKIE+"="+exp+"."+sign(exp)+"; Path="+PATH+"; Secure; HttpOnly; SameSite=Strict; Max-Age="+Math.max(1,Math.floor((exp-Date.now())/1000))}});
+}

@@ -79,7 +79,7 @@ export function exactQaIdentity(lead:Lead,id:string,email:string){
 }
 export function noteState(notes:Note[],id:string,requestId:string,content:string):"missing"|"exact"|"conflict" {
  const pinned=notes.filter(n=>n.leadId===id&&n.isPin&&!n.deleteFlag&&n.content.startsWith(MARKER+"\n"));
- if(pinned.some(n=>n.content===content))return "exact";
+ if(pinned.some(n=>n.content.replace(/\r\n/g,"\n").trimEnd()===content.replace(/\r\n/g,"\n").trimEnd()))return "exact";
  if(pinned.some(n=>n.content.includes("\nRequest ID: "+requestId+"\n")))return "conflict";
  return "missing";
 }
@@ -116,9 +116,9 @@ export function deliverShowing(r:ShowingRequest,crm:CRM,opts:{allowMockCreate?:b
    mutation=true;
    try{await crm.addPinnedNote(id,content);}catch{/* ambiguous write: read back only */}
    // No automatic retry of mutation. The owner can reconcile ambiguous writes.
-   for(let i=0;i<3;i++){
+   for(let i=0;i<5;i++){
     try{const s=noteState(await crm.readNotes(id),id,r.requestId,content);if(s==="exact")return {ok:true,state:"recorded",leadId:id,requestId:r.requestId,appointmentConfirmed:false};if(s==="conflict")return failure("conflict","A conflicting note was found. Do not submit again.");}catch{}
-    if(i<2)await new Promise(resolve=>setTimeout(resolve,250*(i+1)));
+    if(i<4)await new Promise(resolve=>setTimeout(resolve,[750,1250,2000,3000][i]));
    }
    return failure("unknown","The CRM write could not be verified. Do not submit again; ask the owner to check the test contact.");
   }catch{return failure(mutation?"unknown":"not_sent",mutation?"The note delivery status is uncertain. Do not submit again.":"The private QA CRM service was unavailable. No write was attempted.");}
@@ -126,4 +126,15 @@ export function deliverShowing(r:ShowingRequest,crm:CRM,opts:{allowMockCreate?:b
  const promise=run();
  requests.set(r.requestId,{content,promise,expires:Date.now()+7200000});
  return promise;
+}
+
+export async function reconcileShowing(r:ShowingRequest,crm:CRM):Promise<Delivery>{
+ try{
+  const actual=await crm.readLead(QA_LEAD_ID);
+  if(!exactQaIdentity(actual,QA_LEAD_ID,QA_EMAIL))return failure("not_sent","QA identity could not be verified; no new write was made.");
+  const status=noteState(await crm.readNotes(QA_LEAD_ID),QA_LEAD_ID,r.requestId,buildShowingNote(r));
+  if(status==="exact")return {ok:true,state:"already_recorded",leadId:QA_LEAD_ID,requestId:r.requestId,appointmentConfirmed:false};
+  if(status==="conflict")return failure("conflict","A conflicting note was found. Do not submit again.");
+  return failure("unknown","The request is not yet verified. Check status again later; do not submit another request.");
+ }catch{return failure("unknown","The request is not yet verified. Check status again later; do not submit another request.");}
 }

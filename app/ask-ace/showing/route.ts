@@ -2,7 +2,7 @@ import {createHash} from "node:crypto";
 import {type NextRequest} from "next/server";
 import {getSparkIdxDetail} from "../../../lib/spark-idx";
 import {authorizedAceCookie,BROKER_ORIGIN,PRIVATE_ACE_COOKIE,issueShowingTicket,verifyShowingTicket,type PrivateEnv} from "../../../lib/idx-showing-auth";
-import {arizonaToday,deliverShowing,propertyLabel,isListingKey,validateShowing,QA_EMAIL,QA_LEAD_ID,SHOWING_STATUS,type Property,type ShowingRequest} from "../../../lib/idx-showing-core";
+import {arizonaToday,deliverShowing,reconcileShowing,propertyLabel,isListingKey,validateShowing,QA_EMAIL,QA_LEAD_ID,SHOWING_STATUS,type Property,type ShowingRequest} from "../../../lib/idx-showing-core";
 import {existingQaLofty} from "../../../lib/idx-showing-lofty";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -62,7 +62,7 @@ export async function POST(req:NextRequest){
  try{while(true){const next=await reader.read();if(next.done)break;size+=next.value.length;if(size>8192){await reader.cancel();return errorPage("Request too large.","",413);}parts.push(next.value)}}finally{reader.releaseLock()}
  const body=new Uint8Array(size);let off=0;for(const b of parts){body.set(b,off);off+=b.length;}
  const params=new URLSearchParams(new TextDecoder().decode(body));
- const allowed=new Set(["ticket","listing","date","time","name","email","contact","phone","representation","message","consent","website"]);
+ const allowed=new Set(["ticket","listing","date","time","name","email","contact","phone","representation","message","consent","website","mode"]);
  for(const k of params.keys())if(!allowed.has(k)||params.getAll(k).length!==1)return errorPage("Invalid request fields.","",400);
  if(params.get("website"))return errorPage("Invalid request.","",400);
  const key=params.get("listing");if(!isListingKey(key))return errorPage("Invalid property.","",400);
@@ -75,7 +75,13 @@ export async function POST(req:NextRequest){
  if(!validated.ok){if(input.representation==="represented")return errorPage(validated.error,key,400);return formPage(property,cookie,input,validated.error,400);}
  if(process.env.IDX_SHOWING_QA_DELIVERY!=="1")return receivedPage(validated.request,"preview");
  const crmKey=process.env.LOFTY_API_KEY?.trim();if(!crmKey)return errorPage("Private QA delivery has not been configured. No note was sent.",key,503);
- const result=await deliverShowing(validated.request,existingQaLofty(crmKey),{fixedLeadId:QA_LEAD_ID});
+ const crm=existingQaLofty(crmKey);const reconcile=params.get("mode")==="reconcile";
+ if(params.has("mode")&&!reconcile)return errorPage("Invalid private request mode.",key,400);
+ const result=reconcile?await reconcileShowing(validated.request,crm):await deliverShowing(validated.request,crm,{fixedLeadId:QA_LEAD_ID});
+ if(!result.ok&&result.state==="unknown"){
+  const fields=Array.from(params.entries()).filter(([k])=>k!=="mode"&&k!=="website").map(([k,v])=>'<input type="hidden" name="'+esc(k)+'" value="'+esc(v)+'">').join("");
+  return page('<span class="status">Verification pending</span><h1>Showing request status</h1><p class="note">The request may have been recorded, but we are still checking. Do not submit another request. No showing has been confirmed.</p><form method="post" action="'+PATH+'">'+fields+'<input type="hidden" name="mode" value="reconcile"><button type="submit">Check request status</button></form><p><a href="'+esc(back(key))+'">Return to property</a></p>',202);
+ }
  if(!result.ok)return errorPage(result.message,key,result.state==="not_sent"?503:409);
  return receivedPage(validated.request,"recorded",result.state==="already_recorded");
 }

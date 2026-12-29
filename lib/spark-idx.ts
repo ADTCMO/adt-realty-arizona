@@ -18,12 +18,12 @@ export type SparkProfile = {
 export type IdxCard = {
   key: string; listingNumber?: string; city: string; price: number;
   address?: string; beds?: number; baths?: number; sqft?: number;
-  office: string; attribution: string; officePhone: string; officeEmail: string; updatedAt: string; photo?: string; logoUrl: string; disclaimer: string;
+  office: string; attribution: string; officePhone?: string; officeEmail?: string; updatedAt: string; photo?: string; logoUrl: string; disclaimer: string;
   stories?: number; garage?: number; privatePool?: boolean;
 };
 export type IdxResult =
   | { state: "not_configured" | "not_authorized" | "unavailable" | "unsupported_filter" }
-  | { state: "ok"; cards: IdxCard[]; fetchedAt: string; page: number; totalRows?: number; hasNext: boolean };
+  | { state: "ok"; cards: IdxCard[]; fetchedAt: string; page: number; totalRows?: number; hasNext: boolean; diagnostics?: Record<string, number> };
 
 const SPARK = "https://replication.sparkapi.com/v1";
 const HOSTS = new Set(["adtrealtyaz.com", "www.adtrealtyaz.com"]);
@@ -104,7 +104,7 @@ export function toIdxCard(raw: unknown, profile: SparkProfile): IdxCard | undefi
   const key=str(get("ListingKey"),100), city=str(get("City"),120), price=number(get("ListPrice"));
   const office=str(get(profile.listingOfficeField),200), attribution=str(get(profile.listingAttributionField),250);
   const officePhone=str(get("ListOfficePhone"),100), officeEmail=str(get("ListOfficeEmail"),250), updatedAt=str(get("ListingUpdateTimestamp"),100);
-  if(!key||!city||price===undefined||price===0||!office||!attribution||!officePhone||!officeEmail||!updatedAt||!Number.isFinite(Date.parse(updatedAt))) return;
+  if(!key||!city||price===undefined||price===0||!office||!attribution||!updatedAt||!Number.isFinite(Date.parse(updatedAt))) return;
   if(!isYes(get("PermitInternetYN"))||!isYes(get("IDXParticipant"))) return;
   // Only display approved list brokerage attribution; do not fall back to other contacts.
   const photoSource=Array.isArray(f.Photos)?object(f.Photos[0]):object(f.PrimaryPhoto);
@@ -142,8 +142,48 @@ export async function searchSparkIdx(criteria: SearchCriteria, host: string, pag
       if(criteria.pool==="private"&&card.privatePool!==true) return false;
       return true;
     });
+    const diagnostics:Record<string,number>={};
+    if(privatePreview){const count=(name:string)=>{diagnostics[name]=(diagnostics[name]||0)+1;};for(const row of data.Results){count("returned");const r=object(row),f=object(r?.StandardFields),co=object(r?.DisplayCompliance);
+      if(!f||!co){count("missingFieldsOrCompliance");continue;}
+      if(!isYes(f.PermitInternetYN))count("internetNotExplicitlyYes");
+      if(!isYes(f.IDXParticipant))count("idxParticipantNotExplicitlyYes");
+      if(!str(f[profile.listingAttributionField]))count("missingAttribution");
+      if(!str(f.ListOfficePhone))count("missingOfficePhone");
+      if(!str(f.ListOfficeEmail))count("missingOfficeEmail");
+      if(!str(f.ListOfficeName))count("missingOfficeName");
+      if(!str(f.ListingUpdateTimestamp)||!Number.isFinite(Date.parse(String(f.ListingUpdateTimestamp))))count("missingUpdateTime");
+      if(!str(f.ListingKey))count("missingKey");
+      if(!str(f.City)||!number(f.ListPrice))count("missingCityOrPrice");
+      if(!isYes(f.VOWAddressDisplayYN))count("addressNotExplicitlyYes");
+      if(!object(co.IDXLogo))count("missingLogo");
+      if(toIdxCard(row,profile))count("passedProjection");
+    }}
     const paging=object(data.Pagination);
     const totalPages=number(paging?.TotalPages); const totalRows=number(paging?.TotalRows);
-    return {state:"ok",cards,fetchedAt:new Date().toISOString(),page,totalRows,hasNext:page<100&&(totalPages!==undefined?page<totalPages:data.Results.length===24)};
+    return {state:"ok",cards,fetchedAt:new Date().toISOString(),page,totalRows,...(privatePreview?{diagnostics}:{}),hasNext:page<100&&(totalPages!==undefined?page<totalPages:data.Results.length===24)};
   } catch { return {state:"unavailable"}; }
+}
+
+// Individual listing detail is fetched only from the authorized IDX feed.
+export async function getSparkIdxDetail(key: string, host: string, fetcher: typeof fetch=fetch): Promise<{card: IdxCard; photos: string[]}|undefined> {
+  if (!/^\d{20,32}$/.test(key) || !allowedIdxHost(host) || process.env.VERCEL_ENV!=="production" || process.env.IDX_LIVE_ENABLED!=="1" || process.env.IDX_HOSTING_CONFIRMED!=="1") return;
+  const token=process.env.SPARK_IDX_ACCESS_TOKEN, profile=parseSparkProfile(process.env.SPARK_IDX_PROFILE);
+  if(!token||!profile) return;
+  try {
+    const url=new URL(SPARK+"/listings/"+key);
+    url.searchParams.set("_select",profile.displayFields.join(","));
+    url.searchParams.set("_expand","Photos");
+    const res=await fetcher(url,{headers:{Authorization:"OAuth "+token,Accept:"application/json","User-Agent":"ADT Realty Arizona IDX"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)});
+    if(!res.ok)return;
+    const data=object(object(await res.json())?.D);
+    if(data?.Success!==true||!Array.isArray(data.Results)||data.Results.length!==1)return;
+    const raw=object(data.Results[0]), f=object(raw?.StandardFields), card=toIdxCard(raw,profile);
+    if(!card||card.key!==key)return;
+    const photos=Array.isArray(f?.Photos)?f.Photos.slice(0,100).map(p=>{
+      const x=object(p);
+      if(!x||(x.Privacy&&x.Privacy!=="Public")||(x.CurrentPrivacy&&x.CurrentPrivacy!=="Public"))return;
+      return safeImage(x.Uri1280??x.Uri640??x.Uri300,profile.approvedPhotoHosts);
+    }).filter((v):v is string=>!!v):[];
+    return {card,photos:[...new Set(photos)]};
+  }catch{return;}
 }

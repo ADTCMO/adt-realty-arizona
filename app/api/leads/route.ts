@@ -82,6 +82,10 @@ export async function POST(request: Request) {
   const phone = text("phone", 40);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !kind)
     return NextResponse.json({ error: "Enter a valid email and inquiry type" }, { status: 400 });
+  const isIdxInquiry=kind==="IDX Property Inquiry";
+  if(isIdxInquiry && (!name || !text("property",500) || !text("message",1000) || form.has("agentSlug") ||
+     request.headers.has("x-ace-agent") || !["https://www.adtrealtyaz.com","https://adtrealtyaz.com"].includes(request.headers.get("origin")||"")))
+    return NextResponse.json({error:"Complete the property inquiry on the ADT website."},{status:400});
   const isLeaders = kind === "Leaders Recruiting";
   if (isLeaders && (
     !name || !text("state", 120) || phone.replace(/\D/g, "").length < 7 ||
@@ -182,7 +186,7 @@ export async function POST(request: Request) {
       mutationAttempted = true;
       const created = await crm("/v1.0/leads", { method: "POST", body: JSON.stringify({
         firstName, lastName: rest.join(" "), emails: [email], phones: phone ? [phone] : [],
-        source, tagsAdd: ["ADT Arizona Website", kind],
+        source, tagsAdd: ["ADT Arizona Website", kind], ...(isIdxInquiry?{leadTypes:[2]}:{}),
         content: note, assignedUserId: owner, ownershipId: owner,
         ownershipScope: "PERSONAL", welcomeEmail: false, leadAlert: true,
       }) });
@@ -205,7 +209,7 @@ export async function POST(request: Request) {
       mutationAttempted = true;
       await crm("/v1.0/leads/" + encodeURIComponent(String(id)), {method:"PUT", body:JSON.stringify({
         tagsAdd:["ADT Arizona Website",kind],
-        ...(activeConnection ? {} : {assignedUserId: owner, ownershipId: owner, ownershipScope: 'PERSONAL'}),
+        ...(activeConnection || isIdxInquiry ? {} : {assignedUserId: owner, ownershipId: owner, ownershipScope: 'PERSONAL'}),
       })});
     }
     if (!id || !safeLeadId(id)) throw new Error("Lead ID missing");

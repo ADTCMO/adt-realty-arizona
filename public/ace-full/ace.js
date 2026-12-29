@@ -106,7 +106,7 @@ function guidedAsk(raw, shownRaw=raw){const t=raw.trim();if(!t)return;q('prompt'
  else if(/(?:find|show|search).*homes?/i.test(t)&&Object.keys(ft).length){search(t);}
  else if(/(?:payment|monthly|how much.*cost|\$?\d+%\s*down|\d+\s*years|(?:at|rate)\s+\d.*%|\$[\d,.]+\s*[k]?\s*down)/i.test(t)||['payment','closing','afford'].includes(state.mode)&&(/\d/.test(t)||/use latest rate/i.test(t))){finance(t,/estimate.*payment|payment on|second one.*cost|first one.*cost/i.test(t)?'payment':['payment','closing','afford'].includes(state.mode)?state.mode:'payment');}
  else if(wantsResults(t)&&!buyerProfile.pausedSearch){search(t);}
- else if(Object.keys(ft).length){say('Got it: '+labelFilter(buyerProfile.preferences||ft)+'. Would you like to see homes matching those preferences?');}
+ else if(Object.keys(ft).length){const prefs={...(buyerProfile.preferences||ft)};if(idxMode&&prefs.city&&!buyerProfile.pausedSearch)state.idxPendingSearch={...prefs};say('Got it: '+labelFilter(prefs)+'. Would you like to see homes matching those preferences?');}
  else if(/send.*comparable|email.*comparable/i.test(t)){state.topics.add('Comparable-sales question');say('I can prepare a comparable-sales request for an ADT agent to verify'+(state.home?' for '+state.home.n:'')+'. I can’t use live comparable sales data to generate an analysis here.');startRequest('Comparable-sales request');}
  else if(/comparable|best value|good deal|what.*worth/i.test(t)){state.topics.add('Comparable-sales question');say('A good answer needs verified recent comparable sales and property-specific context. I can gather your question for an ADT agent to review. I cannot calculate a verified market value in this conversation.',{choices:[['Send me comparables',()=>startRequest('Comparable-sales request')],['Continue by text',()=>startRequest('Comparable-sales request','phone')]]});}
  else {say('I don’t have a reliable answer to that question in the current guided version. You can ask about selling, buying, financing, or use the local tools. If you like, an ADT agent can help.',{choices:[['Ask a real agent',()=>openHandoff('Buyer question')]]});}
@@ -294,6 +294,16 @@ async function routeDay2Education(t){
 }
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  const t=String(raw||'').trim();if(!t||busy)return;
+ // Only a direct reply to ACE's immediately preceding search offer can confirm it.
+ // Consume on every turn so unrelated education, financing and refusals cannot leave stale permission.
+ const pendingIdxSearch=state.idxPendingSearch;state.idxPendingSearch=null;
+ if(idxMode&&pendingIdxSearch&&!sellerConsentHold(t)&&!publicPrivateInput(t)){
+  const affirmative=/^(?:(?:(?:yes|yeah|yep|sure|okay|ok|of course|absolutely|sounds good|go ahead|i(?:'d|’d| would) love to|show me|please do|please)(?:[,.! ]+please)?)|(?:yes|yeah|yep|sure|okay|ok)[,.! ]+(?:go ahead|show me|please do))[.!?, ]*$/i.test(t);
+  const decline=/^(?:no(?:[,.! ]+thanks?)?|no thank you|not now|not yet|maybe later|rather not|i(?:'m|’m| am) not ready|(?:i )?(?:don['’]t|do not) (?:want to |need to )?(?:see|search|look at)(?: (?:homes|them|listings))?)[.!?, ]*$/i.test(t);
+  if(affirmative){buyerProfile.pausedSearch=false;buyerProfile.preferences={...pendingIdxSearch};sellerTurn(t);search(t);return;}
+  if(decline){buyerProfile.pausedSearch=true;sellerTurn(t);sellerReply('No problem. We can keep talking without showing listings. What else would you like to know?');return;}
+ }
+
  if(publicPrivateInput(t)){q('prompt').value='';document.body.classList.add('active-chat');msg('you','[Personal or listing detail not sent]',{localOnly:true});sellerReply('Please don’t enter personal contact information, a full property address or listing number here. Use the ADT Realty website to view a listing or contact us directly if you choose. Nothing was submitted.',{render:box=>publicContactCard(box)});return;}
  if(widgetMode){const revised=rememberSellerContext(t,sellerLookup);sellerLookup.intent=revised.intent;sellerLookup.timeline=revised.timeline;if(sellerLookup.agentReview&&await routeCmaAgentReview(t))return;}
  const lastAdvice=state.lastAdvice;state.lastAdvice=null;
@@ -344,7 +354,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  if(!aiMode){
   const publicAnswer=globalThis.ACE_PUBLIC_ANSWERS?.reply(t);if(publicAnswer){sellerTurn(t);sellerReply(publicAnswer);return;}
   if(/\b(?:looking to sell|thinking about selling|considering selling|planning to sell|want to sell|i need to sell)\b/i.test(t)&&!wantsResults(t)){sellerTurn(t);sellerReply('Got it. Would you like to understand the selling process, your home’s value, or your estimated net proceeds?');return;}
-  const last=dialogue.at(-1);if(/^(?:yes|sure|okay|ok|go ahead|sounds good|yeah|yep|please do)[.! ]*$/i.test(t)&&last?.role==='assistant'&&/would you like to see homes matching those preferences/i.test(last.content)&&buyerProfile.preferences?.city){sellerTurn(t);search(t);return;}
+
   if(/^(?:buy|buying|sell|selling|both|general(?: real estate)?(?: questions?)?|i(?:'m| am) (?:thinking about|looking to|want to|considering) sell(?:ing)? (?:my |a |our )?(?:home|house|property)|i(?:'m| am) looking to buy (?:a )?(?:home|house))[.! ]*$/i.test(t)){
    sellerTurn(t);sellerReply(/sell/i.test(t)?'Got it. Would you like to understand the selling process, the value of your home, or your potential proceeds?':/^buy/i.test(t)||/buy/i.test(t)?'Of course. Are you beginning to explore, working out your budget, or ready to search homes?':'Absolutely. What would you like to know?');return;}
   if(wantsResults(t)&&!buyerProfile.pausedSearch){document.body.classList.add('active-chat');state.questions.push(t);msg('you',t);search(t);return;}

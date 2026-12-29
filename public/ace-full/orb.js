@@ -68,3 +68,21 @@ if(grant&&!ownerQa&&/^[0-9]{13}\.[a-f0-9]{24}\.[A-Za-z0-9_-]+$/.test(grant)){
  const form=new FormData();form.set('grant',grant);
  fetch('/ask-ace',{method:'POST',body:form,credentials:'same-origin',redirect:'follow'}).then(r=>{if(r.ok)location.replace('/ask-ace');else $('orbStatus').textContent='Private invitation expired. Public conversation remains available.'}).catch(()=>{$('orbStatus').textContent='Private test access could not be verified.'});
 }
+
+// The opaque first-party listing frame cannot send a same-origin form request.
+// Relay ONLY the existing opt-in property inquiry from that exact frame; never
+// read listing DOM, forward listing data to ACE chat/model, or change other forms.
+let idxInquiryInFlight=false;
+window.addEventListener('message',async e=>{
+ if(e.source!==$('homesFrame').contentWindow||!(e.origin==='null'||e.origin===location.origin)||e.data?.type!=='adt-idx-inquiry-submit'||e.ports?.length!==1)return;
+ const port=e.ports[0],reply=(status,ok=false)=>{try{port.postMessage({status,ok});port.close()}catch{}};
+ const src=$('homesFrame').getAttribute('src')||'';let uri;try{uri=new URL(src,location.origin)}catch{return reply(400)};
+ if(uri.origin!==location.origin||uri.pathname!=='/homes'||uri.searchParams.get('embed')!=='ace'||results.hidden)return reply(400);
+ const f=e.data.fields,limits={leadType:100,property:500,mlsNumber:100,name:120,email:254,message:1000,website:100};
+ if(!f||typeof f!=='object'||Array.isArray(f)||Object.keys(f).some(k=>!Object.hasOwn(limits,k))||f.leadType!=='IDX Property Inquiry')return reply(400);
+ const body=new FormData();for(const [k,max] of Object.entries(limits)){if(f[k]===undefined)continue;if(typeof f[k]!=='string'||f[k].length>max)return reply(400);body.set(k,f[k]);}
+ if(!f.name?.trim()||!f.email?.trim()||!f.property?.trim()||!f.message?.trim())return reply(400);
+ if(ownerQa)return reply(412);if(idxInquiryInFlight)return reply(409);idxInquiryInFlight=true;
+ try{const r=await fetch('/api/leads',{method:'POST',body,credentials:'same-origin',redirect:'error'});const j=await r.json().catch(()=>null);reply(r.status,r.ok&&j?.ok===true);}
+ catch{reply(503)}finally{idxInquiryInFlight=false}
+});

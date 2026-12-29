@@ -358,6 +358,15 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
 
   if(/^(?:buy|buying|sell|selling|both|general(?: real estate)?(?: questions?)?|i(?:'m| am) (?:thinking about|looking to|want to|considering) sell(?:ing)? (?:my |a |our )?(?:home|house|property)|i(?:'m| am) looking to buy (?:a )?(?:home|house))[.! ]*$/i.test(t)){
    sellerTurn(t);sellerReply(/sell/i.test(t)?'Got it. Would you like to understand the selling process, the value of your home, or your potential proceeds?':/^buy/i.test(t)||/buy/i.test(t)?'Of course. Are you beginning to explore, working out your budget, or ready to search homes?':'Absolutely. What would you like to know?');return;}
+  // A city-only statement of intent is discovery, not permission to dump
+  // every listing. Explicit requests to show/browse listings still work.
+  if(idxMode&&!state.idxPrepared&&!buyerProfile.pausedSearch){
+   const idx=globalThis.ACE_IDX_LINK, ft=idx.extract(t), prefs=buyerProfile.preferences||{};
+   const cityOnly=ft.city&&Object.keys(ft).every(k=>k==='city'||k==='area')&&!prefs.min&&!prefs.max;
+   const explicitDisplay=/\b(?:show|see|browse|list|pull up|look at)\b/i.test(t);
+   const buyingIntent=/\b(?:i|we)\b.{0,35}\b(?:need|want|looking|trying|planning|hoping|interested|buy|find|search|move)\b/i.test(t);
+   if(cityOnly&&buyingIntent&&!explicitDisplay&&!idx.explainUnsupported(t)&&!idx.financeQuestion(t)&&!idx.paused(t)){sellerTurn(t);sellerReply('Great, '+ft.city+'. What price range are you thinking?');return;}
+  }
   if(wantsResults(t)&&!buyerProfile.pausedSearch){document.body.classList.add('active-chat');state.questions.push(t);msg('you',t);search(t);return;}
   guidedAsk(t);return;
  }

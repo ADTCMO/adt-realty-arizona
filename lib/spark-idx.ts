@@ -50,6 +50,13 @@ function safeImage(value: unknown, hosts: string[]): string | undefined {
   const raw = str(value, 2048); if (!raw) return;
   try { const u = new URL(raw); if (u.protocol === "https:" && !u.username && !u.password && hosts.includes(u.hostname.toLowerCase())) return u.href; } catch { /* Drop invalid metadata. */ }
 }
+// Spark documents CurrentPrivacy as the active value. Automatic desired privacy
+// can be Public while a listing is active; only the active privacy governs display.
+function publicPhoto(photo: Record<string,unknown>|undefined, hosts: string[], sizes: number[]):string|undefined {
+  if(!photo)return;
+  if(photo.CurrentPrivacy!==undefined ? photo.CurrentPrivacy!=="Public" : photo.Privacy!==undefined && photo.Privacy!=="Public")return;
+  for(const size of sizes){const uri=safeImage(photo["Uri"+size],hosts);if(uri)return uri;}
+}
 export function parseSparkProfile(json?: string): SparkProfile | undefined {
   if (!json) return;
   try {
@@ -113,7 +120,7 @@ export function toIdxCard(raw: unknown, profile: SparkProfile): IdxCard | undefi
   if(!isYes(get("PermitInternetYN"))||!isYes(get("IDXParticipant"))) return;
   // Only display approved list brokerage attribution; do not fall back to other contacts.
   const photoSource=Array.isArray(f.Photos)?object(f.Photos[0]):object(f.PrimaryPhoto);
-  const photo=(photoSource?.Privacy && photoSource.Privacy!=="Public" || photoSource?.CurrentPrivacy && photoSource.CurrentPrivacy!=="Public") ? undefined : safeImage(photoSource?.Uri640??photoSource?.Uri300,profile.approvedPhotoHosts);
+  const photo=publicPhoto(photoSource,profile.approvedPhotoHosts,[640,300]);
   const logo = object(compliance.IDXLogo);
   const logoUrl = logo?.Type==="Uri" ? safeImage(logo.LogoUri,profile.approvedPhotoHosts) : undefined;
   if(!logoUrl) return;
@@ -186,8 +193,7 @@ export async function getSparkIdxDetail(key: string, host: string, fetcher: type
     if(!card||card.key!==key)return;
     const approvedPhoto=(p:unknown)=>{
       const x=object(p);
-      if(!x||(x.Privacy&&x.Privacy!=="Public")||(x.CurrentPrivacy&&x.CurrentPrivacy!=="Public"))return;
-      return safeImage(x.Uri1280??x.Uri640??x.Uri300,profile.approvedPhotoHosts);
+      return publicPhoto(x,profile.approvedPhotoHosts,[1280,640,300]);
     };
     const photos=Array.isArray(f?.Photos)?f.Photos.slice(0,100).map(approvedPhoto).filter((v):v is string=>!!v):[];
     // The replication listing expansion may return only a primary photograph.

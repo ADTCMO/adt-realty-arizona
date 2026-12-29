@@ -163,6 +163,7 @@
     const a=advancedExtract(text);
     if(a.issues.length)return a.issues[0];
     if(/\b(?:at most|up to|no more than|not more than|not over|not above|under|less than|exactly|maximum(?: of)?)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:bedrooms?|beds?|bathrooms?|baths?|car garage)\b|\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:or fewer|or less|or under|or below)\s+(?:bedrooms?|beds?|bathrooms?|baths?|car garage)\b|\b\d+\s*[-–]\s*\d+\s+(?:bedrooms?|beds?|bathrooms?|baths?)\b/i.test(text))return 'This live search accepts a minimum bedroom, bathroom or garage count, not an exact count or upper range. What minimum would you like?';
+    if(/\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*[- ]?(?:bedrooms?|beds?|bathrooms?|baths?|car garages?|garage bays?|garage spaces?)\s+(?:exactly|or fewer|or less|or under|or below|at most|maximum)\b|\b(?:between|from)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:and|to)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*[- ]?(?:bedrooms?|beds?|bathrooms?|baths?|car garages?|garage bays?|garage spaces?)\b/i.test(text))return 'This live search accepts a minimum bedroom, bathroom or garage count, not an exact count or upper range. What minimum would you like?';
     const prices=priceBounds(a.remaining);if(prices.issue)return prices.issue;
 
     if(/\b55\s*\+(?!\d)/i.test(text))return 'The live IDX does not support that community age-eligibility filter right now. I can keep your other criteria unchanged.';
@@ -190,7 +191,7 @@
   const amount='(?:\\$?(?:\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)\\s*(?:million|thousand|k|m)?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)(?:[ -](?:and|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million))*)';
   function priceBounds(text=''){
     const count='(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)';
-    const countUnit='(?:bedrooms?|beds?|bathrooms?|baths?|car(?:\\s+garages?)?|garage(?:s?|\\s+bays?)|stories?|levels?)';
+    const countUnit='(?:bedrooms?|beds?|bathrooms?|baths?|car(?:\\s+garages?)?|garage(?:s?|\\s+(?:bays?|spaces?))|stories?|levels?)';
     let t=String(text||'').toLowerCase();
     // Strip explicitly supported count criteria to avoid treating "at least 4 bedrooms" as a price.
     t=t.replace(new RegExp('(?:at least|minimum(?: of)?|min|over|above)?\\s*'+count+'\\s*(?:\\+|plus|or more|and up|or greater)?\\s*[- ]?'+countUnit+'\\b','gi'),' ');
@@ -235,7 +236,14 @@
     if(/\beast valley\b/.test(t)&&!f.city)f.area='East Valley';
     const matches=(p)=>t.match(p);
     const int=m=>m&&(Number(m[1])||wordNums[m[1]]);
-    for(const [k,re] of [['beds',/(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:\+|plus|or more|and up|or greater)?\s*[- ]?(?:bedrooms?|beds?)\b/],['baths',/(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:\+|plus|or more|and up|or greater)?\s*[- ]?(?:bathrooms?|baths?)\b/],['garage',/(\d+|one|two|three|four|five|six)\s*[- ]?(?:car garages?|garage bays?)\b/]]){const n=int(matches(re));if(n)f[k]=n;}
+    for(const [k,re] of [['beds',/(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:\+|plus|or more|and up|or greater)?\s*[- ]?(?:bedrooms?|beds?)\b/],['baths',/(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:\+|plus|or more|and up|or greater)?\s*[- ]?(?:bathrooms?|baths?)\b/],['garage',/(\d+|one|two|three|four|five|six)\s*[- ]?(?:car garages?|garage (?:bays?|spaces?))\b/]]){const n=int(matches(re));if(n)f[k]=n;}
+    const countValue='(\\d+|one|two|three|four|five|six|seven|eight|nine|ten)';
+    for(const [key,label,tail] of [['beds','(?:bedrooms?|beds?)',''],['baths','(?:bathrooms?|baths?)',''],['garage','(?:garage(?:s| spaces| bays)?)','(?:\\s+cars?)?']]){
+      const prefix=new RegExp('^(?:\\s*(?:(?:change|make|set|update)\\s+(?:the\\s+)?)?)'+label+'\\s*(?::|to|of|for|is)?\\s*'+countValue+tail+'[.!? ]*$','i');
+      const m=t.match(prefix);if(m)f[key]=Number(m[1])||wordNums[m[1]];
+    }
+    const garageFor=t.match(/\bgarage\s+(?:for|to fit|that fits)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+cars?\b/i);
+    if(garageFor)f.garage=Number(garageFor[1])||wordNums[garageFor[1]];
     if(/single[- ]stor(?:y|ies)|single[- ]level|one[- ]stor(?:y|ies)|one[- ]level|\b1[- ]stor(?:y|ies)\b|\b1[- ]level\b/.test(t))f.story=1;
     if(/two[- ]stor(?:y|ies)|two[- ]level|\b2[- ]stor(?:y|ies)\b|\b2[- ]level\b/.test(t))f.story=2;
     if(/\bpools?\b/.test(t))f.pool=/\b(?:no\s+(?:private\s+)?pools?|without\s+(?:any\s+|a\s+)?(?:private\s+)?pools?|(?:don't|don’t|do not)\s+(?:want|need)\s+(?:a\s+|any\s+)?(?:private\s+)?pools?)\b/.test(t)?'none':/\b(?:community|shared|public)\s+pools?\b/.test(t)?'community':'private';
@@ -285,7 +293,7 @@
     const issue=explainUnsupported(text);
     if(issue)return (!/^(?:what|why|how|is|are|does|do|can|should|would)\b/i.test(text.trim())&&!/\b(?:my|our) (?:home|house|property|listing|agent)\b/i.test(text))||/\b(?:show|find|filter|only|add|change|make it|now|include|require|search)\b/i.test(text);
     if(!Object.keys(f).length)return false;
-    const explicit=/\b(?:change|update|switch|make it|now|raise|increase|lower|decrease|reduce|instead|actually|only|also|add|filter|refine|limit|show|see|include|look for|how about|what about|try|prefer|must have)\b/i.test(text);
+    const explicit=/\b(?:change|update|switch|make (?:it|that)|now|raise|increase|lower|decrease|reduce|instead|actually|only|also|add|filter|refine|limit|show|see|include|look for|how about|what about|try|prefer|must have)\b/i.test(text);
     const directPrice=priceBounds(advancedExtract(text).remaining).criteria.max!==undefined||priceBounds(advancedExtract(text).remaining).criteria.min!==undefined||/^\s*(?:(?:now|just|only)\s+)?(?:under|below|up to|at most|over|above|at least|max(?:imum)?(?: price| budget)?|min(?:imum)?(?: price| budget)?|budget|between|from)\b/i.test(text);
     const exactFeature=/^\s*(?:[a-z]+\s+)?(?:(?:(?:with|without) (?:a )?)?(?:private |community |shared |no )?pools?|single stor(?:y|ies)|two stor(?:y|ies)|(?:[0-9]+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:\+|plus|or more|and up|or greater)?\s+bedrooms?|(?:[0-9]+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:\+|plus|or more|and up|or greater)?\s+baths?|[0-9]+\s+car garage)\s*[.!?]?$/i.test(text);
     const exactCity=Object.hasOwn(f,'city')&&cities.some(c=>text.trim().replace(/[.!?]$/,'').toLowerCase()===c.toLowerCase());
@@ -297,12 +305,14 @@
     // the expression anchored to avoid misreading educational questions or
     // descriptions of the consumer's existing home.
     const count='(?:[0-9]+|one|two|three|four|five|six|seven|eight|nine|ten)';
-    const rooms='(?:(?:at least|minimum(?: of)?|min)\\s+)?'+count+'\\s*(?:\\+|plus|or more|and up|or greater)?\\s*[- ]?(?:bedrooms?|beds?|bathrooms?|baths?|car garages?|garage bays?)(?:\\s+(?:or more|and up|or greater|or bigger|or larger))?';
+    const rooms='(?:(?:at least|minimum(?: of)?|min)\\s+)?'+count+'\\s*(?:\\+|plus|or more|and up|or greater)?\\s*[- ]?(?:bedrooms?|beds?|bathrooms?|baths?|car garages?|garage (?:bays?|spaces?))(?:\\s+(?:or more|and up|or greater|or bigger|or larger))?';
     const story='(?:single|one|two|1|2)[- ](?:stor(?:y|ies)|level)';
     const roomFeature='(?:'+rooms+'|'+story+')';
     const roomPrefix="(?:(?:i(?:'d|’d| would)?\\s+(?:want|like|prefer|need)\\s+)(?:(?:them|those|ones|homes|houses)\\s+)?|(?:ones|those|them|homes|houses)\\s+)?(?:with\\s+)?(?:a\\s+)?";
     const roomList=new RegExp('^\\s*'+roomPrefix+roomFeature+'(?:(?:\\s*,\\s*|\\s+and\\s+|\\s+)(?:with\\s+)?(?:a\\s+)?'+roomFeature+')*[,!.? ]*$','i').test(text);
-    return explicit||directPrice||exactFeature||exactCity||advancedStandalone||poolDesire||roomList;
+    const countPrefix=new RegExp('^\\s*(?:bedrooms?|beds?|bathrooms?|baths?|garage(?:s| spaces| bays)?)\\s*(?::|to|of|for|is)?\\s*'+count+'(?:\\s+cars?)?[.!? ]*$','i').test(text);
+    const garageForPhrase=new RegExp('^\\s*(?:with\\s+)?(?:a\\s+)?garage\\s+(?:for|to fit|that fits)\\s+'+count+'\\s+cars?[.!? ]*$','i').test(text);
+    return explicit||directPrice||exactFeature||exactCity||advancedStandalone||poolDesire||roomList||countPrefix||garageForPhrase;
   }
   function mergeCriteria(prior={},text='',parsed=extract(text)){
     const f=resetSearch(text)?{}:{...prior};

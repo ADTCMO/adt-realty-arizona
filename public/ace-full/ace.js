@@ -298,7 +298,8 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  // Consume on every turn so unrelated education, financing and refusals cannot leave stale permission.
  const pendingIdxSearch=state.idxPendingSearch;state.idxPendingSearch=null;
  if(idxMode&&pendingIdxSearch&&!sellerConsentHold(t)&&!publicPrivateInput(t)){
-  const affirmative=/^(?:(?:(?:yes|yeah|yep|sure|okay|ok|of course|absolutely|sounds good|go ahead|i(?:'d|’d| would) love to|show me|please do|please)(?:[,.! ]+please)?)|(?:yes|yeah|yep|sure|okay|ok)[,.! ]+(?:go ahead|show me|please do))[.!?, ]*$/i.test(t);
+  const confirmation=t.replace(/^\s*(?:(?:uh|um|er|well)[, .]+)+/i,'');
+  const affirmative=/^(?:(?:(?:yes|yeah|yep|sure|okay|ok|of course|absolutely|sounds good|go ahead|i(?:'d|’d| would) love to|show me|please do|please)(?:[,.! ]+please)?)|(?:yes|yeah|yep|sure|okay|ok)[,.! ]+(?:go ahead|show me|please do))[.!?, ]*$/i.test(confirmation);
   const decline=/^(?:no(?:[,.! ]+thanks?)?|no thank you|not now|not yet|maybe later|rather not|i(?:'m|’m| am) not ready|(?:i )?(?:don['’]t|do not) (?:want to |need to )?(?:see|search|look at)(?: (?:homes|them|listings))?)[.!?, ]*$/i.test(t);
   if(affirmative){buyerProfile.pausedSearch=false;buyerProfile.preferences={...pendingIdxSearch};sellerTurn(t);search(t);return;}
   if(decline){buyerProfile.pausedSearch=true;sellerTurn(t);sellerReply('No problem. We can keep talking without showing listings. What else would you like to know?');return;}

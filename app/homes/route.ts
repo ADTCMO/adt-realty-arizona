@@ -20,15 +20,15 @@ export async function GET(req:NextRequest){
  if(!enabled(req))return response("Not found",404);
  
  const search=req.nextUrl.searchParams;
- const embed=search.get("embed")==="ace";
+ const embed=search.get("embed")==="ace";const qa=embed&&search.get("qa")==="1";
  const render=(body:string,status=200)=>response(embed?body.replace("<body>","<body class=\"aceEmbed\">"):body,status,embed?{"Content-Security-Policy":CSP.replace("frame-ancestors 'none'","frame-ancestors 'self'")}:{});
  const listing=search.get("listing");
  if(listing){
   const detail=await getSparkIdxDetail(listing,req.headers.get("host")||"");
   if(!detail)return render(layout('<p><a href="/homes">Return to home search</a></p><div class="box"><h1>Listing unavailable</h1><p>This listing is no longer available for display. Return to search for current homes.</p></div>'),404);
-  const back=new URLSearchParams();for(const k of ["city","minPrice","maxPrice","beds","baths","stories","pool","garage",...ADVANCED_KEYS,"advanced","embed","page"]){const v=search.get(k);if(v)back.set(k,v);}
+  const back=new URLSearchParams();for(const k of ["city","minPrice","maxPrice","beds","baths","stories","pool","garage",...ADVANCED_KEYS,"advanced","embed","qa","page"]){const v=search.get(k);if(v)back.set(k,v);}
   const backUrl=PATH+(back.size?"?"+back.toString():"");
-  return render(layout(renderDetailPage(detail,backUrl,embed),true));
+  return render(layout(renderDetailPage(detail,backUrl,qa),true));
  }
  const params:Record<string,string|string[]>={};for(const key of ["city","minPrice","maxPrice","beds","baths","stories","pool","garage",...ADVANCED_KEYS]){const v=search.getAll(key);if(v.length)params[key]=v.length===1?v[0]:v}
  const {criteria,errors}=parseSearchCriteria(params);
@@ -40,7 +40,7 @@ export async function GET(req:NextRequest){
  const simple=(ns:number[])=>ns.map(n=>[String(n),n+"+"] as [string,string]);
  const fields=[select("city","City",[["","Choose city"],...EAST_VALLEY_CITIES.map(c=>[c,c] as [string,string])],criteria.city),select("minPrice","Min price",[["","Any"],...prices],criteria.minPrice),select("maxPrice","Max price",[["","Any"],...prices],criteria.maxPrice),select("beds","Bedrooms",[["","Any"],...simple([2,3,4,5,6])],criteria.beds),select("baths","Bathrooms",[["","Any"],...simple([1,2,3,4,5])],criteria.baths),select("stories","Exterior stories",[["","Any"],["1","Single story"],["2","Two story"]],criteria.stories),select("pool","Pool",[["","Any"],["private","Private pool"]],criteria.pool),select("garage","Garage spaces",[["","Any"],...simple([1,2,3,4])],criteria.garage)].join("");
  const numInput=(name:string,label:string,min:number,max:number,v:unknown)=>'<label>'+esc(label)+'<input name="'+esc(name)+'" type="number" min="'+min+'" max="'+max+'" step="1" inputmode="numeric" value="'+esc(v??"")+'" placeholder="Any"></label>';
- const advUrl=new URLSearchParams();for(const [k,v] of Object.entries(criteria))if(v!==undefined)advUrl.set(k,String(v));advUrl.set("advanced","1");if(embed)advUrl.set("embed","ace");
+ const advUrl=new URLSearchParams();for(const [k,v] of Object.entries(criteria))if(v!==undefined)advUrl.set(k,String(v));advUrl.set("advanced","1");if(embed)advUrl.set("embed","ace");if(qa)advUrl.set("qa","1");
  const checks=FEATURES.filter(([k])=>options.features[k]?.length).map(([k,label])=>'<label><input type="checkbox" name="'+esc(k)+'" value="1"'+(criteria[k]?" checked":"")+'>'+esc(label)+'</label>').join("");
  const numbers=[
   options.numeric.sqft?numInput("minSqft","Min square feet",100,30000,criteria.minSqft)+numInput("maxSqft","Max square feet",100,30000,criteria.maxSqft):"",
@@ -48,19 +48,19 @@ export async function GET(req:NextRequest){
   options.numeric.lot?numInput("minLotSqft","Min lot sq ft",100,10000000,criteria.minLotSqft):"",
   options.numeric.dom?numInput("minDOM","Min days on market",0,10000,criteria.minDOM):""
  ].join("");
- const embedField=embed?'<input type="hidden" name="embed" value="ace">':"";
+ const embedField=embed?'<input type="hidden" name="embed" value="ace">'+(qa?'<input type="hidden" name="qa" value="1">':""):"";
  const advFields=advancedOpen?'<input type="hidden" name="advanced" value="1"><fieldset class="advancedFields"><legend>Advanced search</legend>'+numbers+(checks?'<div class="featureChecks">'+checks+'</div>':'')+(!numbers&&!checks?'<p class="advancedNotice">Advanced filters are temporarily unavailable. Please try again shortly.</p>':'')+'<p class="advancedNotice">Choose the features you want. Matching homes must meet every selected filter.</p></fieldset>':'';
- const advLink=advancedOpen?'<a class="advancedLink" href="'+esc(PATH+"?"+new URLSearchParams([...Object.entries(criteria).filter(([k])=>!ADVANCED_KEYS.includes(k as typeof ADVANCED_KEYS[number])).map(([k,v])=>[k,String(v)] as [string,string]),...(embed?[["embed","ace"] as [string,string]]:[])]))+'">‹ Basic search</a>':'<a class="advancedLink" href="'+esc(PATH+"?"+advUrl.toString())+'">+ Advanced search</a>';
+ const advLink=advancedOpen?'<a class="advancedLink" href="'+esc(PATH+"?"+new URLSearchParams([...Object.entries(criteria).filter(([k])=>!ADVANCED_KEYS.includes(k as typeof ADVANCED_KEYS[number])).map(([k,v])=>[k,String(v)] as [string,string]),...(embed?[["embed","ace"] as [string,string]]:[]),...(qa?[["qa","1"] as [string,string]]:[])]))+'">‹ Basic search</a>':'<a class="advancedLink" href="'+esc(PATH+"?"+advUrl.toString())+'">+ Advanced search</a>';
  let data='<div class="box">Choose a city to start.</div>';
  if(errors.length)data='<div class="box">'+errors.map(e=>'<p>'+esc(e)+'</p>').join("")+'</div>';
  else if(result?.state==="ok"){
   data='<p class="resultCount">'+(result.totalRows!==undefined?esc(result.totalRows)+' matches, ':'')+result.cards.length+' displayed</p>';
   if(!result.cards.length)data+='<div class="box">No displayable listings on this page. Continue to the next page if available, or adjust the filters.</div>';
   else data+='<div class="grid">'+result.cards.map(c=>{
-   const q=new URLSearchParams();for(const [k,v] of Object.entries(criteria))if(v!==undefined)q.set(k,String(v));q.set("page",String(pg));if(advancedOpen)q.set("advanced","1");if(embed)q.set("embed","ace");q.set("listing",c.key);
+   const q=new URLSearchParams();for(const [k,v] of Object.entries(criteria))if(v!==undefined)q.set(k,String(v));q.set("page",String(pg));if(advancedOpen)q.set("advanced","1");if(embed)q.set("embed","ace");if(qa)q.set("qa","1");q.set("listing",c.key);
    return '<article class="card"><a class="propertyLink" href="'+esc(PATH+"?"+q.toString())+'">'+(c.photo?'<img class="photo" loading="lazy" src="'+esc(c.photo)+'" alt="Listing photo">':'')+'<h2>$'+esc(c.price.toLocaleString("en-US"))+'</h2><p>'+esc(c.address?c.address+", "+c.city:c.city+" · Address not displayed")+'</p><span class="more">View property details ›</span></a><p class="cardAttribution"><strong>Listed by '+esc(c.office)+'</strong><br>'+esc(c.attribution)+'</p><div class="cardSource"><img class="logo" alt="ARMLS IDX" src="'+esc(c.logoUrl)+'"><span>Updated '+esc(new Date(c.updatedAt).toLocaleString("en-US",{timeZone:"America/Phoenix",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"}))+' AZ</span></div></article>';
   }).join("")+'</div>';
-  const url=(page:number)=>{const q=new URLSearchParams();for(const [key,value] of Object.entries(criteria))if(value!==undefined)q.set(key,String(value));q.set("page",String(page));if(advancedOpen)q.set("advanced","1");if(embed)q.set("embed","ace");return PATH+"?"+q.toString()};
+  const url=(page:number)=>{const q=new URLSearchParams();for(const [key,value] of Object.entries(criteria))if(value!==undefined)q.set(key,String(value));q.set("page",String(page));if(advancedOpen)q.set("advanced","1");if(embed)q.set("embed","ace");if(qa)q.set("qa","1");return PATH+"?"+q.toString()};
   data+='<div class="nav">'+(pg>1?'<a href="'+esc(url(pg-1))+'">Previous page</a>':'')+(result.hasNext?'<a href="'+esc(url(pg+1))+'">Next page</a>':'')+'</div>';
   if(result.cards.length)data+='<footer class="resultDisclaimer"><p><strong>Source: ARMLS</strong> · Search retrieved '+esc(new Date(result.fetchedAt).toLocaleString("en-US",{timeZone:"America/Phoenix"}))+' Arizona time.</p><p>'+esc(result.cards[0].disclaimer)+'</p></footer>';
  }else if(result)data='<div class="box">The IDX search could not return verified displayable listings. '+(result.state==="unsupported_filter"?"This filter is not available in the current feed.": "Please try again or adjust the filters.")+'</div>';

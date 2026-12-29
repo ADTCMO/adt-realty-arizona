@@ -14,7 +14,7 @@ const css='*{box-sizing:border-box}body{font-family:Arial,sans-serif;background:
 const esc=(v:unknown)=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c));
 function page(body:string,status=200){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>ADT Realty Arizona — private showing request</title><style>'+css+'</style></head><body><main>'+body+'</main><script>'+script+'</script></body></html>',{status,headers});}
 function auth(req:NextRequest){const cookie=req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"";return authorizedAceCookie(cookie,req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now())?cookie:"";}
-function back(key:string){return "/homes?listing="+encodeURIComponent(key)+"&embed=ace";}
+function back(key:string){return "/homes?listing="+encodeURIComponent(key)+"&embed=ace&qa=1";}
 function errorPage(text:string,key="",status=400){return page('<h1>Showing request</h1><p class="error">'+esc(text)+'</p><p><a href="'+esc(isListingKey(key)?back(key):"/ask-ace")+'">Return to private ACE</a></p>',status);}
 function formPage(p:Property,cookie:string,existing?:Record<string,unknown>,error?:string,status=200){
  const key=p.listingKey, label=propertyLabel(p), ticket=issueShowingTicket(cookie,key,process.env.IDX_PREVIEW_PASSWORD!,Date.now());
@@ -50,7 +50,7 @@ export async function GET(req:NextRequest){
 function receivedPage(r:ShowingRequest,mode:"preview"|"recorded",repeated=false){
  return page('<span class="status">'+esc(mode==="preview"?"Preview only":SHOWING_STATUS)+'</span><h1>'+(mode==="preview"?"Showing-request preview":"Test showing request recorded")+'</h1>'+
  '<div class="facts"><p><strong>Property:</strong> '+esc(propertyLabel(r.property))+'</p><p><strong>Preferred Arizona date / time:</strong> '+esc(r.date+" "+r.time+" (Phoenix, UTC−07)")+'</p><p><strong>Preferred contact:</strong> '+esc(r.contact)+'</p><p><strong>Request reference:</strong> '+esc(r.requestId)+'</p></div>'+
- '<p class="note">'+(mode==="preview"?"Preview only. No Lofty note, email, appointment, or customer contact was made.":"The private QA note was verified in Lofty."+ (repeated?" This was an existing request, not a new note.":"") +" The owner may review this request. Email alert delivery is separate and has not been confirmed here. No appointment is scheduled or confirmed. Do not contact the test visitor.")+'</p><p><a href="'+esc(back(r.property.listingKey))+'">Return to the property</a> · <a href="/ask-ace">Private ACE search</a></p>');
+ '<p class="note">'+(mode==="preview"?"Preview only. No Lofty note, email, appointment, or customer contact was made.":"The private QA note was verified in Lofty."+ (repeated?" This was an existing request, not a new note.":"") +" The owner may review this request. Email alert delivery is separate and has not been confirmed here. No appointment is scheduled or confirmed. Do not contact the test visitor.")+'</p><p><a href="'+esc(back(r.property.listingKey))+'">Return to the property</a> · <a href="/ask-ace" target="_top">Private ACE search</a></p>');
 }
 export async function POST(req:NextRequest){
  const cookie=auth(req);

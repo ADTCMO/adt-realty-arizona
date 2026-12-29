@@ -12,9 +12,10 @@ const headersForPage={
  "Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store, max-age=0","X-Robots-Tag":"noindex, nofollow, noarchive","Referrer-Policy":"no-referrer",
  "X-Content-Type-Options":"nosniff",
  "Permissions-Policy":"microphone=(self), autoplay=(self), screen-wake-lock=(self)",
- "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-"+scriptHash+"'; frame-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; img-src 'self'"
+ "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-"+scriptHash+"'; connect-src 'self'; frame-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; img-src 'self'"
 };
 function response(html:string,status=200,extra:Record<string,string>={}){return new Response(html,{status,headers:{...headersForPage,...extra}})}
+function publicActive(req:NextRequest){return process.env.IDX_LIVE_ENABLED==="1"&&process.env.IDX_HOSTING_CONFIRMED==="1"&&process.env.VERCEL_ENV==="production"&&allowedIdxHost(req.headers.get("host")||"")&&req.nextUrl.origin===BROKER;}
 function active(req:NextRequest){return process.env.IDX_PRIVATE_PREVIEW_ENABLED==="1"&&process.env.IDX_LIVE_ENABLED==="1"&&process.env.IDX_HOSTING_CONFIRMED==="1"&&process.env.VERCEL_ENV==="production"&&allowedIdxHost(req.headers.get("host")||"")&&req.nextUrl.origin===BROKER&&!!process.env.IDX_PREVIEW_PASSWORD&&Date.now()<Date.parse(process.env.IDX_PRIVATE_EXPIRES_AT||"")}
 function same(x:string,y:string){const a=Buffer.from(x),b=Buffer.from(y);return a.length===b.length&&timingSafeEqual(a,b)}
 function signature(exp:number){return createHmac("sha256",process.env.IDX_PREVIEW_PASSWORD!).update("adt-private-ace-idx:"+exp).digest("base64url")}
@@ -23,14 +24,19 @@ const baseStyle="*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-se
 const layout=(body:string)=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Ask ACE — ADT Realty Arizona private test</title><style>'+baseStyle+ACE_SEARCH_CSS+'</style></head><body><header><img src="/adt-realty-arizona-outline.png" alt=""><h1>Ask ACE · Private IDX test</h1><a href="/">ADT Realty</a></header><main>'+body+'</main></body></html>';
 const login=(invalid=false)=>layout('<div class="login"><h2>Private Ask ACE preview</h2><p>Use your existing private IDX test access code. Public home search does not require a code.</p>'+(invalid?"<p>Incorrect or expired code.</p>":"")+'<form action="'+PATH+'" method="post"><label for="password">Private preview access code</label><input type="password" required id="password" name="password" autocomplete="current-password"><button>Open private ACE test</button></form></div>');
 export async function GET(req:NextRequest){
- if(!active(req))return response("Not found",404);
- if(!authorized(req))return response(login(),200);
- return response(layout(ACE_SEARCH_MARKUP+'<script>'+script+'</script>'));
+ if(!publicActive(req))return response("Not found",404);
+ const qa=active(req)&&authorized(req);
+ if(req.nextUrl.searchParams.get("qa")==="1"&&!qa&&active(req))return response(login(),200);
+ const view=ACE_SEARCH_MARKUP.replace('id="shell"','id="shell" data-qa="'+(qa?"1":"0")+'"').replace(/<p class="smallprint">[\s\S]*?<\/p>/,qa?'<p class="smallprint">Private showing-request QA · Device voice. No appointments confirmed.</p>':'<p class="smallprint">ACE home search · Voice or text. Information without obligation.</p>');
+ const html=layout(view+'<script>'+script+'</script>').replace("Ask ACE · Private IDX test",qa?"Ask ACE · Private showing test":"Ask ACE").replace("Ask ACE — ADT Realty Arizona private test",qa?"Ask ACE — Private showing test":"Ask ACE — ADT Realty Arizona");
+ return response(html);
 }
 export async function POST(req:NextRequest){
  if(!active(req)||req.headers.get("origin")!==BROKER)return response("Not found",404);
- let pw="";try{const f=(await req.formData()).get("password");if(typeof f==="string"&&f.length<=100)pw=f}catch{return response(login(true),403)}
- if(!same(pw,process.env.IDX_PREVIEW_PASSWORD!))return response(login(true),403);
+ let pw="",grant="";try{const f=await req.formData();const p=f.get("password"),g=f.get("grant");if(typeof p==="string"&&p.length<=100)pw=p;if(typeof g==="string"&&g.length<=180)grant=g;}catch{return response(login(true),403)}
+ let allowed=same(pw,process.env.IDX_PREVIEW_PASSWORD!);
+ if(grant){const [exp,nonce,sig,...extra]=grant.split(".");const n=Number(exp);allowed=!extra.length&&/^\d{13}$/.test(exp)&&/^[a-f0-9]{24}$/.test(nonce||"")&&!!sig&&n>Date.now()&&n<=Date.now()+7200000&&n<=Date.parse(process.env.IDX_PRIVATE_EXPIRES_AT!)&&same(sig,createHmac("sha256",process.env.IDX_PREVIEW_PASSWORD!).update("adt-private-ace-grant:"+exp+"."+nonce).digest("base64url"));}
+ if(!allowed)return response(login(true),403);
  const exp=Math.min(Date.now()+7200000,Date.parse(process.env.IDX_PRIVATE_EXPIRES_AT!));
  return new Response(null,{status:303,headers:{...headersForPage,Location:PATH,"Set-Cookie":COOKIE+"="+exp+"."+signature(exp)+"; Path="+PATH+"; Secure; HttpOnly; SameSite=Strict; Max-Age="+Math.max(1,Math.floor((exp-Date.now())/1000))}});
 }

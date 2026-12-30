@@ -914,8 +914,24 @@ async function askUnified(t){
  }catch{sellerTurn(t);sellerReply('I couldn’t get a reliable answer right now. You can try again or continue when you’re ready.');return true;}
  finally{busy=false;submit.disabled=false;submit.textContent='Send';if(!handsFree)q('voiceStatus').textContent='Ready';}
 }
+function resumeKnownSeller(t){
+ if(!unifiedMode||!widgetMode||!sellerLookup.address||sellerConsentHold(t)||sellerBuyerPivot(t)||parseSellerAddress(t)||partialSellerAddress(t))return false;
+ if(/\b(?:different|another|new|wrong)\s+(?:home|house|property|address)\b|\b(?:change|correct|update)\s+(?:the |my |our )?address\b|\b(?:haven.t|didn.t|did not|never) (?:give|given|tell|say|provide)\b/i.test(t))return false;
+ const addressReminder=/\b(?:already|before|earlier|previously)\b/i.test(t)&&/\b(?:gave|given|told|provided|said|entered|have)\b/i.test(t)&&(/\baddress\b/i.test(t)||sellerLookup.stage==='address'||sellerLookup.stage==='details'||sellerLookup.brainGoal==='buyer');
+ const valuationReturn=(sellerLookup.brainGoal==='buyer'||sellerLookup.stage==='address'||!sellerLookup.stage)&&explicitOwnerValuation(t)&&!wantsCmaRequest(t);
+ if(!addressReminder&&!valuationReturn)return false;
+ if(/\b(?:repeat|read back|what address|which address)\b/i.test(t))return false;
+ spokenBudgetDraft=null;spokenBudgetRetry=false;state.idxPendingSearch=null;unifiedConversation={...unifiedConversation,goal:'seller',pending:'none'};
+ sellerLookup.brainGoal='seller';sellerLookup.known=true;sellerTurn(t);
+ if(sellerLookup.status==='success'){sellerLookup.stage=null;sellerReply('Your automated estimate is already shown above. If you want a new estimate for a different property, tell me its address.');return true;}
+ const next=nextSellerFact(sellerLookup.facts);
+ if(next){sellerLookup.stage='details';sellerLookup.detailKey=next.key;sellerReply('I still have the address you gave me. '+next.question);return true;}
+ openRprLookup(sellerLookup.address);return true;
+}
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  const t=String(raw||'').trim();if(!t||busy)return;
+ if(resumeKnownSeller(t))return;
+ if((spokenBudgetDraft||spokenBudgetRetry)&&routeSpokenBudget(t))return;
  if(routeOwnerShowing(t))return;
  if(await askUnified(t))return;
  if(widgetMode)rememberBuyerRepresentation(t);
@@ -1105,8 +1121,8 @@ function voiceBargeCandidate(heard,spoken){
  if(a.length<3||distinct.length<2||overlap>.65)return null;
  return {prefix:String(heard||'').trim(),cue:false};
 }
-let bargeRec=null,bargeRetry=null;
-function stopVoiceBarge(){clearTimeout(bargeRetry);bargeRetry=null;const r=bargeRec;bargeRec=null;if(r)try{r.abort()}catch{}}
+let bargeRec=null,bargeRetry=null,bargeStarted=false,bargeResultCount=0,bargeSpoken="";
+function stopVoiceBarge(){clearTimeout(bargeRetry);bargeRetry=null;const r=bargeRec;bargeRec=null;bargeStarted=false;bargeResultCount=0;bargeSpoken="";if(r)try{r.abort()}catch{}}
 function interruptAceSpeech(prefix=''){
  if(!handsFree||!unifiedMode||!hfSpeech||document.hidden)return false;
  // Clear identity before cancel() so stale onerror/end cannot end the call.
@@ -1119,17 +1135,26 @@ function startVoiceBarge(epoch,spoken,cueOnly=false){
  if(!unifiedMode||!handsFree||epoch!==hfEpoch||!hfSpeech||bargeRec||document.hidden)return;
  const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Rec)return;
  try{
-  const rec=new Rec();bargeRec=rec;rec.lang='en-US';rec.continuous=true;rec.interimResults=true;
+  const rec=new Rec();bargeRec=rec;bargeStarted=false;bargeResultCount=0;bargeSpoken=spoken;rec.lang='en-US';rec.continuous=true;rec.interimResults=true;
   const valid=()=>bargeRec===rec&&handsFree&&epoch===hfEpoch&&!!hfSpeech&&!document.hidden;
-  rec.onresult=e=>{if(!valid())return;const last=e.results[e.results.length-1];const text=last?.[0]?.transcript||'';
+  rec.onstart=()=>{if(bargeRec===rec)bargeStarted=true;};
+  rec.onresult=e=>{if(!valid())return;bargeResultCount=Array.from(e.results).filter(r=>r.isFinal).length;const last=e.results[e.results.length-1];const text=last?.[0]?.transcript||'';
    // Allow a short, clear interrupt cue before finalization. For ordinary
    // speech wait for non-echo evidence; do not pass raw audio to another service.
    const candidate=voiceBargeCandidate(text,spoken);if(candidate&&(candidate.cue||!cueOnly&&last?.isFinal===true))interruptAceSpeech(candidate.prefix);
   };
-  rec.onerror=()=>{if(bargeRec===rec){bargeRec=null;}};
-  rec.onend=()=>{if(bargeRec!==rec)return;bargeRec=null;if(handsFree&&epoch===hfEpoch&&hfSpeech&&!document.hidden)bargeRetry=setTimeout(()=>startVoiceBarge(epoch,spoken,cueOnly),250);};
+  rec.onerror=()=>{if(bargeRec===rec){bargeRec=null;bargeStarted=false;}};
+  rec.onend=()=>{if(bargeRec!==rec)return;bargeRec=null;bargeStarted=false;if(handsFree&&epoch===hfEpoch&&hfSpeech&&!document.hidden)bargeRetry=setTimeout(()=>startVoiceBarge(epoch,spoken,cueOnly),250);};
   rec.start();
  }catch{bargeRec=null;/* Tap-to-interrupt is still available if device disallows concurrent recognition. */}
+}
+function resumeAfterSpeech(epoch){
+ if(!handsFree||epoch!==hfEpoch)return;
+ q('handsFree').textContent='End voice';
+ const rec=bargeRec,started=bargeStarted,offset=bargeResultCount,echo=bargeSpoken;
+ clearTimeout(bargeRetry);bargeRetry=null;bargeRec=null;bargeStarted=false;bargeResultCount=0;bargeSpoken="";
+ if(rec){listenHandsFree(epoch,rec,offset,started,echo);return;}
+ q('voiceStatus').textContent='Opening microphone…';listenHandsFree(epoch);
 }
 // Only the verified owner test can use the capped, server-gated WaveNet J provider.
 function cancelAceSpeech(){
@@ -1165,7 +1190,7 @@ function stopHandsFree(message='Hands-free conversation off.'){
 }
 function ownerVoiceText(text,opts={}){
  const raw=String(text||'').trim();
- if(!opts.privateAddress&&(OWNER_VOICE_PHRASES.has(raw)||/^I heard (?:a home price range of \$[\d,]+ to \$[\d,]+|a home price (?:minimum|maximum) of \$[\d,]+)\. Is that correct\?$/.test(raw)||[SPOKEN_BUDGET_CLARIFY,SPOKEN_BUDGET_CANCEL,SPOKEN_BUDGET_SEARCH].includes(raw)||raw==="Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"))return {text:raw};
+ if(!opts.privateAddress&&(OWNER_VOICE_PHRASES.has(raw)||/^I still have the address you gave me\. (?:How many bedrooms and bathrooms does the home have\?|(?:And h|H)ow many (?:bedrooms|bathrooms)\?|Is it a single-story or two-story home\?|Does it have a private pool\?|How many garage spaces does it have\?)$/.test(raw)||/^I heard (?:a home price range of \$[\d,]+ to \$[\d,]+|a home price (?:minimum|maximum) of \$[\d,]+)\. Is that correct\?$/.test(raw)||[SPOKEN_BUDGET_CLARIFY,SPOKEN_BUDGET_CANCEL,SPOKEN_BUDGET_SEARCH].includes(raw)||raw==="Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"))return {text:raw};
  const clean=raw.replace(/\*\*/g,'').replace(/https?:\/\/\S+/g,'source available on screen').trim();
  if(!opts.privateAddress&&typeof opts.voiceTicket==='string'&&clean.length<=700)return {text:clean,ticket:opts.voiceTicket};
  if(opts.spokenFallback&&OWNER_VOICE_PHRASES.has(opts.spokenFallback))return {text:opts.spokenFallback};
@@ -1186,7 +1211,7 @@ async function speakOwnerVoice(text,opts,isCall,epoch){
  const ac=new AbortController();hfVoiceAbort=ac;const pending={};let audio=null;hfSpeech=pending;voiceChars+=speech.text.length;
  if(isCall)q('voiceStatus').textContent='ACE is preparing voice…';
  const current=()=>hfVoiceAbort===ac&&hfSpeech===pending&&(!isCall||handsFree&&epoch===hfEpoch);
- const resume=()=>{if(isCall&&handsFree&&epoch===hfEpoch){q('handsFree').textContent='End voice';q('voiceStatus').textContent='Opening microphone…';setTimeout(()=>listenHandsFree(epoch),120);}};
+ const resume=()=>{if(isCall&&handsFree&&epoch===hfEpoch)resumeAfterSpeech(epoch);};
  // Tap interruption works while the request is in flight. Begin acoustic barge-in
  // on playback only so the recognizer can compare actual spoken words.
  try{
@@ -1196,8 +1221,8 @@ async function speakOwnerVoice(text,opts,isCall,epoch){
   const blob=await r.blob();if(!current())return;
   if(!blob.size||!blob.type.startsWith('audio/'))throw Error('invalid audio');
   hfVoiceAbort=null;hfAudioURL=URL.createObjectURL(blob);const a=new Audio(hfAudioURL);audio=a;hfSpeech=a;
-  const finish=()=>{if(hfSpeech!==a)return;hfSpeech=null;stopVoiceBarge();if(hfAudioURL){URL.revokeObjectURL(hfAudioURL);hfAudioURL=null;}resume();};
-  a.onplay=()=>{if(hfSpeech!==a)return;if(isCall){q('voiceStatus').textContent='ACE is speaking…';q('handsFree').textContent='Interrupt';if(!opts.privateAddress)startVoiceBarge(epoch,speech.text,Boolean(sellerLookup.stage||state.paymentPlan?.active||state.ownerShowingHelp||/\d|\$/i.test(speech.text)));}};
+  const finish=()=>{if(hfSpeech!==a)return;hfSpeech=null;if(hfAudioURL){URL.revokeObjectURL(hfAudioURL);hfAudioURL=null;}resume();};
+  a.onplay=()=>{if(hfSpeech!==a)return;if(isCall){q('voiceStatus').textContent='ACE is speaking…';q('handsFree').textContent='Interrupt';startVoiceBarge(epoch,speech.text,Boolean(opts.privateAddress||sellerLookup.stage||state.paymentPlan?.active||state.ownerShowingHelp||/\d|\$/i.test(speech.text)));}};
   a.onended=finish;a.onerror=()=>{if(hfSpeech!==a)return;cancelAceSpeech();if(isCall)stopHandsFree('ACE voice is temporarily unavailable. Continue by typing.');};
   await a.play();
  }catch{if(ac.signal.aborted||hfSpeech!==pending&&(!audio||hfSpeech!==audio))return;cancelAceSpeech();if(isCall)stopHandsFree('ACE voice is temporarily unavailable or its test limit was reached. Continue by typing.');}
@@ -1291,7 +1316,7 @@ function finishHandsFreeTurn(epoch,text){
  if(routeSpokenBudget(text))return;
  ask(text);
 }
-function listenHandsFree(epoch){
+function listenHandsFree(epoch,reuse=null,offset=0,alreadyStarted=false,echo=''){
  if(!handsFree||epoch!==hfEpoch)return;if(widgetGreetingActive)return;if(document.hidden||Date.now()-hfStart>300000){stopHandsFree('Voice paused. Tap Talk with ACE to resume.');return;}
  if(busy){setTimeout(()=>listenHandsFree(epoch),50);return;}if(hfRec||hfSpeech||hfVoiceAbort)return;
  const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Rec){stopHandsFree('Hands-free speech is not supported by this browser.');return;}
@@ -1299,7 +1324,7 @@ function listenHandsFree(epoch){
  let finalText='',shown='',stopping=false,ended=false;
  const total=()=>voiceTurnText(prefix,[shown||finalText]);
  try{
-  const rec=new Rec();hfRec=rec;rec.lang='en-US';rec.continuous=true;rec.interimResults=true;
+  const rec=reuse||new Rec();hfRec=rec;if(!reuse){rec.lang='en-US';rec.continuous=true;rec.interimResults=true;}const promotedAt=Date.now();
   const valid=()=>handsFree&&epoch===hfEpoch&&hfRec===rec&&!ended;
   function resetIdle(){clearTimeout(hfTimer);hfTimer=setTimeout(()=>{if(!valid())return;const t=total();if(t)finishHandsFreeTurn(epoch,t);else stopHandsFree('Voice paused after waiting. Tap Talk with ACE to resume.');},30000);}
   function scheduleFinish(){
@@ -1326,7 +1351,7 @@ function listenHandsFree(epoch){
   rec.onspeechend=()=>{if(!valid()||stopping)return;if(total()){hfLastSpeechAt=Date.now();scheduleFinish();}};
   rec.onresult=e=>{
    if(!valid())return;const finals=[],all=[];
-   for(let i=0;i<e.results.length;i++){const part=(e.results[i][0]?.transcript||'').trim();if(!part)continue;all.push(part);if(e.results[i].isFinal)finals.push(part);}
+   for(let i=offset;i<e.results.length;i++){const part=(e.results[i][0]?.transcript||'').trim();if(!part)continue;if(reuse&&Date.now()-promotedAt<500&&part.split(/\s+/).length>=3&&echo.toLowerCase().includes(part.toLowerCase()))continue;all.push(part);if(e.results[i].isFinal)finals.push(part);}
    const next=voiceTurnText('',all);finalText=voiceTurnText('',finals);
    if(next!==shown){shown=next;hfLastSpeechAt=Date.now();hfIdleSince=hfLastSpeechAt;}
    q('prompt').value=total();q('voiceStatus').textContent='Listening now — take your time.';resetIdle();
@@ -1337,8 +1362,7 @@ function listenHandsFree(epoch){
    if(total())q('prompt').value=total();stopHandsFree(e.error==='not-allowed'?'Microphone permission is blocked. Allow it in your browser to talk.':'Voice paused: '+e.error+'. Tap Talk with ACE to resume.');
   };
   rec.onend=()=>completeOrResume();
-  q('voiceStatus').textContent=prefix?'Still listening… take your time.':'Starting microphone… browser speech processing may be remote.';
-  rec.start();
+  if(reuse&&alreadyStarted){rec.onstart();}else{q('voiceStatus').textContent=prefix?'Still listening… take your time.':'Starting microphone… browser speech processing may be remote.';if(!reuse)rec.start();}
  }catch{if(prefix)q('prompt').value=prefix;stopHandsFree('Microphone could not start. You can type instead.');}
 }
 function startHandsFree(){

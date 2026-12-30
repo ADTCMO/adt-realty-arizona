@@ -40,3 +40,18 @@ console.log('Partial street then city retains earlier street and requires confir
 const c=fake();await new Promise(r=>setImmediate(r));await c.ask('but like you make a market analysis');assert.equal(vm.runInContext('sellerLookup.stage',c.c),'cmaAddress');assert.equal(c.modelCalls.length,0);
 await c.ask('124 Test Street Chandler Arizona');assert.equal(vm.runInContext('sellerLookup.stage',c.c),'cmaAddress');await c.ask('yes');assert.equal(vm.runInContext('sellerLookup.stage',c.c),'cmaSystems');await c.ask('125 Test Street Chandler Arizona');assert.equal(vm.runInContext('sellerLookup.stage',c.c),'cmaAddress');assert.equal(vm.runInContext('sellerLookup.address',c.c),'124 Test Street, Chandler, AZ');assert.equal(c.cmaPosts.length,0);
 console.log('Dropped speech word variant accepted; new address correction during condition collection cannot bypass confirmation.');
+const d=fake();await new Promise(r=>setImmediate(r));
+d.plans.push({reply:"What's the property address?",action:'valuation',goal:'seller',pending:'none',cards:[]});
+await d.ask("I'd like to get the value of my home");await d.ask("oh it's 2779 East Example Drive Chandler");await d.ask("yeah");
+assert.equal(vm.runInContext('sellerLookup.address',d.c),'2779 East Example Drive, Chandler, AZ');
+assert.equal(vm.runInContext('sellerLookup.stage',d.c),'details');
+d.plans.push({reply:'Great, focusing on Gilbert homes. What price range and key features are you looking for?',action:'answer',goal:'buyer',pending:'none',cards:[]});
+await d.ask("actually I'd like to look at homes in Gilbert");
+assert.equal(vm.runInContext('sellerLookup.address',d.c),'2779 East Example Drive, Chandler, AZ');
+let before=d.modelCalls.length;
+reply=await d.ask("go back to what's the value of my home I gave you the address before");
+assert.match(reply,/I still have the address you gave me\. How many bedrooms and bathrooms/);
+assert.equal(vm.runInContext('sellerLookup.stage',d.c),'details');
+assert.equal(d.modelCalls.length,before);
+assert.equal(d.cmaPosts.length,0);
+console.log('Exact seller to buyer to seller interruption resumes confirmed address locally.');

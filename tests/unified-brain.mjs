@@ -138,3 +138,6 @@ console.log('Actual co-borrower combined worksheet and private financial sharing
 
 const builderFee=await simulatePlan('Will my own agent be free if the builder has a rep?',"Typically, the builder pays the commission for both their agent and your agent, so you usually don't pay out of pocket for your own representation. However, confirm upfront.");assert.equal(builderFee.action,'answer');assert.match(builderFee.reply,/Not automatically/);assert.match(builderFee.reply,/written buyer agreement/);assert.match(builderFee.reply,/registration and payment terms/);
 console.log('Actual builder compensation overstatement guarded.');
+
+const toolsOptional=await simulatePlan('What if I keep my referral process and only use one thing?', 'You can definitely keep your referral process and just use one of our tools if that suits you best.');assert.equal(toolsOptional.action,'answer');assert.match(toolsOptional.reply,/depends on the current brokerage requirements/);assert.match(toolsOptional.reply,/CRM and technology fee/);
+console.log('Actual recruiting tool optionality overstatement guarded.');

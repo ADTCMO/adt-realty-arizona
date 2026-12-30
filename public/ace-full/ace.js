@@ -753,10 +753,12 @@ async function askUnified(t){
   }
   if(a.action==='cma'){
    // The model recommends; actual consent and submission remain independent.
-   const accepted=prior.pending==='cma'&&sellerCmaOfferDecision(t)==='accept';
+   const accepted=prior.pending==='cma'&&(sellerCmaOfferDecision(t)==='accept'||/\b(?:send|email|prepare|make)\b.{0,30}\b(?:me|one|it|that|cma|analysis|report)\b/i.test(t)&&!/\b(?:no|not|don.t|do not|cancel|never mind)\b/i.test(t));
    if(accepted||wantsCmaRequest(t)){
-    sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerLookup.stage='cmaOffer';
-    if(handleSellerEstimate(accepted?'yes':t)){rememberUnifiedTurn(t,'The visitor requested the local market-analysis intake. No report or email has been sent.');return true;}
+    sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerLookup.cmaDisposition='requested';sellerLookup.cma=null;sellerTurn(t);
+    if(!sellerLookup.address){sellerLookup.stage='cmaAddress';sellerReply('What is the property’s street address, city and state?');}
+    else askCmaSystems();
+    rememberUnifiedTurn(t,'The visitor requested the local market-analysis intake. No report or email has been sent.');return true;
    }
    sellerLookup.stage='cmaOffer';unifiedConversation.pending='cma';sellerTurn(t);const reply='Would you like us to prepare a market analysis for you?';sellerReply(reply);rememberUnifiedTurn(t,reply);return true;
   }

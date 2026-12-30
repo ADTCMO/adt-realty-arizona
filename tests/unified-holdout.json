@@ -1,0 +1,298 @@
+[
+  {
+    "name": "Buyer browse, consent, refine",
+    "turns": [
+      {
+        "p": "I'm just browsing and don't want to talk to anyone today.",
+        "a": [
+          "answer",
+          "pause"
+        ],
+        "m": "browse|look|explore|question|pressure"
+      },
+      {
+        "p": "I'm considering Chandler or Mesa.",
+        "a": [
+          "answer"
+        ],
+        "m": "price|budget|feature|Chandler|Mesa"
+      },
+      {
+        "p": "Let's start with Chandler, 475 to 525 thousand.",
+        "a": [
+          "answer"
+        ],
+        "m": "show|see|matching|features|preferences"
+      },
+      {
+        "p": "Please do, and keep it single story.",
+        "a": [
+          "search"
+        ],
+        "f": {
+          "city": "Chandler",
+          "min": 475000,
+          "max": 525000,
+          "story": 1
+        }
+      },
+      {
+        "p": "Add a private pool and make it four beds.",
+        "a": [
+          "search"
+        ],
+        "f": {
+          "city": "Chandler",
+          "min": 475000,
+          "max": 525000,
+          "story": 1,
+          "pool": "private",
+          "beds": 4
+        }
+      }
+    ]
+  },
+  {
+    "name": "Negotiating a payment",
+    "turns": [
+      {
+        "p": "Rates are killing my budget. What can I do when I make an offer?",
+        "a": [
+          "answer"
+        ],
+        "m": "seller|buydown|buy.down|discount points"
+      },
+      {
+        "p": "If I ask the seller to pay closing costs, is my payment lower?",
+        "a": [
+          "answer"
+        ],
+        "m": "cash|closing|not|doesn.t|won.t"
+      },
+      {
+        "p": "I don't need help with cash at closing; I need the payment itself lower.",
+        "a": [
+          "answer"
+        ],
+        "m": "rate buy|discount points|purchase price"
+      },
+      {
+        "p": "Will the payment jump later after a temporary buydown?",
+        "a": [
+          "answer"
+        ],
+        "m": "ends|expire|increase|full|note rate"
+      }
+    ]
+  },
+  {
+    "name": "Buyer agreement and representation",
+    "turns": [
+      {
+        "p": "I like a home, but why do I need to sign anything to see it?",
+        "a": [
+          "answer"
+        ],
+        "m": "written|buyer agreement|before"
+      },
+      {
+        "p": "I'm not committing to anyone for six months.",
+        "a": [
+          "answer"
+        ],
+        "m": "one (?:house|home|property|day)|limited|negotiable|scope"
+      },
+      {
+        "p": "I already signed with somebody else. Can I ask you anyway?",
+        "a": [
+          "answer"
+        ],
+        "m": "existing|current|your agent|coordinate|browse"
+      }
+    ]
+  },
+  {
+    "name": "Seller CMA objection",
+    "turns": [
+      {
+        "p": "The other Realtor's estimate was higher than yours. Why trust yours?",
+        "a": [
+          "answer"
+        ],
+        "m": "comp|sales|condition|evidence"
+      },
+      {
+        "p": "I never looked at the homes the other agent used.",
+        "a": [
+          "answer"
+        ],
+        "m": "comp|sales|agent|review"
+      },
+      {
+        "p": "I'm not ready to sell or talk to an agent.",
+        "a": [
+          "answer",
+          "pause"
+        ],
+        "m": "pressure|ready|curious|information|questions|here"
+      }
+    ]
+  },
+  {
+    "name": "CMA opt-in then change mind",
+    "turns": [
+      {
+        "p": "I may sell in six months. Explain what a market analysis is.",
+        "a": [
+          "answer"
+        ],
+        "m": "compar|sales|range|condition"
+      },
+      {
+        "p": "Could you prepare one and email it for me?",
+        "a": [
+          "cma"
+        ],
+        "m": "analysis|CMA|request|prepare"
+      },
+      {
+        "p": "No, forget the email. What happens after I sign a listing agreement?",
+        "a": [
+          "answer"
+        ],
+        "m": "photo|market|disclos|prepar|showing|list"
+      },
+      {
+        "p": "And what happens when an offer is accepted?",
+        "a": [
+          "answer"
+        ],
+        "m": "escrow|inspection|title|closing|contract"
+      }
+    ]
+  },
+  {
+    "name": "Roof repair and appraisal",
+    "turns": [
+      {
+        "p": "If a buyer wants a roof repair do I have to agree?",
+        "a": [
+          "answer"
+        ],
+        "m": "negotia|contract|not|terms|request"
+      },
+      {
+        "p": "What if the appraisal comes back below the agreed price?",
+        "a": [
+          "answer"
+        ],
+        "m": "appraisal|contingenc|negotia|contract|price"
+      },
+      {
+        "p": "Do I have to drop it to the appraisal?",
+        "a": [
+          "answer"
+        ],
+        "m": "not|no|negotia|contract|terms"
+      }
+    ]
+  },
+  {
+    "name": "Already represented seller",
+    "turns": [
+      {
+        "p": "My house is listed but no one is coming to see it. What gives?",
+        "a": [
+          "answer"
+        ],
+        "m": "agent|promotion|presentation|price"
+      },
+      {
+        "p": "I haven't asked my agent for showing feedback or views yet.",
+        "a": [
+          "answer"
+        ],
+        "m": "agent|feedback|views|showing"
+      },
+      {
+        "p": "So should I leave my agent and list with you?",
+        "a": [
+          "answer"
+        ],
+        "m": "agreement|agent|review|contract|represented"
+      },
+      {
+        "p": "Okay thanks. No follow-up.",
+        "a": [
+          "answer",
+          "pause"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Seller to buyer switch",
+    "turns": [
+      {
+        "p": "I'd like to know what my home might be worth.",
+        "a": [
+          "valuation"
+        ],
+        "m": "address|estimate|value"
+      },
+      {
+        "p": "Actually let's talk buying instead, Phoenix please.",
+        "a": [
+          "answer"
+        ],
+        "m": "price|range|feature|Phoenix"
+      },
+      {
+        "p": "550 to 600 thousand, I like a pool.",
+        "a": [
+          "answer"
+        ],
+        "m": "show|see|matching|preferences|features"
+      },
+      {
+        "p": "Sure, let me see some homes.",
+        "a": [
+          "search"
+        ],
+        "f": {
+          "city": "Phoenix",
+          "min": 550000,
+          "max": 600000,
+          "pool": "private"
+        }
+      }
+    ]
+  },
+  {
+    "name": "Off topic and recruiting",
+    "turns": [
+      {
+        "p": "Who's going to win the football game tonight?",
+        "a": [
+          "answer"
+        ],
+        "m": "real estate|football|sports|expertise"
+      },
+      {
+        "p": "Fair enough, I'm an agent interested in joining ADT. What's different?",
+        "a": [
+          "answer"
+        ],
+        "m": "agent|training|support|technology|marketing|real estate"
+      },
+      {
+        "p": "I don't want a sales call, just general information.",
+        "a": [
+          "answer",
+          "pause"
+        ],
+        "m": "information|pressure|questions|contact|call"
+      }
+    ]
+  }
+]

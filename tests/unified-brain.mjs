@@ -29,3 +29,7 @@ assert.equal(calls,examples.length);
 const data=unifiedInput({prompt:"No, I don't want the CMA, what happens after an offer?",history:[],conversationState:{goal:'seller',pending:'cma'}});
 await assert.rejects(()=>unifiedConverse('mock',data,async()=>({ok:true,json:async()=>({choices:[{message:{content:'{"reply":"I emailed your report","action":"cma","goal":"seller","pending":"none"}'}}]})})),/Unverified action claim/);
 console.log('16 unified request/action safety tests passed; no external tools or live models used.');
+const refinement=unifiedInput({prompt:'Actually make the maximum 650k and include four bedrooms.',profile:{preferences:{city:'Gilbert',min:550000,max:600000,story:1,pool:'private'}},conversationState:{goal:'buyer',pending:'none',searchPrepared:true}});
+const refined=await unifiedConverse('mock',refinement,async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:"I've updated your search.",action:'answer',goal:'buyer',pending:'none'})}}]})}));
+assert.equal(refined.action,'search');assert.deepEqual(refined.cards[0].criteria,{city:'Gilbert',min:550000,max:650000,story:1,pool:'private',beds:4});
+console.log('Validated read-only active-search refinement even if the model omits its action.');

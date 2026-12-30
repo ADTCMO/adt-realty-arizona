@@ -218,6 +218,10 @@ function ownerShowingFill(submit=false){
 function routeOwnerShowing(t){
  if(!widgetMode||!unifiedMode||!sellerCmaQaEnabled)return false;
  let intent=ownerShowingIntent(t);const ref=ownerShowingAddress(t),dt=ownerShowingDateTime(t);
+ // Results may still be visible while a seller resumes their valuation. An
+ // address in a current seller slot is not a reference to a buyer listing.
+ if(unifiedMode&&sellerLookup.brainGoal==='seller'&&sellerLookup.stage&&!intent)return false;
+
  if(!intent&&ownerShowingActive&&!ownerShowingOpened&&(ref||/\b(?:i(?:'d|’d| would) like to see it|i (?:want|need) to see it|show me that home)\b/i.test(t)))intent='open';
  const continuation=ownerShowingActive&&(ownerShowingOpened||ownerShowingPending!==null);
  if(intent||ownerShowingActive)rememberBuyerRepresentation(t);
@@ -390,7 +394,7 @@ function startSellerEstimate(address,raw){
  // A ZIP supplied after a failed lookup belongs to the same property; a different street resets the profile.
  const same=sellerLookup.address&&sellerLookup.address.replace(/\s+\d{5}(?:-\d{4})?$/,'').toLowerCase()===address.replace(/\s+\d{5}(?:-\d{4})?$/,'').toLowerCase();
  if(!same&&sellerLookup.address){sellerLookup.facts={};sellerLookup.improvements='';sellerLookup.systemAges='';sellerLookup.roofAnswered=false;sellerLookup.acAnswered=false;sellerLookup.upgradesAnswered=false;sellerLookup.cma=null;sellerLookup.agentReview=null;sellerLookup.cmaDisposition='unknown';}
- sellerLookup.address=address;sellerLookup.partial='';sellerLookup.facts=collectSellerFacts(raw,sellerLookup.facts||{});
+ sellerLookup.address=address;sellerLookup.pausedAddressCandidate='';sellerLookup.partial='';sellerLookup.facts=collectSellerFacts(raw,sellerLookup.facts||{});
  advanceSellerDetails(true);
 }
 function handleSellerDetailTurn(t){
@@ -966,8 +970,16 @@ async function askUnified(t){
  }
  // Reconcile a buyer/seller goal switch without discarding known property data.
  if(sellerBuyerPivot(t)&&sellerLookup.stage){
-  if(sellerLookup.stage==='addressConfirm'&&sellerLookup.pendingAddress&&/^(?:(?:is that correct|that.s correct)[,. ]+)?(?:yes|yeah|yep|correct|right|sure)(?:[,. ]+(?:it.s|that.s|it is|that is) (?:correct|right))?[,. ]+(?:but|actually|hold off|let.s)/i.test(t)){
-   const a=sellerLookup.pendingAddress;if(sellerLookup.address&&sellerLookup.address.toLowerCase()!==a.toLowerCase())sellerLookup.facts={};sellerLookup.address=a;sellerLookup.pendingAddress='';
+  if(sellerLookup.stage==='addressConfirm'&&sellerLookup.pendingAddress&&!sellerLookup.addressNumberConflict){
+   const a=sellerLookup.pendingAddress,pre=t.replace(/[’‘]/g,"'").split(/\b(?:but|actually|hold off|now i|let's)\b/i)[0].trim();
+   // Voice transcription may echo ACE's question and repeat the answer.
+   // Only an affirmative-only prefix commits the address; 'no' or an
+   // ambiguous pivot preserves the candidate for later confirmation instead.
+   const echoed=pre.replace(/^(?:is that correct[?.,! ]*|is that right[?.,! ]*)/i,'').trim();
+   const affirmative=Boolean(echoed)&&/^(?:(?:yes|yeah|yep|correct|right|sure|okay|ok|it is correct|that's correct|that is correct|it's right|that's right|that is right)[,.!? ]*)+$/i.test(echoed);
+   if(affirmative){if(sellerLookup.address&&sellerLookup.address.toLowerCase()!==a.toLowerCase()){sellerLookup.facts={};sellerLookup.status=null;sellerLookup.improvements='';sellerLookup.systemAges='';sellerLookup.roofAnswered=false;sellerLookup.acAnswered=false;sellerLookup.upgradesAnswered=false;}sellerLookup.address=a;sellerLookup.pausedAddressCandidate='';}
+   else if(!/\b(?:no|nope|wrong|not correct|incorrect)\b/i.test(pre))sellerLookup.pausedAddressCandidate=a;
+   else sellerLookup.pausedAddressCandidate='';
   }
   sellerBrainPause('buyer');sellerLookup.cma=null;
  }
@@ -990,7 +1002,7 @@ async function askUnified(t){
   }
   if(a.action==='valuation'){
    // Opening a local intake is reversible; never forward the forthcoming address.
-   sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerLookup.stage='address';sellerLookup.partial='';sellerTurn(t);const reply='Sure. What’s the property address?';sellerReply(reply);rememberUnifiedTurn(t,reply);return true;
+   resetOwnerShowing();sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerLookup.stage='address';sellerLookup.pausedAddressCandidate='';sellerLookup.partial='';sellerTurn(t);const reply='Sure. What’s the property address?';sellerReply(reply);rememberUnifiedTurn(t,reply);return true;
   }
   if(a.action==='cma'){
    // The model recommends; actual consent and submission remain independent.
@@ -1038,14 +1050,15 @@ function ownerSellerOpening(t){
  sellerTurn(t);sellerReply('Got it. Do you have a timeline in mind, or are you mainly trying to understand the value first?');return true;
 }
 function resumeKnownSeller(t){
- if(!unifiedMode||!widgetMode||!sellerLookup.address||sellerConsentHold(t)||sellerBuyerPivot(t)||parseSellerAddress(t)||partialSellerAddress(t))return false;
+ if(!unifiedMode||!widgetMode||(!sellerLookup.address&&!sellerLookup.pausedAddressCandidate)||sellerConsentHold(t)||sellerBuyerPivot(t)||parseSellerAddress(t)||partialSellerAddress(t))return false;
  if(/\b(?:different|another|new|wrong)\s+(?:home|house|property|address)\b|\b(?:change|correct|update)\s+(?:the |my |our )?address\b|\b(?:haven.t|didn.t|did not|never) (?:give|given|tell|say|provide)\b/i.test(t))return false;
  const addressReminder=/\b(?:already|before|earlier|previously)\b/i.test(t)&&/\b(?:gave|given|told|provided|said|entered|have)\b/i.test(t)&&(/\baddress\b/i.test(t)||sellerLookup.stage==='address'||sellerLookup.stage==='details'||sellerLookup.brainGoal==='buyer');
  const valuationReturn=(sellerLookup.brainGoal==='buyer'||sellerLookup.stage==='address'||!sellerLookup.stage)&&explicitOwnerValuation(t)&&!wantsCmaRequest(t);
  if(!addressReminder&&!valuationReturn)return false;
  if(/\b(?:repeat|read back|what address|which address)\b/i.test(t))return false;
- spokenBudgetDraft=null;spokenBudgetRetry=false;state.idxPendingSearch=null;unifiedConversation={...unifiedConversation,goal:'seller',pending:'none'};
+ resetOwnerShowing();spokenBudgetDraft=null;spokenBudgetRetry=false;state.idxPendingSearch=null;unifiedConversation={...unifiedConversation,goal:'seller',pending:'none'};
  sellerLookup.brainGoal='seller';sellerLookup.known=true;sellerTurn(t);
+ if(sellerLookup.pausedAddressCandidate){const candidate=sellerLookup.pausedAddressCandidate;sellerLookup.pausedAddressCandidate='';confirmAzAddress(candidate);return true;}
  if(sellerLookup.status==='success'){sellerLookup.stage=null;sellerReply('Your automated estimate is already shown above. If you want a new estimate for a different property, tell me its address.');return true;}
  const next=nextSellerFact(sellerLookup.facts);
  if(next){sellerLookup.stage='details';sellerLookup.detailKey=next.key;sellerReply('I still have the address you gave me. '+next.question);return true;}
@@ -1196,7 +1209,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }catch{q('voiceStatus').textContent='Live AI temporarily unavailable.';say('Sorry, I couldn’t get a live response just now. Please try again.',{choices:[['Retry',()=>ask(t)]]});scrollLatest()}
  finally{busy=false;q('composer').querySelector('button[type=submit]').disabled=false;q('composer').querySelector('button[type=submit]').textContent='Send'}
 }
-fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v8':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
+fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v9':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
 q('composer').onsubmit=e=>{e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)};
 q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));

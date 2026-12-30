@@ -62,3 +62,41 @@ const f=fake();await new Promise(r=>setImmediate(r));f.plans.push({reply:'What a
 const opener=fake();await new Promise(r=>setImmediate(r));
 for(const phrase of ["I'd like to sell my home","yeah I'm looking to sell my home","I'm thinking about selling a house","I want to sell my property"]){let response=await opener.ask(phrase);assert.match(response,/timeline in mind, or are you mainly trying to understand the value first/);}
 assert.equal(opener.modelCalls.length,0);console.log("Natural seller openers take the broker-approved route without model improvisation.");
+const g=fake();await new Promise(r=>setImmediate(r));
+await g.ask("I'm looking to sell my home");
+g.plans.push({reply:"What’s the property address?",action:'valuation',goal:'seller',pending:'none',cards:[]});
+await g.ask("yeah I'm trying to get a value of my property");
+await g.ask("2779 East Example Drive Chandler");
+assert.equal(vm.runInContext('sellerLookup.stage',g.c),'addressConfirm');
+g.plans.push({reply:"What price range and key features are you looking for?",action:'answer',goal:'buyer',pending:'none',cards:[]});
+await g.ask("is that correct that's correct yes but now I want to look at homes in Gilbert Arizona");
+assert.equal(vm.runInContext('sellerLookup.address',g.c),'2779 East Example Drive, Chandler, AZ');assert.equal(vm.runInContext('sellerLookup.stage',g.c),null);
+g.plans.push({reply:"Would you like to see matching homes?",action:'answer',goal:'buyer',pending:'search',cards:[]});
+await g.ask("yeah I'd like to see home single Story 4 bedrooms with a pool between 700,000 and $800,000");
+await g.ask('yes');
+g.plans.push({reply:'Here are matching homes.',action:'search',goal:'buyer',pending:'none',cards:[{type:'idx-link',criteria:{city:'Gilbert',min:700000,max:800000,beds:4,story:1,pool:'private'}}]});
+await g.ask("yeah that'd be great");
+assert.equal(vm.runInContext('state.idxPrepared',g.c),true);
+const beforeReturn=g.modelCalls.length;reply=await g.ask("okay cool let's go back to the home valuation of my house");assert.match(reply,/I still have the address you gave me.*bedrooms and bathrooms/);assert.equal(vm.runInContext('sellerLookup.stage',g.c),'details');assert.equal(g.modelCalls.length,beforeReturn);
+assert.equal(vm.runInContext('sellerLookup.address',g.c),'2779 East Example Drive, Chandler, AZ');
+assert.ok(!g.modelCalls.some(x=>JSON.stringify(x).includes('2779 East Example Drive')));
+assert.equal(g.cmaPosts.length,0);
+console.log('Exact v8 echo-confirm/active buyer search/seller return transcript resumes confirmed address and private details.');
+// Negative and ambiguous confirmations must not commit an address.
+for(const [utterance,expectPending] of [["no but now I want to look at homes in Gilbert Arizona",false],["actually now I want to look at homes in Gilbert Arizona",true]]){
+ const h=fake();await new Promise(r=>setImmediate(r));h.plans.push({reply:'What address?',action:'valuation',goal:'seller',pending:'none'});await h.ask('What is the value of my home?');await h.ask('2779 East Example Drive Chandler');
+ h.plans.push({reply:'What price range?',action:'answer',goal:'buyer',pending:'none'});await h.ask(utterance);
+ assert.equal(vm.runInContext('sellerLookup.address',h.c),'');assert.equal(Boolean(vm.runInContext('sellerLookup.pausedAddressCandidate',h.c)),expectPending);
+ if(expectPending){reply=await h.ask("let's go back to the home valuation of my house");assert.match(reply,/2779 East Example Drive, Chandler, AZ.*Is that correct/);assert.equal(vm.runInContext('sellerLookup.address',h.c),'');}
+}
+// Stale results must not intercept a repeated property when address intake is open.
+const j=fake();await new Promise(r=>setImmediate(r));vm.runInContext("state.idxPrepared=true; sellerLookup.stage='address'; sellerLookup.brainGoal='seller'; sellerLookup.known=true",j.c);
+reply=await j.ask('2779 East Example Drive Chandler');assert.match(reply,/2779 East Example Drive, Chandler, AZ.*Is that correct/);assert.equal(vm.runInContext('sellerLookup.stage',j.c),'addressConfirm');assert.equal(j.modelCalls.length,0);assert.doesNotMatch(reply,/request a showing/);
+console.log('Negative/ambiguous pivots do not commit address; stale search results cannot capture seller address.');
+const bc=g.modelCalls.length;reply=await g.ask("I gave it to you earlier");assert.match(reply,/I still have the address you gave me.*bedrooms and bathrooms/);assert.equal(g.modelCalls.length,bc);reply=await g.ask("2779 East Example Drive Chandler");assert.equal(vm.runInContext('sellerLookup.stage',g.c),'details');assert.doesNotMatch(reply.slice(-125),/request a showing/);assert.equal(g.modelCalls.length,bc);
+// Reconfirm the newest paused candidate B instead of silently reusing
+// previously confirmed A. A later explicit denial clears any prior pause.
+const k=fake();await new Promise(r=>setImmediate(r));vm.runInContext("sellerLookup.address='111 Old Test Drive, Chandler, AZ';sellerLookup.pendingAddress='222 New Test Drive, Gilbert, AZ';sellerLookup.stage='addressConfirm';sellerLookup.brainGoal='seller';sellerLookup.known=true",k.c);
+k.plans.push({reply:'What price range?',action:'answer',goal:'buyer',pending:'none'});await k.ask("actually now I want to look at homes in Gilbert Arizona");assert.equal(vm.runInContext('sellerLookup.pausedAddressCandidate',k.c),'222 New Test Drive, Gilbert, AZ');reply=await k.ask("let's go back to the home valuation of my house");assert.match(reply,/222 New Test Drive, Gilbert, AZ.*Is that correct/);assert.equal(vm.runInContext('sellerLookup.address',k.c),'111 Old Test Drive, Chandler, AZ');
+vm.runInContext("sellerLookup.pausedAddressCandidate='333 Stale Test Drive, Chandler, AZ'",k.c);k.plans.push({reply:'What price range?',action:'answer',goal:'buyer',pending:'none'});await k.ask("no but now I want to look at homes in Gilbert Arizona");assert.equal(vm.runInContext('sellerLookup.pausedAddressCandidate',k.c),'');
+console.log('Exact address reminder and repeat stay local; newest unconfirmed candidate wins over old confirmed address, explicit denial clears stale pause.');

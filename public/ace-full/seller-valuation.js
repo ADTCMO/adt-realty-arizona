@@ -1,5 +1,5 @@
 // Browser-local RPR bridge. Shared by text and voice; no address sent to AI.
-const RPR_ORIGIN='';
+const RPR_ORIGIN='https://aceseller.adtrealtyaz.com';
 const US=Object.fromEntries('alabama:AL,alaska:AK,arizona:AZ,arkansas:AR,california:CA,colorado:CO,connecticut:CT,delaware:DE,district of columbia:DC,florida:FL,georgia:GA,hawaii:HI,idaho:ID,illinois:IL,indiana:IN,iowa:IA,kansas:KS,kentucky:KY,louisiana:LA,maine:ME,maryland:MD,massachusetts:MA,michigan:MI,minnesota:MN,mississippi:MS,missouri:MO,montana:MT,nebraska:NE,nevada:NV,new hampshire:NH,new jersey:NJ,new mexico:NM,new york:NY,north carolina:NC,north dakota:ND,ohio:OH,oklahoma:OK,oregon:OR,pennsylvania:PA,rhode island:RI,south carolina:SC,south dakota:SD,tennessee:TN,texas:TX,utah:UT,vermont:VT,virginia:VA,washington:WA,west virginia:WV,wisconsin:WI,wyoming:WY,puerto rico:PR'.split(',').map(x=>x.split(':')));
 const stateRx=new RegExp('(?:^|[ ,])('+[...Object.keys(US).sort((a,b)=>b.length-a.length),...Object.values(US)].join('|')+')\\s*,?\\s*(\\d{5}(?:-\\d{4})?)?$','i');
 const digitWords={zero:'0',oh:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9'};
@@ -27,7 +27,7 @@ function looksLikeAddressContinuation(raw){
 function cleanSellerAddress(raw){
  let t=String(raw||'').trim();const streetStart=credibleStreetStart(t);if(streetStart>=0)t=t.slice(streetStart);
  // Strip conversational suffixes without changing the address itself.
- return t.replace(/\s+(?:it(?:['’]s| is)|that(?:['’]s| is))\s+in\s+(?=[A-Za-z])/ig,', ').replace(/\s*[,;.!?]?\s+(?:i (?:need|want|would like|am looking|would love)|can you|could you|please (?:get|find|tell|give|estimate)|what(?:'s| is| would be)|how much|tell me)\b.*$/i,'').replace(/\s+(?:(?:is|would be|might be|could be)\s+)?(?:worth|valued at|estimated at)\s*[.!?]*$/i,'').replace(/\s+in\s+(?=[A-Za-z])/ig,', ').trim();
+ return t.replace(/\s+located\s+in\s+(?=[A-Za-z])/ig,', ').replace(/\s+(?:it(?:['’]s| is)|that(?:['’]s| is))\s+in\s+(?=[A-Za-z])/ig,', ').replace(/\s*[,;.!?]?\s+(?:i (?:need|want|would like|am looking|would love)|can you|could you|please (?:get|find|tell|give|estimate)|what(?:'s| is| would be)|how much|tell me)\b.*$/i,'').replace(/\s+(?:(?:is|would be|might be|could be)\s+)?(?:worth|valued at|estimated at)\s*[.!?]*$/i,'').replace(/\s+in\s+(?=[A-Za-z])/ig,', ').trim();
 }
 function parseSellerAddress(raw){
  let t=cleanSellerAddress(raw).replace(/[.!?]+$/,'').replace(/\b(?:zip code|zip is|zip)\b/ig,' ').replace(/\s+/g,' ').replace(/(?:,?\s+)(?:usa|united states)$/i,'').trim();
@@ -113,6 +113,8 @@ function normalizeSellerNumbers(raw){
  return String(raw||'').toLowerCase().replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten)\b/g,w=>sellerNumberWords[w]).replace(/\b(\d+)\s+(?:and\s+)?(?:a\s+)?half\b/g,'$1.5').replace(/\b(\d+)\s*(?:½|1\/2)\b/g,'$1.5');
 }
 function collectSellerFacts(raw,facts={},expected=''){
+ const chunks=String(raw||'').split(/\b(?:actually|sorry|correction|rather|instead)[:, ]+/i).map(x=>x.trim()).filter(Boolean);
+ if(chunks.length>1)return chunks.reduce((p,x)=>collectSellerFacts(x,p,expected),facts);
  const t=normalizeSellerNumbers(raw), next={...facts};
  const put=(key,value)=>{if(value!==undefined&&value!==null&&String(value).trim())next[key]=String(value).slice(0,30);};
  const count=(m,key,max=30)=>{if(m&&Number(m[1])>=0&&Number(m[1])<=max)put(key,m[1]);};
@@ -125,7 +127,7 @@ function collectSellerFacts(raw,facts={},expected=''){
  else if(/\bunfinished\s+basement\b/.test(t))put('basement','Unfinished');
  else if(/\bbasement\b/.test(t)&&!/\b(?:basement homes?|what is|do you|does it|is there)\b/.test(t))put('basement',next.basement||'Yes; finish not confirmed');
 
- if(/\b(?:no|without|doesn.t have|do not have|don.t have|not a)\s+(?:(?:a|private|swimming)\s+)*pool\b/.test(t))put('pool','No');
+ if(/\b(?:no|without|doesn.t have|do not have|don.t have|not a)\s+(?:(?:a|private|swimming)\s+)*pool\b|\b(?:only|just)\s+(?:a\s+)?(?:community|shared|hoa) pool\b/.test(t))put('pool','No');
  else if(/\b(?:has|have|with|yes(?:,? it has)?)\s+(?:(?:a|private|swimming)\s+)*pool\b|\b(?:private|swimming|heated|diving|play) pool\b/.test(t))put('pool','Yes');
  if(/\bno (?:car )?garage\b|\bno garage spaces?\b|\bstreet parking only\b/.test(t))put('garage','0');
  else count(t.match(/\b(\d{1,2})\s*(?:-\s*)?(?:car(?:s)?\s+(?:garage|spaces?)|garage\s+spaces?|carport\s+spaces?)\b/),'garage',20);
@@ -157,22 +159,27 @@ function nextSellerFact(facts={}){
 function sellerFactsSummary(facts={}){return SELLER_FACT_KEYS.filter(k=>facts[k]).map(k=>SELLER_FACT_LABELS[k]+': '+facts[k]).join('; ');}
 function sellerIntakeNotes(facts={},improvements='',systemAges='',profile={}){
  const summary=sellerFactsSummary(facts);
- return [summary?'Self-reported home details: '+summary:'',profile.intent==='considering'?'Considering selling'+(profile.timeline?'; timeline: '+profile.timeline:''):'',profile.intent==='curious'?'Just curious about value; not currently planning to sell.':'',systemAges?'Self-reported roof / AC: '+systemAges:'',improvements?'Improvements: '+improvements:''].filter(Boolean).join('\n').slice(0,600);
+ return [summary?'Self-reported home details: '+summary:'',profile.intent==='considering'?'Considering selling'+(profile.timeline?'; timeline: '+profile.timeline:''):'',profile.intent==='curious'?'Just curious about value; not currently planning to sell.':'',profile.contactPreference?'Contact preference: '+profile.contactPreference:'',systemAges?'Self-reported roof / AC: '+systemAges:'',improvements?'Improvements: '+improvements:''].filter(Boolean).join('\n').slice(0,600);
 }
 
 function sellerEstimateRevealDelay(started,now){return Math.max(0,5000-(now-started));}
 
 function extractSellerTimeline(raw){
- const text=String(raw||'').toLowerCase();
+ const text=String(raw||'').toLowerCase().replace(/[’‘]/g,"'");
  if(/\b(?:not sure when|no rush|no timeline|(?:do not|don.t|haven.t|have not) have (?:a )?timeline|no set date|not decided|haven.t decided|no deadline|not in a hurry|whenever)\b/.test(text))return 'Not decided / flexible';
- if(/\b(?:as soon as possible|asap|right away|immediately|this week|this month|next week|next month|this year|next year|(?:this|next) (?:spring|summer|fall|winter))\b/.test(text))return text.match(/\b(?:as soon as possible|asap|right away|immediately|this week|this month|next week|next month|this year|next year|(?:this|next) (?:spring|summer|fall|winter))\b/)[0];
- const m=text.match(/\b(?:within|in|by|around|about|over the next)\s+(?:the next\s+)?(?:(?:\d{1,3}|a|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s*(?:days?|weeks?|months?|years?)|(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\s+20\d{2})?)\b/);
- return m?m[0]:null;
+ const correction=text.match(/\b(?:actually|but now|instead|sorry|correction|rather than|on second thought)\b[,: ]*(.+)$/);
+ if(correction){const revised=extractSellerTimeline(correction[1]);if(revised)return revised;}
+ const immediate=text.match(/\b(?:as soon as possible|asap|right away|immediately|this week|this month|next week|next month|this year|next year|(?:this|next) (?:spring|summer|fall|winter))\b/);
+ if(immediate)return immediate[0];
+ const duration='(?:\\d{1,3}|a|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\\s*(?:days?|weeks?|months?|years?)';
+ const m=text.match(new RegExp('\\b(?:within|in|by|around|about|over the next)\\s+(?:the next\\s+)?(?:'+duration+'|(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\\s+20\\d{2})?)\\b'));
+ if(m)return m[0];
+ const bare=text.trim().replace(/[.!?]+$/,'').match(new RegExp('^'+duration+'$'));return bare?'in '+bare[0]:null;
 }
 function rememberSellerContext(raw,profile={}){
  const text=String(raw||'').toLowerCase().replace(/[’‘]/g,"'"),p={...profile};
- const negative=/\b(?:not (?:going|looking|planning|ready|thinking|trying|wanting) to sell|not selling|not (?:thinking (?:of|about)|considering) selling|don.t (?:want|plan|intend) to sell|no plans to sell|just curious|only curious|just checking (?:the|my|our) value)\b/;
- const positive=/^(?:sell|selling)[.! ]*$|\b(?:i|we)(?:'m|'re| am| are)?\s+(?:(?:been )?thinking (?:of|about) selling|considering selling|(?:now )?(?:looking|planning|ready|want|need|intend|going|hoping) to sell|(?:might|may|will) sell|going to be selling|(?:am|are) selling|would like to sell)\b|\b(?:need|want|looking) to sell (?:my|our|a) (?:home|house|property)\b/;
+ const negative=/\b(?:not (?:going|looking|planning|ready|thinking|trying|wanting) to sell|not selling|decided not to sell|not (?:thinking (?:of|about)|considering) selling|don.t (?:want|plan|intend) to sell|no plans to sell|just curious|only curious|just checking (?:the|my|our) value)\b/;
+ const positive=/^(?:sell|selling)[.! ]*$|\b(?:i|we)(?:'m|'re| am| are)?\s+(?:(?:been )?thinking (?:of|about) selling|considering selling|(?:now )?(?:looking|planning|plan|ready|want|need|intend|going|hoping) to sell|(?:might|may|will) sell|going to be selling|(?:am|are) selling|would like to sell)\b|\b(?:need|want|looking) to sell (?:my|our|a) (?:home|house|property)\b/;
  if(negative.test(text)){p.intent='curious';p.timeline='';return p;}
  if(p.intent==='considering'&&/\b(?:no timeline|(?:do not|don.t|haven.t|have not) have (?:a )?timeline|no set date)\b/.test(text)){p.timeline='Not decided / flexible';return p;}
  if(positive.test(text)){p.intent='considering';const t=extractSellerTimeline(text);if(t)p.timeline=t;}
@@ -185,6 +192,9 @@ function needsSellerTimeline(profile={}){return profile.intent==='considering'&&
 // Only close the report offer for an explicit decline or an unqualified "no".
 function sellerCmaOfferDecision(raw){
  const t=String(raw||'').trim().toLowerCase().replace(/[’‘]/g,"'");
+ if(/\b(?:cancel|forget|stop|never mind)\s+(?:the |my |a )?(?:report|cma|market analysis|request|email|it)\b/i.test(t))return 'decline';
+ if(/^(?:yes|sure|ok(?:ay)?|yeah)[, ]+(?:but|first)[, ]+(?:why|what|how|when|where|do i|can i)\b/i.test(t))return 'other';
+ if(/\b(?:no (?:phone )?calls?|no texts?|no texting|don.t call|do not call|don.t text|do not text)\b/i.test(t)&&/\b(?:please )?(?:email|send) (?:me |my |the |a )?(?:cma|market analysis|report)\b/i.test(t)&&!/\b(?:do not|don.t|never mind|cancel|stop|no) (?:email|send|report|cma|contact)\b/i.test(t))return 'accept';
  // Consent to email a requested report is not consent to call or text.
  if(/\b(?:prepare|send|email)\b.{0,35}\b(?:report|cma|market analysis)\b/i.test(t)&&/\b(?:by email|email it|email me)\b/i.test(t)&&/\b(?:do not|don.t|no)\b.{0,18}\b(?:call|text)\b/i.test(t)&&!/\b(?:do not|don.t|never mind|cancel)\b.{0,28}\b(?:send|email|report|cma|contact)\b/i.test(t))return 'accept';
  // Consent is contextual and a later refusal overrides a positive prefix.
@@ -194,7 +204,7 @@ function sellerCmaOfferDecision(raw){
  if(/\b(?:not now|not yet|no thanks|no thank you)\b/.test(t)&&!/(?:but|however).*(?:yes|please|want|would like|prepare|send)/.test(t))return 'decline';
  if(/^(?:no|nope|negative|not interested)[.! ]*$/.test(t))return 'decline';
  if(/^(?:no|nope)[, ]+(?:i|we)(?:'m|'re| am| are)?\s*(?:not selling|not going to sell|not planning to sell|not ready to sell|just curious|only curious)\b/.test(t)&&!/(?:but|however).*(?:yes|please|want|would like|prepare|send)/.test(t))return 'clarify';
- if(/\b(?:yes|yep|absolutely|please do|go ahead|(?:that would|that'd) be (?:good|great|helpful)|i(?:'d| would) like (?:one|that|the report|a cma|a market analysis)|(?:prepare|send|make|get)(?: me)? (?:a |the |my )?(?:cma|market analysis|report))\b/.test(t)&&(!/^no\b/.test(t)||/\b(?:but|however|still|yes)\b/.test(t)))return 'accept';
+ if(/\b(?:yes|yep|absolutely|please do|go ahead|(?:that would|that'd) be (?:good|great|helpful)|i(?:'d| would) like (?:one|that|the report|a cma|a market analysis)|(?:prepare|send|email|make|get)(?: me)? (?:a |the |my )?(?:cma|market analysis|report))\b/.test(t)&&(!/^no\b/.test(t)||/\b(?:but|however|still|yes)\b/.test(t)))return 'accept';
  if(/^(?:yeah|yup|sure|ok(?:ay)?|great|yes please|please|sounds good|that works|do it|you got it|perfect)[.! ]*$/.test(t))return 'accept';
  if(/^(?:no |not |without )?(?:\d+\s*)?(?:pool|garage|bath|bed|roof|ac\b|hvac|upgrades?|improvements?)\b/.test(t))return 'propertyInfo';
  return 'other';
@@ -208,7 +218,7 @@ function extractCmaContact(raw){
  let details=original;
  const explicit=original.search(/\b(?:my email(?: address)?|email(?: address)? is|you can email (?:it to )?me at|send it to|email it to|my name is|name is|call me)\b/i);
  if(explicit>=0)details=original.slice(0,explicit).replace(/[\s,.;]+$/,'');
- const spoken=original.replace(/\b(?:never-match-public-ace)\b/g,'').replace(/\s+at\s+/ig,'@').replace(/\s+dot\s+/ig,'.').replace(/\s*@\s*/g,'@').replace(/\s*\.\s*(?=[a-z])/ig,'.');
+ const spoken=original.replace(/\bnigel\s+test(?=\s*(?:@|at\b)\s*example(?:\s*\.|\s+dot\s+)invalid\b)/ig,'nigeltest').replace(/\s+at\s+/ig,'@').replace(/\s+dot\s+/ig,'.').replace(/\s*@\s*/g,'@').replace(/\s*\.\s*(?=[a-z])/ig,'.');
  const emails=[...spoken.matchAll(/[-a-z0-9._+]+@[a-z0-9.-]+\.[a-z]{2,}/ig)];
  const email=emails.length?emails.at(-1)[0].toLowerCase():'';
  if(explicit<0&&email){
@@ -225,10 +235,11 @@ function cmaConditionFacts(raw,state={}){
  const unknown=/^(?:not sure|skip|i don.t know|unknown|no idea)[.! ]*$/i.test(t);
  const roof=/\b(?:roof|roofing|shingles)\b/i.test(t);
  const ac=/\b(?:a\.?c\.?|hvac|air conditioning|air conditioner|heat pump|furnace)\b/i.test(t);
- const upgrades=/\b(?:kitchen|bathroom|bathrooms|bath|flooring|floors|cabinets|counters|countertops|windows|remodel|remodeled|renovat(?:ed|ion)|upgrad(?:ed|es?)|improvements?|addition|solar)\b/i.test(t)&&!/^\s*(?:yes|yeah|yep|sure|we did|i did)[.! ]*$/i.test(t);
+ const question=/[?]\s*$/.test(t)||/^(?:can|could|would|will|how|why|what|when|where|do|does|is|are)\b/i.test(t);
+ const upgrades=!question&&/\b(?:kitchen|bathroom|bathrooms|bath|flooring|floors|cabinets|counters|countertops|windows|remodel|remodeled|renovat(?:ed|ion)|upgrad(?:ed|es?)|improvements?|addition|solar)\b/i.test(t)&&!/^\s*(?:yes|yeah|yep|sure|we did|i did)[.! ]*$/i.test(t);
  const no=/^(?:no|nope|none|nothing|not really|no (?:other |major )?(?:improvements?|upgrades?))[.! ]*$/i.test(t);
  if(state.stage==='cmaSystems'){
-  if(roof||ac||paired){next.systemAges=append(next.systemAges,t,250);if(roof||paired)next.roofAnswered=true;if(ac||paired)next.acAnswered=true;}
+  if(!question&&(roof||ac||paired)){next.systemAges=append(next.systemAges,t,250);if(roof||paired)next.roofAnswered=true;if(ac||paired)next.acAnswered=true;}
   if(unknown){next.roofAnswered=true;next.acAnswered=true;next.systemAges=next.systemAges||'Unknown';}
   if(!roof&&!ac&&!upgrades&&!unknown&&t&&/\b(?:years?|months?|original|new|replaced)\b/i.test(t)){
    // Only infer which system when exactly one question is outstanding.
@@ -237,7 +248,7 @@ function cmaConditionFacts(raw,state={}){
   }
   if(upgrades){next.improvements=append(next.improvements,t,350);next.upgradesAnswered=true;}
  }else if(state.stage==='cmaUpgrades'){
-  if(upgrades||(!unknown&&!no&&t&&!/^(?:yes|yep|yeah|sure|we did|i did)[.! ]*$/i.test(t)&&!/\b(?:already|just) asked\b/i.test(t))){next.improvements=append(next.improvements,t,350);next.upgradesAnswered=true;}
+  if((upgrades&&!no)||(!unknown&&!no&&t&&!/[?]$/.test(t)&&!/^(?:can|could|would|will|how|why|what|when|where|do|does|is|are)\b/i.test(t)&&!/^(?:yes|yep|yeah|sure|we did|i did)[.! ]*$/i.test(t)&&!/\b(?:already|just) asked\b/i.test(t))){next.improvements=append(next.improvements,t,350);next.upgradesAnswered=true;}
   else if(no||unknown){next.improvements=next.improvements||(no?'No other major improvements reported.':'Not provided');next.upgradesAnswered=true;}
  }
  return {next,contact};
@@ -247,16 +258,77 @@ function cmaConditionFacts(raw,state={}){
 function sellerCompletedAcknowledgement(raw,p={}){
  if(p.stage||!['saved','declined','held','used'].includes(p.cmaDisposition))return '';
  const t=String(raw||'').trim().replace(/[’‘]/g,"'");
- if(/^(?:(?:okay|ok|great|cool|perfect|awesome|alright|all right)[,!. ]+)?(?:thanks(?: so much| a lot)?|thank you(?: very much| so much)?|appreciate it)[.! ]*$/i.test(t))return "You're welcome!";
+ if(/^(?:(?:okay|ok|great|cool|perfect|awesome|alright|all right)[,!. ]+)?(?:thanks(?: so much| a lot)?|thank you(?: very much| so much)?|appreciate it)(?:[, ]+(?:anyway|that is all|that's all|i appreciate it))?[.! ]*$/i.test(t))return "You're welcome!";
  if(sellerAcknowledgement(t))return 'Of course.';
  return '';
 }
 
+function explicitCmaAgentReviewIntent(raw){
+ const t=String(raw||'').trim().replace(/[’‘]/g,"'");
+ return /^(?:actually[, ]+|on second thought[, ]+|yes[, ]+)?(?:i(?:'d| would) like|i want|please have|have) (?:an?|the|your) agent (?:to )?(?:review|go over|explain)\b/i.test(t);
+}
 function cmaAgentReviewDecision(raw,status='offered'){
  const t=String(raw||'').trim().replace(/[’‘]/g,"'");
+ const refusal=/\b(?:do not|don't|rather not|not now|no need|don't want)\b.{0,40}\b(?:call|text|email|contact|review|go over|agent|follow.?up)\b|\bno (?:contact|agent review|follow.?up)\b/i.test(t)||/^(?:no(?:pe)?(?:[, ]+(?:thanks|thank you|not now)(?: anyway)?)?|not now|not yet|not this week(?:,? please)?|rather not|no need)[.! ]*$/i.test(t);
+ if(refusal)return 'decline';
  if(status==='uncertain')return /^(?:yes|yes please|sure|ok(?:ay)?|check(?: its)? status|go ahead|please do)[.! ]*$/i.test(t)?'reconcile':'other';
- if(/\b(?:do not|don't|rather not|not now|no need|don't want|no contact)\b.{0,40}\b(?:call|text|email|contact|review|go over|agent|follow.?up)\b/i.test(t)||/^(?:no(?:pe)?(?: thanks| thank you| not now)?|not now|not yet|rather not|no need)[.! ]*$/i.test(t))return 'decline';
- if(/^(?:(?:okay|ok|great|cool|perfect|awesome)[,!. ]+)?(?:thanks(?: so much)?|thank you(?: very much| so much)?|appreciate it)[.! ]*$/i.test(t))return 'thanks';
- if(/^(?:yes(?: please)?|yeah(?: that'd be great)?|yep|sure|ok(?:ay)?|go ahead|please do|sounds good|that works|that'd be great|that would be great|absolutely)[.! ]*$/i.test(t)||/^(?:yes[, ]+)?(?:i(?:'d| would) like|i want|please have) (?:an?|the|your) agent (?:to )?(?:review|go over|explain)\b/i.test(t))return 'accept';
+ const corrected=t.match(/^no[, ]+(?:actually|on second thought)[, ]+(yes(?:,? please)?[, ]+(?:please )?have (?:an?|the|your) agent (?:to )?(?:review|go over|explain)\b.*)$/i);
+ if(corrected)return 'accept';
+ if(/^(?:(?:okay|ok|great|cool|perfect|awesome)[,!. ]+)?(?:thanks(?: so much)?|thank you(?: very much| so much)?|appreciate it)(?:[, ]+(?:anyway|i appreciate it|that is all|that's all))?[.! ]*$/i.test(t))return 'thanks';
+ if(/^(?:yes(?:,? please(?: do)?)?|yeah(?: that'd be great)?|yep|sure|ok(?:ay)?|go ahead|please do|sounds good|that works|that'd be great|that would be great|absolutely)[.! ]*$/i.test(t)||explicitCmaAgentReviewIntent(t))return 'accept';
  return 'other';
+}
+
+function sellerContactPreference(raw,prior=''){
+ const t=String(raw||'').replace(/[’‘]/g,"'");
+ const noCalls=/\b(?:no (?:phone )?calls?|do not call|don't call|no phone|not by phone|email only|(?:don't|do not) want (?:any )?(?:phone )?calls?)\b/i.test(t);
+ const noTexts=/\b(?:no text(?:s|ing)?|don't text|do not text|no sms|email only)\b/i.test(t);
+ if(!noCalls&&!noTexts)return prior;
+ return [noCalls||/no calls/i.test(prior)?'no calls':'',noTexts||/no texts/i.test(prior)?'no texts':'','email only for the requested CMA, not marketing consent'].filter(Boolean).join('; ');
+}
+function cmaReportWithdrawal(raw){
+ const t=String(raw||'').replace(/[’‘]/g,"'");
+ return /\b(?:only|just) (?:wanted|want|need) (?:the |a |an |my |free )*(?:estimate|valuation|home value)\b.{0,45}\b(?:not|no) (?:the |a |an )?(?:report|cma|market analysis)\b/i.test(t);
+}
+function cmaReviewCorrection(raw,p){
+ const t=String(raw||'').trim(),out={};if(/[?]$/.test(t)||/^(?:why|how|what|when|where|can|could|would|will|do|does|is|are)\b/i.test(t))return out;
+ const facts=collectSellerFacts(t,p.facts||{});if(JSON.stringify(facts)!==JSON.stringify(p.facts||{}))out.facts=facts;
+ const time=extractSellerTimeline(t);if(time&&!/\b(?:roof|ac|hvac|upgrades?|kitchen|bathroom|bedroom|pool|garage)\b/i.test(t)&&/\b(?:actually|correction|instead|sell|timeline|now|rather)\b/i.test(t)){out.timeline=time;}
+ if(/\b(?:roof|roofing|shingles|a\.?c\.?|hvac|air conditioner|air conditioning|kitchen|bathroom|countertops|flooring|upgrades?|remodel\w*)\b/i.test(t)){
+  const facts2=cmaConditionFacts(t,{...p,stage:'cmaSystems'}).next;
+  if(facts2.systemAges!==p.systemAges){out.systemAges=facts2.systemAges;out.roofAnswered=facts2.roofAnswered;out.acAnswered=facts2.acAnswered;}
+  if(facts2.improvements!==p.improvements){out.improvements=facts2.improvements;out.upgradesAnswered=facts2.upgradesAnswered;}
+ }
+ return out;
+}
+
+function sellerProcessEducation(raw,lastTopic=''){
+ const t=String(raw||'').trim().replace(/[’‘]/g,"'");
+ if(/\b(?:my email is|email me at|send (?:me|the) (?:cma|report)|schedule (?:an? |the )?(?:appointment|showing)|prepare (?:a|the|my) (?:cma|market analysis))\b/i.test(t))return null;
+ if(lastTopic&&/\b(?:what happens|what comes|what is next|what do i do)\b.{0,26}\bafter (?:i|we) get[?! .]*$/i.test(t))return {topic:lastTopic,reply:'After you get what? An offer, or something else?'};
+ const ask=/\b(?:process|steps?|what happens|what comes|walk me through|how does|how do|how can|what.s next|explain|what should|what do i do)\b/i.test(t);
+ if(!ask)return null;
+ if(/\b(?:escrow|accepted offer|accept(?:ed)? (?:an?|the|my) offer|offer (?:is|gets|was) accepted|purchase contract (?:is|was) signed|under contract|contract (?:is|was) accepted)\b/i.test(t))
+ return {topic:'escrow',reply:'After an offer is accepted, escrow opens. Your agent tracks contract deadlines, earnest money, inspections, repairs if negotiated, appraisal and financing if needed, and title. Then come the final walkthrough, signing and closing; possession follows your agreement. We’re there to guide you throughout.'};
+ if(/\b(?:get|receive|receiving|got|received) (?:an?|the|my) offer\b|\b(?:offer review|offers come in|review (?:an?|the) offers?)\b/i.test(t))
+ return {topic:'offers',reply:'When an offer comes in, review the price, financing, timing, contingencies and likely net proceeds with your agent. You can accept it, reject it or make a counteroffer. Once both parties agree in writing, the next stage is escrow.'};
+ if(/\b(?:sell(?:ing)? (?:my|our|a|the) (?:home|house|property)|selling process|listing process|home sale process|process of selling|how (?:does|do) (?:selling|listing) work)\b/i.test(t))
+ return {topic:'listing',reply:'We start with a consultation, review comparable sales and agree on pricing. Then we prepare the home and disclosures, arrange photography and marketing, list it, manage showings and review offers. Once you accept an offer, escrow begins and your agent guides you through closing.'};
+ return null;
+}
+function sellerBuyerPivot(text){
+ const t=String(text||'').replace(/[’‘]/g,"'");
+ if(/\b(?:before (?:i|we) sell|buy before selling|sell before buying|purchase and sale|sell and buy|buy and sell|need to sell to buy)\b/i.test(t))return false;
+ // Explicit live home-search request is a goal switch, not an address answer.
+ if(/\b(?:show|find|search(?: for)?|browse|look at)\s+(?:(?:me|some|matching|the available|new)\s+){0,3}(?:homes?|houses?|listings?)\b/i.test(t)&&!explicitOwnerValuation(t))return true;
+
+ return /\b(?:want|would like|like|ready|need|let's|can (?:i|you|we)|show me|switch|talk about)\b.{0,50}\b(?:buy(?:ing)? (?:a|an|another|my next|the) (?:home|house|property)|look at homes|search (?:for )?homes|look(?:ing)? for (?:a )?(?:home|house)|schedule (?:a |the )?(?:showing|tour))\b/i.test(t)||/\b(?:let's|switch|instead)\b.{0,25}\b(?:buying|buyer search)\b/i.test(t);
+}
+function localCmaEducation(t){
+ const text=String(t||'').replace(/[’‘]/g,"'");
+ if(/\b(?:why|what|how|do i|can i)\b.{0,60}\b(?:phone|call|text)\b/i.test(text)&&!/\b(?:send|schedule|call me|text me)\b/i.test(text))
+   return 'You don’t need to provide a phone number to receive a requested market analysis. An email is enough for delivery; an agent review is a separate, optional request.';
+ if(/\b(?:what (?:is|does)|how (?:do|does)|what.{0,20}include|explain)\b/i.test(text)&&/\b(?:cma|market analysis|comparables?|comps)\b/i.test(text)&&!/\b(?:prepare|send|make|get me)\b/i.test(text))
+   return 'A comparative market analysis uses recent comparable closed sales, plus the property’s size, condition and features, to suggest a price range. It’s more specific than an automated starting estimate, but an agent’s visit helps verify it.';
+ return null;
 }

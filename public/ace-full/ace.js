@@ -121,7 +121,7 @@ function rememberBuyer(t){
  if(idxMode){const idx=globalThis.ACE_IDX_LINK;if(idx.financeQuestion(t)||idx.paused(t)||idx.explainUnsupported(t))return;buyerProfile.preferences=idx.mergeCriteria(buyerProfile.preferences||{},t,extractFilters(t));return;}
  const f=extractFilters(t);const prefs=buyerProfile.preferences||=( {} );if(/(?:anywhere|any city|all cities)/i.test(t)){delete prefs.city;delete prefs.area;}if(/(?:any garage|garage does not matter)/i.test(t))delete prefs.garage;if(f.city&&!f.area)delete prefs.area;if(f.area&&!f.city)delete prefs.city;Object.assign(prefs,f);
 }
-function contextSummary(){return [state.combinedMove?.sequence?'Combined purchase and sale: '+state.combinedMove.sequence+(state.combinedMove.equity?' ; sale equity needed: '+state.combinedMove.equity:'')+(state.combinedMove.listing?' ; sale status: '+state.combinedMove.listing:''):'',labelFilter({...state.filters,...buyerProfile.preferences}),buyerProfile.saved?'Buyer stated savings '+money(buyerProfile.saved):'',buyerProfile.monthly?'Buyer stated desired monthly budget '+money(buyerProfile.monthly):'',state.home?'Selected fictional home '+state.home.n:'',state.idxPrepared?'Previously prepared live IDX search; no listing facts or results shared with ACE.':state.results.length?'Previously displayed fictional results in order: '+state.results.slice(0,8).map(h=>h.n+' '+money(h.price)).join(', '):'',buyerProfile.pausedSearch?'Buyer asked to pause home search':'',state.mode?'Flow: '+state.mode:'',buyerProfile.localDtiUsed?'Buyer used the private DTI worksheet; figures stay local. A follow-up may ask whether buying alone or with a co-borrower, or ask about purchase timing.': '',buyerProfile.jointDtiUpdated?'Buyer completed combined worksheet; do not re-ask for co-borrower figures.': '',state.paymentPlan?.active?'A private browser payment conversation is active; the confirmed property price, down payment, rate and term if known stay local. Do not invent, assume, or re-ask those details in generic AI. A search maximum is not the selected home price.':'',sellerLookup.intent==='considering'?'Seller stated they are considering selling'+(sellerLookup.timeline?'; timeline provided: '+sellerLookup.timeline:'; timeline not yet stated'):'',sellerLookup.intent==='curious'?'Seller explicitly is only curious about value / not looking to sell. Respect this.':'',sellerLookup.facts&&Object.keys(sellerLookup.facts).length?'Seller property details already captured locally: '+Object.keys(sellerLookup.facts).join(', ')+'. Do not repeat questions about these known fields.':'',sellerLookup.systemAges?'Roof and AC age already asked and answered (possibly unknown).':'',sellerLookup.improvements?'Major improvements already asked and answered.':'',sellerLookup.cmaDisposition==='declined'?'Seller declined the CMA; respect that decision. A short acknowledgment is not a new estimate or report request. Do not restart intake or push for contacts.':'',sellerLookup.cmaDisposition==='saved'?'The requested test CMA intake was already saved; no email was sent. Do not restart intake or promise delivery.':'',sellerLookup.status==='success'?'A real RPR estimate was displayed in a private browser card; no address or amount is shared with the AI. It is not a CMA.': ''].filter(Boolean).join('; ')}
+function contextSummary(){return [buyerProfile.represented===true?'Buyer stated they already have an agent. Direct tours to their existing agent.':buyerProfile.represented===false?'Buyer stated they do not have an agent.':'',state.combinedMove?.sequence?'Combined purchase and sale: '+state.combinedMove.sequence+(state.combinedMove.equity?' ; sale equity needed: '+state.combinedMove.equity:'')+(state.combinedMove.listing?' ; sale status: '+state.combinedMove.listing:''):'',labelFilter({...state.filters,...buyerProfile.preferences}),buyerProfile.saved?'Buyer stated savings '+money(buyerProfile.saved):'',buyerProfile.monthly?'Buyer stated desired monthly budget '+money(buyerProfile.monthly):'',state.home?'Selected fictional home '+state.home.n:'',state.idxPrepared?'Previously prepared live IDX search; no listing facts or results shared with ACE.':state.results.length?'Previously displayed fictional results in order: '+state.results.slice(0,8).map(h=>h.n+' '+money(h.price)).join(', '):'',buyerProfile.pausedSearch?'Buyer asked to pause home search':'',state.mode?'Flow: '+state.mode:'',buyerProfile.localDtiUsed?'Buyer used the private DTI worksheet; figures stay local. A follow-up may ask whether buying alone or with a co-borrower, or ask about purchase timing.': '',buyerProfile.jointDtiUpdated?'Buyer completed combined worksheet; do not re-ask for co-borrower figures.': '',state.paymentPlan?.active?'A private browser payment conversation is active; the confirmed property price, down payment, rate and term if known stay local. Do not invent, assume, or re-ask those details in generic AI. A search maximum is not the selected home price.':'',sellerLookup.intent==='considering'?'Seller stated they are considering selling'+(sellerLookup.timeline?'; timeline provided: '+sellerLookup.timeline:'; timeline not yet stated'):'',sellerLookup.intent==='curious'?'Seller explicitly is only curious about value / not looking to sell. Respect this.':'',sellerLookup.facts&&Object.keys(sellerLookup.facts).length?'Seller property details already captured locally: '+Object.keys(sellerLookup.facts).join(', ')+'. Do not repeat questions about these known fields.':'',sellerLookup.systemAges?'Roof and AC age already asked and answered (possibly unknown).':'',sellerLookup.improvements?'Major improvements already asked and answered.':'',sellerLookup.cmaDisposition==='declined'?'Seller declined the CMA; respect that decision. A short acknowledgment is not a new estimate or report request. Do not restart intake or push for contacts.':'',sellerLookup.cmaDisposition==='saved'?'The requested test CMA intake was already saved; no email was sent. Do not restart intake or promise delivery.':'',sellerLookup.status==='success'?'A real RPR estimate was displayed in a private browser card; no address or amount is shared with the AI. It is not a CMA.': ''].filter(Boolean).join('; ')}
 function wantsResults(t){
  const idx=globalThis.ACE_IDX_LINK;
  if(idxMode&&(idx.financeQuestion(t)||idx.paused(t)))return false;
@@ -130,9 +130,20 @@ function wantsResults(t){
 }
 function discoveryReply(t,a){document.body.classList.add('active-chat');state.questions.push(t);msg('you',t);if(a?.reply&&a.reply.length>0&&a.reply.includes('?')&&!/here are|found \d|matches below/i.test(a.reply))say(a.reply);else{const area=labelFilter(buyerProfile.preferences||{});let ack=area?'Got it: '+area+'. ':'Got it. ';if(buyerProfile.monthly)ack+='With your '+money(buyerProfile.monthly)+' monthly target'+(buyerProfile.saved?' and '+money(buyerProfile.saved)+' in savings':'')+', let’s work out a comfortable price before looking at listings. Is that your total monthly housing budget, including taxes and insurance?';else ack+='Before we look at homes, what monthly housing payment would feel comfortable for you?';say(ack);}suggest(['Estimate what I can afford','I already have a price range']);scrollLatest();}
 
+// Only remember explicit buyer representation; never infer a signed agreement
+// from a question about it, or solicit an already represented buyer.
+function rememberBuyerRepresentation(t){
+ const buyerContext=state.idxPrepared||buyerProfile.preferences?.city||/\b(?:buy(?:ing|er)?|tour|showing)\b/i.test(t)||dialogue.slice(-10).some(x=>x.role==='user'&&/\b(?:buy(?:ing|er)?|tour|showing)\b/i.test(x.content||''));
+ if(!buyerContext||/^[\s]*(?:what|why|how|if|do|does|would|can|should|is|are)\b/i.test(t))return;
+ if(/\b(?:i|we)\s+(?:don['’]t|do not)\s+(?:currently\s+)?(?:have|work with)\s+(?:an?|any|a buyer['’]s)\s+(?:real estate )?(?:agent|realtor)\b|\b(?:i(?:['’]m| am)|we(?:['’]re| are))\s+not\s+(?:working with|represented by)\s+(?:an?|any)\s+(?:agent|realtor)\b|\b(?:i|we)\s+(?:no longer|used to but don['’]t)\s+(?:have|work with)\s+(?:an?|our)\s+(?:agent|realtor)\b/i.test(t)){buyerProfile.represented=false;return;}
+ if(/\b(?:i|we)\s+(?:already\s+|currently\s+)?(?:have|work with)\s+(?:an?|my|our|a buyer['’]s)\s+(?:real estate )?(?:agent|realtor)\b|\b(?:i(?:['’]m| am)|we(?:['’]re| are))\s+(?:already\s+|currently\s+)?(?:working with|represented by)\s+(?:an?|my|our)\s+(?:agent|realtor)\b|\b(?:i|we)(?:['’]ve| have)?\s+(?:already\s+)?signed\s+(?:a|the|my|our)\s+buyer[- ]broker\s+agreement\b/i.test(t))buyerProfile.represented=true;
+}
+
 function routeBuyerShowing(t){
  if(!/\b(?:schedule|book|request|arrange|set up|would like|want to|can i)\b.{0,65}\b(?:showing|tour|view it|see it|see (?:that|this|the) (?:home|house|property))\b/i.test(t)||/\b(?:what|how|why|if|would i)\b.{0,50}\b(?:showing|tour)\b/i.test(t))return false;
- sellerTurn(t);sellerReply('Choose a property from the live search results and use its showing-request option, or contact an ADT Realty agent. Your agent will verify availability and explain any buyer agreement before touring. Nothing is booked in this conversation.',{render:box=>publicContactCard(box)});return true;
+ sellerTurn(t);
+ if(buyerProfile.represented===true){sellerReply('Since you’re already working with an agent, please ask them to arrange the showing. You’re welcome to keep browsing homes here without obligation. Nothing is booked in this conversation.');return true;}
+ sellerReply((buyerProfile.represented===false?'':'If you already work with a buyer’s agent, coordinate the tour with them. Otherwise, ')+(buyerProfile.represented===false?'Choose':'choose')+' a property from the live search results and use its showing-request option, or contact an ADT Realty agent. Your agent will verify availability and explain any buyer agreement before touring. Nothing is booked in this conversation.',{render:box=>publicContactCard(box)});return true;
 }
 function routeBuyerPayment(t){
  // Only a buyer payment calculation/VA question, never a general affordability,
@@ -219,30 +230,339 @@ function revealEstimateResult(frame){
  });
 }
 function sellerWaiting(flag){busy=flag;const button=q('composer').querySelector('button[type=submit]');button.disabled=flag;button.textContent=flag?'Looking up…':'Send';}
-function openRprLookup(){publicSellerHelp('estimate');}
+// Server verifies signed owner QA cookie before exposing any test contact flow.
+let sellerCmaQaEnabled=false;
+fetch('/ask-ace/full/api/cma-demo',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(r=>{sellerCmaQaEnabled=r?.enabled===true;}).catch(()=>{sellerCmaQaEnabled=false;});
+function advanceSellerDetails(first=false){
+ const next=nextSellerFact(sellerLookup.facts);
+ if(!next){sellerLookup.detailKey=null;openRprLookup(sellerLookup.address);return;}
+ sellerLookup.stage='details';sellerLookup.detailKey=next.key;
+ sellerReply((first?'Okay, let me get a few more details. ':'')+next.question,{choices:[['Not sure',()=>ask('not sure')],['Skip details and show estimate',()=>ask('skip details and show estimate')]]});
+}
+function startSellerEstimate(address,raw){
+ // A ZIP supplied after a failed lookup belongs to the same property; a different street resets the profile.
+ const same=sellerLookup.address&&sellerLookup.address.replace(/\s+\d{5}(?:-\d{4})?$/,'').toLowerCase()===address.replace(/\s+\d{5}(?:-\d{4})?$/,'').toLowerCase();
+ if(!same&&sellerLookup.address){sellerLookup.facts={};sellerLookup.improvements='';sellerLookup.systemAges='';sellerLookup.roofAnswered=false;sellerLookup.acAnswered=false;sellerLookup.upgradesAnswered=false;sellerLookup.cma=null;sellerLookup.agentReview=null;sellerLookup.cmaDisposition='unknown';}
+ sellerLookup.address=address;sellerLookup.partial='';sellerLookup.facts=collectSellerFacts(raw,sellerLookup.facts||{});
+ advanceSellerDetails(true);
+}
+function handleSellerDetailTurn(t){
+ if(sellerLookup.stage!=='details')return false;
+ if(/^(?:skip (?:the )?(?:details|questions|all)(?: and (?:show|give)(?: me)? (?:the )?estimate)?|just (?:give|show)(?: me)? (?:the |an )?estimate|estimate now)[.! ]*$/i.test(t)){
+  sellerTurn(t);for(const key of SELLER_FACT_KEYS)if(!sellerLookup.facts[key])sellerLookup.facts[key]='Unknown';advanceSellerDetails();return true;
+ }
+ const address=parseSellerAddress(t);
+ if(address){sellerTurn(t);startSellerEstimate(address,t);return true;}
+ if(/^(?:cancel|stop|never mind|nevermind|forget it|not now|let.s talk about buying)[.! ]*$/i.test(t)){
+  sellerTurn(t);resetSellerEstimate();sellerReply('No problem. What else can I help you with?');return true;
+ }
+ const old=sellerLookup.facts;const next=collectSellerFacts(t,old,sellerLookup.detailKey);
+ const method=sellerCmaMethodReply(t,true);
+ if(method&&JSON.stringify(old)===JSON.stringify(next)){
+  sellerTurn(t);sellerReply(method.replace(/Would you like us to prepare a free market analysis\?$/, '').trim());advanceSellerDetails();return true;
+ }
+ sellerTurn(t);sellerLookup.facts=next;advanceSellerDetails();return true;
+}
+function openRprLookup(address){
+ if(sellerLookup.cancel)sellerLookup.cancel();
+ if(sellerLookup.address!==address){sellerLookup.improvements='';sellerLookup.cma=null;}
+ sellerLookup.address=address;sellerLookup.stage='lookup';sellerLookup.status=null;sellerLookup.partial='';
+ const requestId=crypto.randomUUID();const started=Date.now();let frame=null,loadingLabel=null,settled=false,timer=null,revealTimer=null,resultReceived=false;
+ sellerWaiting(true);
+ sellerReply('Okay, let me work up a quick estimate.',{render:box=>{
+   const wrap=elem('div','data-card rpr-card');box.classList.add('rpr-result-bubble');wrap.append(elem('p','fine',address));frame=elem('iframe','rpr-estimate-frame');frame.title='Live RPR automated home valuation';frame.style.cssText='display:block;width:100%;height:0;border:0;border-radius:10px;background:white;visibility:hidden';loadingLabel=elem('p','fine','Working on your estimate…');loadingLabel.setAttribute('role','status');wrap.append(loadingLabel);frame.referrerPolicy='strict-origin-when-cross-origin';wrap.append(frame);box.append(wrap);frame.src=RPR_ORIGIN+'/ace-valuation-bridge';
+ }});
+ const cleanup=()=>{clearTimeout(timer);clearTimeout(revealTimer);window.removeEventListener('message',handle);sellerLookup.cancel=null;};
+ const finish=status=>{if(settled||resultReceived)return;resultReceived=true;
+  clearTimeout(timer);const reveal=()=>{if(settled)return;settled=true;cleanup();if(loadingLabel)loadingLabel.remove();if(frame){frame.style.height='295px';frame.style.visibility='visible';}sellerWaiting(false);sellerLookup.status=status;
+  if(status!=='success'&&!/\b\d{5}(?:-\d{4})?$/.test(address)&&status!=='timeout'){
+   sellerLookup.partial=address;sellerLookup.stage='address';sellerReply('What is the ZIP code for that address?');return;
+  }
+  const represented=state.activeListingAdvice?.active===true;
+  sellerLookup.stage=(status==='success'||status==='no_estimate')?(represented?null:'cmaOffer'):'retry';
+  if(represented&&(status==='success'||status==='no_estimate')){sellerLookup.cmaDisposition='held';sellerReply(status==='success'?'Here’s your automated estimate. It’s a starting point; discuss it with your listing agent.':'No automated estimate was returned. Your listing agent can help you review comparable sales.',{keepEstimateVisible:status==='success'});if(status==='success')revealEstimateResult(frame);return;}
+  const statusReply=sellerCmaQaEnabled?sellerStatusReply(status):status==='success'?'Here’s your free estimate. Would you like to prepare your property details for a more accurate market analysis?':status==='no_estimate'?'An automated estimate isn’t available. Would you like to prepare your property details for an agent’s market analysis?':sellerStatusReply(status);
+  sellerReply(statusReply,{keepEstimateVisible:status==='success',choices:status==='success'?[]:status==='no_estimate'?[]:[['Try another address',()=>{sellerLookup.stage='address';sellerLookup.partial='';sellerReply('What is the full street address, city, state and ZIP code?');}]]});
+  if(status==='success')revealEstimateResult(frame);
+  };
+  const remaining=sellerEstimateRevealDelay(started,Date.now());if(remaining>0)revealTimer=setTimeout(reveal,remaining);else reveal();
+ };
+ function handle(e){if(e.origin!==RPR_ORIGIN||e.source!==frame?.contentWindow)return;
+  if(e.data?.type==='ace-rpr-ready'){frame.contentWindow.postMessage({type:'ace-rpr-request',requestId,address},RPR_ORIGIN);return;}
+  if(e.data?.type==='ace-rpr-result'&&e.data.requestId===requestId&&['success','not_found','no_estimate','timeout','unavailable'].includes(e.data.status))finish(e.data.status);
+ }
+ window.addEventListener('message',handle);timer=setTimeout(()=>finish('timeout'),65000);
+ sellerLookup.cancel=()=>{settled=true;cleanup();sellerWaiting(false);};
+}
 function wantsCmaRequest(t){
  if(sellerCmaOfferDecision(t)==='decline'||/\b(?:want to know what|want to know how|what is|what does|tell me about|how do you)\b/i.test(t)&&!/\b(?:prepare|send|create|make|request)\b/i.test(t))return false;
  return /\b(?:cma|comps|comparables|comparable sales|market analysis|comp request)\b/i.test(t)&&/\b(?:want|need|please|request|prepare|make|send|get|do|provide|would like|can you|could you)\b/i.test(t)&&!/^\s*(?:what (?:is|are)|how (?:do|does)|why)\b/i.test(t);
 }
-function publicSellerHelp(kind){
- const p=sellerLookup;p.stage=null;p.address='';p.partial='';p.cma=null;p.agentReview=null;p.known=true;p.cmaDisposition='held';
- sellerReply(kind==='estimate'?'I can explain how home values work. For an actual estimate, use ADT Realty’s home-value section. No address or valuation is sent by this conversation.':'A detailed CMA needs verified comparable sales and your home’s condition. You can request help directly from ADT Realty if you choose. No report has been requested or emailed here.',{render:box=>publicContactCard(box,kind)});
+function ensureCmaDraft(){
+ if(!sellerLookup.cma)sellerLookup.cma={requestId:crypto.randomUUID(),name:'',email:''};
+ return sellerLookup.cma;
 }
-async function routeCmaAgentReview(){return false;}
-function handleCmaTurn(){return false;}
-function handleSellerEstimate(t){
+function storeCmaContact(contact){
+ if(!sellerCmaQaEnabled||(!contact.email&&!contact.name))return;
+ const d=ensureCmaDraft();
+ if(contact.email){const safe=String(contact.email).toLowerCase()==='nigeltest@example.invalid';d.email=safe?'nigeltest@example.invalid':'';d.sampleSubstituted=!safe;}
+ if(contact.name&&!/@|\d{5}/.test(contact.name))d.name=contact.name.slice(0,100);
+}
+function askCmaSystems(){
+ sellerLookup.stage='cmaSystems';
  const p=sellerLookup;
- if(wantsSellerEstimate(t,p.known)){sellerTurn(t);publicSellerHelp('estimate');return true;}
- if(wantsCmaRequest(t)){sellerTurn(t);publicSellerHelp('cma');return true;}
- return false;
+ const question=p.roofAnswered&&!p.acAnswered?'I’ve got the roof. How old is the AC, if you know?':p.acAnswered&&!p.roofAnswered?'I’ve got the AC. How old is the roof, if you know?':'Great. To make it more useful, how old are the roof and AC, if you know, and have you made any major upgrades? Take your time.';
+ sellerReply(question,{choices:[['Not sure',()=>ask('not sure')]]});
+}
+function askCmaUpgrades(prefix=''){
+ sellerLookup.stage='cmaUpgrades';
+ const wantEmail=sellerCmaQaEnabled&&!sellerLookup.cma?.email;
+ sellerReply(prefix+(wantEmail?'Any other major upgrades, and what email should we use for the analysis?':'Have you made any other major improvements or upgrades?'),{choices:[['No',()=>ask('no')],['Not sure',()=>ask('not sure')]]});
+}
+function askCmaTimelineOrName(prefix=''){
+ // Timing was asked at the seller introduction; CMA delivery does not require it.
+ askCmaName(prefix);
+}
+function requestCmaName(prefix=''){
+ const d=ensureCmaDraft();if(d.name){showCmaReview();return;}
+ sellerLookup.stage='cmaName';sellerReply(prefix+(d.sampleSubstituted?'For this private demo, I’ll use a sample email instead. ':'')+'And what fictional test name should I put on the request?');
+}
+function showPublicCmaHandoff(prefix=''){
+ const p=sellerLookup;p.stage=null;p.cma=null;p.agentReview=null;p.cmaDisposition='held';
+ sellerReply(prefix+'Your property details are ready here. A detailed CMA requires an agent to review the comparable sales and condition. If you want ADT to prepare one, contact us when you’re ready. Nothing has been sent or requested from this chat.',{render:box=>{
+  const card=elem('div','data-card');card.append(elem('strong','','Your CMA preparation summary'),elem('p','fine','Property: '+p.address),elem('p','fine','Property details: '+(sellerFactsSummary(p.facts)||'Not provided')),elem('p','fine','Selling plans: '+(p.timeline||'Not provided')),elem('p','fine','Roof and AC: '+(p.systemAges||'Not provided')),elem('p','fine','Improvements: '+(p.improvements||'Not provided')),elem('p','fine','Local summary only. This is not a market analysis, and no information was sent to ADT.'));box.append(card);publicContactCard(box,'cma');
+ }});
+}
+function askCmaName(prefix=''){
+ if(!sellerCmaQaEnabled){showPublicCmaHandoff(prefix);return;}
+ const d=ensureCmaDraft();
+ if(d.email){requestCmaName(prefix);return;}
+ sellerLookup.stage='cmaEmail';
+ sellerReply(prefix+'For this owner test, use the reserved QA email address. What test email should I use?',{render:box=>box.append(elem('p','fine','Owner QA only: use nigeltest@example.invalid. No real customer is contacted.')),choices:[['Use sample email',()=>{sellerLookup.cma.email='nigeltest@example.invalid';requestCmaName();}]]});
+}
+function showCmaReview(){
+ if(sellerLookup.cma?.reconcileOnly){const previous=sellerLookup.cma; sellerLookup.cma={...previous,requestId:crypto.randomUUID(),reconcileOnly:false};sellerReply('The earlier request was not confirmed. I’ll review these corrected details as a new request instead.');}
+ sellerLookup.stage='cmaReview';const d=sellerLookup.cma;const revision=d.reviewRevision=(d.reviewRevision||0)+1;const current=()=>sellerLookup.stage==='cmaReview'&&sellerLookup.cma===d&&d.reviewRevision===revision;
+ sellerReply('Thanks. I have what I need for the market analysis. Are the name and details shown here correct?',{render:box=>{
+  const card=elem('div','data-card');card.append(elem('strong','','Free CMA request · test only'),elem('p','fine','Name: '+d.name),elem('p','fine','Test email: '+d.email),elem('p','fine','Property: '+sellerLookup.address),elem('p','fine','RPR: '+(sellerLookup.status==='success'?'Automated estimate displayed; agent review required.':'No confirmed estimate.')),elem('p','fine','Property details: '+(sellerFactsSummary(sellerLookup.facts)||'Not provided')),elem('p','fine','Selling plans: '+(sellerLookup.intent==='considering'?('Considering selling'+(sellerLookup.timeline?' · '+sellerLookup.timeline:'')):sellerLookup.intent==='curious'?'Curious about value; not currently planning to sell':'Not provided')),elem('p','fine','Roof and AC: '+(sellerLookup.systemAges||'Not provided')),elem('p','fine','Improvements: '+(sellerLookup.improvements||'Not provided')),elem('p','fine',(d.email==='nigeltest@example.invalid'?'Private demo: the test request is recorded; report delivery is not confirmed.':'Private demo: this sample address does not receive a report.')));
+  const buttons=elem('div','actions');action(buttons,'Yes, submit test CMA request',()=>{if(current())submitCmaDemo();});action(buttons,'Cancel',()=>{if(!current())return;if(busy){sellerReply('The request is still processing. I can check its status when it finishes.');return;}const unknown=d.reconcileOnly===true;sellerLookup.stage=null;sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';sellerReply(unknown?'I won’t retry it. The earlier request status is not confirmed.':'Cancelled. Nothing was sent.');});card.append(buttons);box.append(card);
+ }});
+}
+// A specific follow-up opt-in, separate from the report request itself.
+async function routeCmaAgentReview(t){
+ const d=sellerLookup.agentReview;
+ if(!d||sellerLookup.stage||!sellerCmaQaEnabled)return false;
+ if(!['offered','uncertain'].includes(d.status)){if(!['declined','closed'].includes(d.status)||!explicitCmaAgentReviewIntent(t))return false;d.status='offered';}
+ const choice=cmaAgentReviewDecision(t,d.status);
+ if(choice==='other'){if(d.status==='offered')d.status='closed';return false;}
+ sellerTurn(t);
+ if(choice==='decline'){const uncertain=d.status==='uncertain';d.status=uncertain?'withdrawn_uncertain':'declined';sellerReply(uncertain?'No problem. I won’t retry that request. Do you have any other questions?':'No problem. Do you have any other questions?');return true;}
+ if(choice==='thanks'){d.status='closed';sellerReply("You're welcome!");return true;}
+ if(d.email!=='nigeltest@example.invalid'){d.status='previewed';sellerReply('I’ve noted that you would like an agent to review the CMA with you. This sample contact will not receive follow-up.');return true;}
+ if(!d.requestId)d.requestId=crypto.randomUUID();
+ d.status='submitting';sellerWaiting(true);
+ try{
+  const response=await fetch('/ask-ace/full/api/cma-demo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({demo:true,consent:true,agentReview:true,parentRequestId:d.parentRequestId,requestId:d.requestId,name:d.name,email:d.email,address:d.address,status:'not_checked',reconcileOnly:choice==='reconcile'})});
+  const result=await response.json();
+  if(sellerLookup.agentReview!==d)return true;
+  if(!response.ok||result.ok!==true||result.demo!==true||result.requestId!==d.requestId||result.agentReview!==true||result.queued!==true)throw Error('not confirmed');
+  d.status='saved';sellerReply('Got it. I’ve noted that you’d like an agent to go over the market analysis with you. Do you have any other questions?');
+ }catch{if(sellerLookup.agentReview===d){d.status='uncertain';sellerReply('I couldn’t confirm the agent review request. Would you like me to check its status?');}}
+ finally{sellerWaiting(false);}
+ return true;
 }
 
+async function submitCmaDemo(){
+ if(busy||sellerLookup.stage!=='cmaReview'||!sellerLookup.cma)return;
+ if(!sellerCmaQaEnabled){showPublicCmaHandoff();return;}
+ if(sellerLookup.cma.email!=='nigeltest@example.invalid'){askCmaName('Please use the reserved owner QA email. ');return;}
+ const d=sellerLookup.cma;const requestId=d.requestId,body={demo:true,consent:true,reconcileOnly:d.reconcileOnly===true,requestId,name:d.name,email:d.email,address:sellerLookup.address,improvements:sellerIntakeNotes(sellerLookup.facts,sellerLookup.improvements,sellerLookup.systemAges,sellerLookup),status:sellerLookup.status||'not_checked'};
+ sellerWaiting(true);sellerReply('One moment.');
+ try{
+  const r=await fetch('/ask-ace/full/api/cma-demo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json();
+  if(sellerLookup.cma?.requestId!==requestId)return;
+  if(r.status===409&&j.demo===true&&j.errorCode==='QA_EMAIL_USED'&&j.requestId===requestId){
+   sellerLookup.stage=null;sellerLookup.cma=null;sellerLookup.cmaDisposition='used';
+   sellerReply('That test email has already been used. Your existing request is unchanged, and no new email was sent.');return;
+  }
+  if(!r.ok||j.ok!==true||j.demo!==true||j.requestId!==requestId)throw Error('not confirmed');
+  if(j.previewOnly===true){sellerLookup.stage=null;sellerLookup.cma=null;sellerLookup.cmaDisposition='held';sellerLookup.agentReview=null;sellerReply('Your owner-only test CMA request has been previewed. Nothing was submitted or emailed. You can keep testing or ask another question.');return;}
+  if(j.queued!==true)throw Error('not confirmed');
+  sellerLookup.stage=null;sellerLookup.cma=null;sellerLookup.cmaDisposition='saved';sellerLookup.agentReview={status:'offered',parentRequestId:requestId,name:d.name,email:d.email,address:body.address};sellerLookup.cmaAutoDelivery=false;sellerLookup.cmaReservedTest=true;
+  sellerReply('Thank you. Your test market analysis request is recorded. An agent hasn’t physically viewed the home, and email delivery hasn’t been confirmed. Would you like an agent to go over the CMA with you?');
+ }catch{if(sellerLookup.cma?.requestId===requestId){sellerLookup.stage='cmaReview';if(d.email==='nigeltest@example.invalid')d.reconcileOnly=true;sellerReply('I couldn’t confirm the test request. Would you like me to check its status?',{choices:[['Check request status',()=>{if(sellerLookup.stage==='cmaReview'&&sellerLookup.cma===d&&sellerLookup.cma.requestId===requestId&&d.reconcileOnly)submitCmaDemo();}]]});}}
+ finally{sellerWaiting(false);}
+}
+function handleCmaTurn(t){
+ const stage=sellerLookup.stage;
+ if(/^cma/.test(stage||'')){sellerLookup.contactPreference=sellerContactPreference(t,sellerLookup.contactPreference||'');}
+ if(/^cma/.test(stage||'')&&(cmaReportWithdrawal(t)||/\b(?:do not|don.t|rather not|no)\b.{0,36}\b(?:contact me|any contact|follow.up)\b/i.test(t)||/\b(?:do not|don.t|never mind|cancel|stop)\b.{0,32}\b(?:send|email|report|cma)\b/i.test(t)||/^(?:cancel|never mind|stop)[.! ]*$/i.test(t))){sellerTurn(t);const unknown=sellerLookup.cma?.reconcileOnly===true;if(busy){sellerReply('The request is still processing. I can check its status when it finishes.');return true;}sellerLookup.stage=null;sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';sellerReply(unknown?'I won’t retry it. The earlier request status is not confirmed.':'No problem. Nothing was sent.');return true;}
+ if(stage==='cmaSystems'||stage==='cmaUpgrades'){
+  const method=sellerCmaMethodReply(t,true);
+  if(method){sellerTurn(t);sellerReply(method.replace(/Would you like us to prepare a free market analysis\?$/,'').trim());if(stage==='cmaSystems')askCmaSystems();else askCmaUpgrades();return true;}
+  sellerTurn(t);
+  const {next,contact}=cmaConditionFacts(t,sellerLookup);
+  Object.assign(sellerLookup,next);storeCmaContact(contact);
+  if(stage==='cmaSystems'){
+   if(!sellerLookup.roofAnswered||!sellerLookup.acAnswered){if(/\b(?:already|just) asked\b/i.test(t)){sellerReply('Sorry about that. '+(sellerLookup.roofAnswered?'I have the roof; I’m missing the AC age.':sellerLookup.acAnswered?'I have the AC; I’m missing the roof age.':'I haven’t captured the system ages yet. Can you tell me the ages, or say not sure?'));return true;}askCmaSystems();return true;}
+   if(!sellerLookup.upgradesAnswered){askCmaUpgrades('I’ve got the roof and AC. ');return true;}
+   askCmaTimelineOrName('Thanks, I’ve noted those details. ');return true;
+  }
+  if(!sellerLookup.upgradesAnswered){sellerReply('What improvements have you made?');return true;}
+  askCmaTimelineOrName('Thanks, I’ve noted that. ');return true;
+ }
+ if(stage==='cmaTimeline'){
+  sellerTurn(t);if(sellerLookup.intent!=='curious'){sellerLookup.timeline=extractSellerTimeline(t)||(/^(?:not sure|don.t know|not yet|skip|no)[.! ]*$/i.test(t)?'Not decided':t.slice(0,120));}
+  askCmaName();return true;
+ }
+ if(stage==='cmaAddress'){
+  sellerTurn(t);const resolved=parseSellerAddress(t)||parseSellerAddress((sellerLookup.partial||'')+' '+cleanSellerAddress(t));
+  if(resolved){sellerLookup.address=resolved;sellerLookup.partial='';sellerLookup.status='not_checked';sellerLookup.facts=collectSellerFacts(t,{});sellerLookup.improvements='';sellerLookup.systemAges='';sellerLookup.roofAnswered=false;sellerLookup.acAnswered=false;sellerLookup.upgradesAnswered=false;askCmaSystems();}
+  else{sellerLookup.partial=partialSellerAddress(t)||sellerLookup.partial||'';sellerReply('What is the full property street, city and state?');}
+  return true;
+ }
+ if(['cmaName','cmaEmail','cmaReview'].includes(stage)){
+  const address=parseSellerAddress(t);
+  if(address&&address.toLowerCase()!==String(sellerLookup.address||'').toLowerCase()&&/\b(?:actually|address|different property|instead|correction|wrong)\b/i.test(t)){
+   sellerTurn(t);sellerLookup.cma=null;sellerLookup.agentReview=null;sellerLookup.facts={};sellerLookup.systemAges='';sellerLookup.improvements='';sellerLookup.roofAnswered=false;sellerLookup.acAnswered=false;sellerLookup.upgradesAnswered=false;sellerLookup.cmaDisposition='unknown';startSellerEstimate(address,t);return true;
+  }
+ }
+ if(stage==='cmaName'){
+  sellerTurn(t);
+  if(/\b(?:not selling|just curious|not ready to sell)\b/i.test(t)){sellerLookup.intent='curious';sellerLookup.timeline='';sellerReply('You don’t have to be selling to request a report. What name should I use for the request?');return true;}
+  if(/[?]$/.test(t)||/^(?:why|what|how|do i|can i|will|is it)\b/i.test(t)){sellerReply('The name helps label the requested market analysis. You can use a sample name in this preview or leave the request unfinished.');return true;}
+  if(/\b(?:prefer not|rather not|do not want|don.t want|skip)\b/i.test(t)){sellerLookup.cma.name='QA visitor';showCmaReview();return true;}
+  const name=t.replace(/^(?:my name is|i am|i'm|call me|name is)\s+/i,'').trim().slice(0,100);
+  if(!name||/@|\d{5}/.test(name)){sellerReply('Please provide a sample name for the test request.');return true;}
+  sellerLookup.cma.name=name;showCmaReview();return true;
+ }
+ if(stage==='cmaEmail'){
+  const contact=extractCmaContact(t);
+  if(!contact.email&&/\b(?:privacy|personal information|sell my|marketing|spam|data retention|store my)\b/i.test(t)){sellerTurn(t);sellerReply('You don’t need contact information to use the estimate. An email is only needed to deliver the report you requested. I don’t have a verified privacy policy to quote.');return true;}
+  sellerTurn(contact.email?contact.email:t);
+  if(!contact.email&&/\b(?:roof|a\.?c\.?|hvac|kitchen|bathroom|remodel|renovat|upgrad|flooring|windows|cabinets|countertops)\b/i.test(contact.details)){
+   const more=cmaConditionFacts(t,{...sellerLookup,stage:'cmaSystems'}).next;Object.assign(sellerLookup,more,{stage:'cmaEmail'});askCmaName('I’ve added that detail. ');return true;
+  }
+  if(!contact.email){sellerReply('Could you repeat the email, or use a sample email for this test?',{choices:[['Use sample email',()=>{ensureCmaDraft().email='nigeltest@example.invalid';requestCmaName();}]]});return true;}
+  storeCmaContact(contact);if(!sellerLookup.cma?.email){askCmaName('Only the reserved owner QA email is accepted. ');return true;}requestCmaName('Thanks. ');return true;
+ }
+ if(stage==='cmaReview'){
+  sellerTurn(t);const contact=extractCmaContact(t);if(contact.email){storeCmaContact(contact);if(!sellerLookup.cma?.email){askCmaName('Only the reserved owner QA email is accepted. ');return true;}showCmaReview();return true;}const corrections=cmaReviewCorrection(t,sellerLookup);if(Object.keys(corrections).length){Object.assign(sellerLookup,corrections);showCmaReview();return true;}if(/\b(?:do not|don.t|rather not|cancel|stop|never mind)\b.{0,35}\b(?:email|send|contact|report|cma)\b/i.test(t)){sellerLookup.stage=null;sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';sellerReply('No problem. Nothing was sent.');return true;}if(/^(?:yes(?:,? please(?: do)?)?|yeah|yep|sure|ok(?:ay)?|sounds good|that works|absolutely|that(?:'d| would) be great|great|you got it|perfect|that.s correct|correct|that.s right|yes,? (?:send (?:it|my cma)|submit)|submit(?: the)? (?:test )?request|go ahead|confirm|send it)[.! ]*$/i.test(t)||/^(?:yes|sure|okay|ok|go ahead)[, ]+(?:but )?(?:no (?:phone )?calls?|no texting|no texts?|no sms|don.t call(?: me)?|don.t text(?: me)?)[.! ]*$/i.test(t)){submitCmaDemo();return true;}
+  const correction=t.match(/^(?:(?:no[, ]+)?(?:my |the )?name (?:is|should be)|(?:it(?:'s| is)|is|actually|change (?:the )?name to|correct (?:the )?name to))\s+([\p{L}][\p{L}'’. -]{0,90})[.! ]*$/iu);
+  if(correction&&!/^(?:correct|right|fine|okay|ok|good|ready|true)$/i.test(correction[1].trim())){sellerLookup.cma.name=correction[1].trim().replace(/[.! ]+$/,'');showCmaReview();return true;}
+  if(/^(?:no|no thanks|cancel|not now)\b/i.test(t)||/\b(?:forget it|never mind|changed my mind)\s*[.! ]*$/i.test(t)){sellerLookup.stage=null;sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';sellerReply('Cancelled. Nothing was sent.');return true;}
+  sellerReply('Just say yes if the details are correct, or tell me what needs changing.');return true;
+ }
+ return false;
+}
+function handleSellerEstimate(t){
+ if(/^(?:sell|selling)[.! ]*$/i.test(t)||/\b(?:sell(?:ing)? (?:my|our|a|the) (?:home|house|property)|i(?:'m| am) (?:looking|planning|ready) to sell|i want to sell)\b/i.test(t))sellerLookup.known=true;
+ const stage=sellerLookup.stage,intent=wantsSellerEstimate(t,sellerLookup.known),address=parseSellerAddress(t);
+ if((stage==='address'||stage==='cmaAddress'||stage==='retry'||sellerLookup.known||sellerLookup.address||sellerLookup.partial)&&asksAddressReadback(t)){
+  sellerTurn(t);
+  if(/\b(?:haven.t|didn.t|did not|never) (?:give|given|tell|say|provide|enter)\b/i.test(t)){sellerLookup.partial='';sellerLookup.address='';}
+  const answer=sellerAddressReadback(sellerLookup.partial,sellerLookup.address);sellerReply(answer.text,{privateAddress:Boolean(answer.spokenFallback),spokenFallback:answer.spokenFallback});return true;
+ }
+ if(handleSellerDetailTurn(t))return true;
+ // A completed/declined seller flow stays closed on an acknowledgment.
+ if(sellerCompletedAcknowledgement(t,sellerLookup)){
+  sellerTurn(t);sellerReply(sellerCompletedAcknowledgement(t,sellerLookup));return true;
+ }
+ const decision=stage==='cmaOffer'?sellerCmaOfferDecision(t):'other';
+ if(decision==='decline'){
+  sellerTurn(t);sellerLookup.stage=null;sellerLookup.cmaDisposition='declined';sellerReply('No problem. You can keep the estimate and come back anytime.');return true;
+ }
+ if(decision==='clarify'||decision==='propertyInfo'){
+  sellerTurn(t);
+  if(decision==='propertyInfo')sellerLookup.facts=collectSellerFacts(t,sellerLookup.facts||{});
+  sellerReply(decision==='clarify'?'No problem. You don’t need to be planning to sell. Would you like the free market analysis, or is the estimate enough?':'I’ve noted that. Would you like a more detailed market analysis, or is the estimate enough?');
+  return true;
+ }
+
+ // Changing topics remains possible, even in an unfinished valuation.
+ if(stage&&/^(?:cancel|stop|never mind|nevermind|skip|forget it|not now|let's talk about buying)[.! ]*$/i.test(t)){sellerTurn(t);sellerLookup.stage=null;sellerLookup.partial='';sellerLookup.cma=null;if(stage.startsWith('cma'))sellerLookup.cmaDisposition='declined';sellerReply('No problem. What else can I help you with?');return true}
+ if(handleCmaTurn(t))return true;
+ if(sellerLookup.status==='success'&&/\b(?:change|adjust|refine|affect|increase|improve)(?:d|s)?\b/i.test(t)&&/\b(?:estimate|valuation|value)\b/i.test(t)&&/\b(?:roof|ac|hvac|pool|upgrades?|improvements?|remodel|bedrooms?|bathrooms?|garage|condition|details)\b/i.test(t)&&/^(?:did|do|does|will|would|can|could|how|what|why)\b/i.test(t)){
+  sellerTurn(t);sellerReply('The automated estimate is based on the address. The details you shared help us prepare the more accurate market analysis, but they don’t change the automated estimate.');return true;
+ }
+ const methodReply=sellerCmaMethodReply(t,Boolean(sellerLookup.known||sellerLookup.address));
+ if(methodReply){sellerTurn(t);sellerLookup.known=true;if(state.activeListingAdvice?.active||sellerLookup.cmaDisposition==='declined'||sellerLookup.cmaDisposition==='saved'){sellerReply(methodReply.replace(/Would you like us to prepare a free market analysis\?$/,'').trim());return true;}if(/Would you like us to prepare a free market analysis/.test(methodReply))sellerLookup.stage='cmaOffer';sellerReply(methodReply);return true;}
+ if((stage==='cmaOffer'&&decision==='accept')||((sellerLookup.known||sellerLookup.address||/\b(?:my|our)\s+(?:house|home|property)\b/i.test(t))&&wantsCmaRequest(t))){
+  sellerTurn(t);sellerLookup.cmaDisposition='requested';sellerLookup.cma=null;const requestAddress=parseSellerAddress(t);
+  if(requestAddress&&requestAddress!==sellerLookup.address){sellerLookup.address=requestAddress;sellerLookup.facts=collectSellerFacts(t,{});sellerLookup.improvements='';sellerLookup.systemAges='';sellerLookup.roofAnswered=false;sellerLookup.acAnswered=false;sellerLookup.upgradesAnswered=false;sellerLookup.status='not_checked';}
+  if(!sellerLookup.address){sellerLookup.stage='cmaAddress';sellerReply('What is the property’s street address, city and state?');}
+  else askCmaSystems();return true;
+ }
+ if(intent&&sellerLookup.status==='success'&&!address&&!partialSellerAddress(t)&&!stage){
+  sellerTurn(t);sellerReply('Your automated estimate is already shown above. If you want a new estimate for a different property, tell me its address.');return true;
+ }
+ if(!stage&&!intent&&!address&&/^(?:i(?:'m| am) |we(?:'re| are) )?(?:thinking (?:about|of)|considering|looking to|planning to|want to|need to) sell(?:ing)? (?:a|my|our|the) (?:home|house|property)[.! ]*$/i.test(t)){
+  sellerTurn(t);sellerReply('Got it. Do you have a timeline in mind, or are you mainly trying to understand the value first?');return true;
+ }
+ if(intent||stage==='address'||stage==='retry'&&(address||/\d|^yes|try|retry/i.test(t))||(sellerLookup.known&&(address||partialSellerAddress(t)))){
+  sellerLookup.known=true;let resolved=address;
+  if(!resolved&&sellerLookup.partial&&looksLikeAddressContinuation(t))resolved=parseSellerAddress(sellerLookup.partial+' '+cleanSellerAddress(t));
+  if(!resolved&&stage==='retry'&&/^yes|retry|try again/i.test(t)&&sellerLookup.address){sellerTurn(t);openRprLookup(sellerLookup.address);return true}
+  sellerTurn(t);
+  if(resolved){startSellerEstimate(resolved,t);return true}
+  if(partialSellerAddress(t)||sellerLookup.partial){
+   const fresh=partialSellerAddress(t);
+   if(fresh)sellerLookup.partial=fresh.slice(0,200);
+   else if(looksLikeAddressContinuation(t))sellerLookup.partial=(sellerLookup.partial+' '+cleanSellerAddress(t)).trim().slice(0,240);
+   sellerLookup.stage='address';sellerReply(missingSellerAddressPrompt(sellerLookup.partial));return true;}
+
+  sellerLookup.stage='address';sellerReply('Sure. What’s the property address?');return true;
+ }
+ if(stage==='cmaOffer'&&!/^(?:what|how|why|when|who|can you|could you|will you|do you|is it|are there)\b/i.test(t)&&!/[?]$/.test(t)){
+  sellerTurn(t);sellerReply('Would you like me to put in a free market analysis request, or would you prefer to keep just the estimate?');return true;
+ }
+ return false;
+}
+// Unified seller decision layer: local validated facts and consent remain the
+// source of truth; semantic intent can interrupt any unfinished intake.
 function sellerBrainPause(goal='other'){
  sellerLookup.stage=null;sellerLookup.detailKey=null;sellerLookup.pendingAddress='';sellerLookup.brainGoal=goal;
  if(goal==='buyer'){sellerLookup.known=false;sellerLookup.partial='';}
 }
-function askSellerAddressBrain(){publicSellerHelp('estimate');}
-function sellerLocalAddressTurn(){return false;}
+function askSellerAddressBrain(){
+ sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerLookup.stage='address';
+ sellerReply(sellerLookup.partial?missingSellerAddressPrompt(sellerLookup.partial):'Sure. What’s the property address?');
+}
+function confirmAzAddress(candidate){
+ sellerLookup.pendingAddress=candidate;sellerLookup.stage='addressConfirm';sellerLookup.known=true;
+ // The state is inferred from the local site's geography, never supplied by the model.
+ sellerReply('I have '+candidate+'. Is that correct?',{privateAddress:true,spokenFallback:'I have the address in Arizona, as shown in the chat. Is that correct?',choices:[['Yes',()=>ask('yes')],['Correct address',()=>ask('no')]]});
+}
+function sellerLocalAddressTurn(t){
+ if(sellerLookup.stage==='addressConfirm'){
+  if(/^(?:yes(?:,? (?:that.s right|correct))?|yeah|yep|correct|right|that.s (?:right|correct)|sure|arizona|az)[.! ]*$/i.test(t)){
+   const a=sellerLookup.pendingAddress;sellerTurn(t);sellerLookup.pendingAddress='';startSellerEstimate(a,t);return true;
+  }
+  const full=parseSellerAddress(t);
+  if(full){sellerTurn(t);sellerLookup.pendingAddress='';startSellerEstimate(full,t);return true;}
+  const guess=azAddressCandidate(t);
+  if(guess){sellerTurn(t);confirmAzAddress(guess);return true;}
+  if(/^(?:no|nope|not correct|wrong)[.! ]*$/i.test(t)){sellerTurn(t);sellerLookup.pendingAddress='';sellerLookup.partial='';askSellerAddressBrain();return true;}
+  // An explicit correction to the Arizona city must invalidate the former readback.
+  const changedCity=t.replace(/[’‘]/g,"'").match(/^(?:no[, ]+)?(?:(?:it(?:'s| is)|that(?:'s| is)|the city is) (?:in )?|(?:in|city) )([A-Za-z ]+)[.! ]*$/i)?.[1]?.trim();
+  const cityName=changedCity&&AZ_CITIES.find(city=>city.toLowerCase()===changedCity.toLowerCase());
+  if(cityName&&sellerLookup.pendingAddress){const parts=sellerLookup.pendingAddress.split(',').map(x=>x.trim());if(parts.length>=3&&/^AZ(?:\s+\d{5})?$/.test(parts.at(-1))){sellerTurn(t);sellerLookup.partial=parts[0]+', '+cityName;confirmAzAddress(parts[0]+', '+cityName+', AZ');return true;}}
+  // If a user repeats the city, keep the original street and clarify only state.
+  if(AZ_CITIES.some(city=>city.toLowerCase()===t.trim().toLowerCase())){
+   sellerTurn(t);sellerReply('Right, '+t.trim()+'. I’m assuming Arizona. Is that right?');return true;
+  }
+  if(looksLikeAddressContinuation(t)){
+   const original=sellerLookup.partial||'';const full=parseSellerAddress(original+' '+cleanSellerAddress(t));
+   if(full){sellerTurn(t);sellerLookup.pendingAddress='';startSellerEstimate(full,t);return true;}
+  }
+ }
+ if((sellerLookup.known||sellerLookup.stage==='address'||wantsSellerEstimate(t))&&!sellerLookup.address&&sellerLookup.stage!=='cmaAddress'){
+  const candidate=azAddressCandidate(t)||((sellerLookup.stage==='address'&&sellerLookup.partial&&looksLikeAddressContinuation(t))?azAddressCandidate(sellerLookup.partial+' '+t):'');
+  if(candidate){sellerTurn(t);sellerLookup.partial=partialSellerAddress(t)||sellerLookup.partial+' '+t;confirmAzAddress(candidate);return true;}
+ }
+ return false;
+}
 function renderSellerProceeds(box){
  const card=elem('div','data-card');card.append(elem('strong','','Estimate your seller net'),elem('p','fine','Enter your own figures. This is a plain estimate, not a settlement statement; nothing is stored or shared.'));
  const fields=[['Sale price','0'],['Mortgage and other payoffs','0'],['Negotiated brokerage compensation','0'],['Closing costs, credits and other expenses','0']];
@@ -256,20 +576,100 @@ function renderSellerProceeds(box){
  card.append(out);box.append(card);
 }
 async function routeSellerBrain(t){
- if(!widgetMode)return 'generic';
+ if(!widgetMode)return 'legacy';
  const p=sellerLookup;
- if((p.known||p.stage)&&sellerConsentHold(t)){sellerTurn(t);sellerBrainPause('seller');sellerReply('Of course. No email or follow-up. We can keep talking here.');return 'handled';}
- if(wantsSellerEstimate(t,p.known)){sellerTurn(t);publicSellerHelp('estimate');return 'handled';}
- if(wantsCmaRequest(t)){sellerTurn(t);publicSellerHelp('cma');return 'handled';}
- if(!sellerBrainShouldPlan(t,p,widgetMode))return 'generic';
- const packet=sellerBrainPacket(t,p);if(!packet||!aiMode)return 'generic';
- packet.context.education=true;
- let plan=null;sellerWaiting(true);
- try{const r=await fetch('/ask-ace/full/api/seller-brain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(packet)});if(r.ok)plan=validatedSellerPlan(await r.json());}catch{}finally{sellerWaiting(false);}
- if(!plan||plan.action!=='answer'||!plan.reply)return 'generic';
- sellerTurn(t);sellerReply(plan.reply);return 'handled';
-}
+ if(p.agentReview&&await routeCmaAgentReview(t))return 'handled';
+ const completed=sellerCompletedAcknowledgement(t,p);if(completed){sellerTurn(t);sellerReply(completed);return 'handled';}
+ if(!p.stage&&sellerBuyerPivot(t)){sellerBrainPause('buyer');return 'generic';}
+ if(p.cmaDisposition==='saved'&&(/\b(?:when|how long|where|did|has|have|status|receive|inbox)\b/i.test(t)&&/\b(?:email|report|cma|market analysis|inbox|receive it)\b/i.test(t)||/^(?:has|was|is) it (?:been )?(?:sent|delivered)[?! .]*$/i.test(t))&&!sellerConsentHold(t)){sellerTurn(t);sellerReply(p.cmaAutoDelivery?'Your request is saved. We’ll prepare your preliminary CMA and it should be in your inbox shortly. No agent has physically viewed the home.':(p.cmaReservedTest?'Your market analysis request is saved, but email delivery hasn’t been confirmed yet.':'Your test request is saved. This sample address does not receive a report.'));return 'handled';}
+ if(p.cmaDisposition==='used'&&/^(?:yes(?:,? please(?: do)?)?|submit(?: the)? (?:test )?request|retry|go ahead|confirm|send it)[.! ]*$/i.test(t)){
+  sellerTurn(t);sellerReply('That test email is already used. Your existing request is unchanged.');return 'handled';
+ }
+ if(!p.known&&!p.stage&&!wantsSellerEstimate(t)&&(parseSellerAddress(t)||partialSellerAddress(t))){
+  sellerTurn(t);p.partial=partialSellerAddress(t);sellerReply('Are you looking for a home-value estimate for that property, or are you interested in seeing it?');return 'handled';
+ }
+ // A hold is a consent boundary, not a model decision. Never create a draft or
+ // ask for an email when the user explicitly says not to contact them.
+ if((p.known||p.stage)&&sellerConsentHold(t)){
+  const saved=p.cmaDisposition==='saved',uncertain=p.cma?.reconcileOnly===true;sellerTurn(t);sellerBrainPause('seller');if(!saved)p.cmaDisposition='held';p.cma=null;if(p.agentReview?.status==='offered')p.agentReview.status='declined';
+  sellerReply(saved?'Understood. No further contact. Your existing request stays recorded; I won’t initiate additional follow-up.':uncertain?'Understood. I won’t retry that request or initiate further contact. Its earlier status is not confirmed.':'Of course. No email or follow-up. We can keep talking here if you have more questions.');return 'handled';
+ }
+ if(sellerLocalAddressTurn(t))return 'handled';
+ if(!p.stage&&p.intent==='considering'&&/\b(?:i|we)(?:.m|.re| am| are)?\s+(?:(?:been )?thinking (?:of|about) selling|considering selling|(?:now )?(?:looking|planning|plan|ready|want|need|intend|going|hoping) to sell|(?:might|may|will) sell|going to be selling|(?:am|are) selling|would like to sell)\b/i.test(t)
+   &&!/[?]/.test(t)&&!wantsSellerEstimate(t,true)&&!wantsCmaRequest(t)){
+  p.known=true;p.brainGoal='seller';sellerTurn(t);sellerReply(p.timeline?'Got it. Would you like to start with your home’s value or talk through the selling process?':'Got it. Do you have a timeline in mind, or are you mainly trying to understand the value first?');return 'handled';
+ }
+ // A validated local state machine owns address/facts/CMA. The model is
+ // education-only and cannot interrupt or authorize those private steps.
+ if(p.stage||wantsSellerEstimate(t,p.known)||wantsCmaRequest(t)||sellerCompletedAcknowledgement(t,p)
+   ||/^(?:(?:i(?:'m| am)?|we(?:'re| are)?)\s+)?(?:(?:thinking (?:about|of)|considering|looking to|planning to|want to|need to) sell(?:ing)? (?:a|my|our|the) (?:home|house|property)|sell(?:ing)?)[.! ]*$/i.test(t))return 'legacy';
 
+ // Explicit offer decisions can use the existing guarded path without an AI call.
+ if(p.stage==='cmaOffer'&&['accept','decline','clarify','propertyInfo'].includes(sellerCmaOfferDecision(t))&&!/[?]|\b(?:instead|walk away|after (?:my|the) mortgage|proceeds)\b/i.test(t))return 'legacy';
+ if(!sellerBrainShouldPlan(t,p,widgetMode))return 'legacy';
+ const packet=sellerBrainPacket(t,p);if(!packet)return 'legacy';
+ let plan=null;
+ if(aiMode){
+  sellerWaiting(true);
+  try{
+   const r=await fetch('/ask-ace/full/api/seller-brain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(packet)});
+   if(r.ok)plan=validatedSellerPlan(await r.json());
+  }catch{}finally{sellerWaiting(false);}
+ }
+ if(!plan){
+  // Safe outage fallback: continue existing validated private workflow. If
+  // intent is ambiguous, ask instead of handing a private seller turn to generic AI.
+  if(p.known||p.stage){if(/\b(?:walk away|net proceeds|after (?:the |my )?mortgage|net (?:from|at))\b/i.test(t))plan={action:'proceeds',reply:''};
+   else if(p.stage||wantsSellerEstimate(t,p.known)||wantsCmaRequest(t))return 'legacy';
+   else return 'legacy';}
+  else return 'legacy';
+ }
+ const action=sellerPlanAction(plan,t,p);
+ p.brainHistory=[...(p.brainHistory||[]),action].slice(-8);
+ if(action==='other'){
+  if(p.known||p.stage){sellerBrainPause('buyer');}
+  return 'generic';
+ }
+ if(action==='continue')return 'legacy';
+ if(action==='seller_intro'){
+  p.known=true;p.brainGoal='seller';if(p.intent==='unknown')p.intent='considering';sellerTurn(t);
+  if(p.timeline)sellerReply('Got it. Would you like to start with your home’s value or talk through the selling process?');
+  else sellerReply('Got it. Do you have a timeline in mind, or are you mainly trying to understand the value first?');return 'handled';
+ }
+ if(action==='estimate'){
+  p.known=true;p.brainGoal='seller';sellerTurn(t);
+  if(p.status==='success'&&!p.partial&&!p.stage){sellerReply('Your estimate is shown above. If you want to look up a different property, just give me its address.');return 'handled';}
+  if(p.stage==='details'&&p.address){advanceSellerDetails();return 'handled';}
+  const complete=p.address||parseSellerAddress(p.partial||'');
+  if(complete&&p.status!=='success'){startSellerEstimate(complete,t);return 'handled';}
+  const guess=azAddressCandidate(p.partial||'');
+  if(guess){confirmAzAddress(guess);return 'handled';}
+  askSellerAddressBrain();return 'handled';
+ }
+ if(action==='proceeds'){
+  p.known=true;sellerBrainPause('proceeds');p.cmaDisposition=p.cmaDisposition==='saved'?'saved':'held';p.cma=null;sellerTurn(t);
+  sellerReply('Your sale price isn’t what you take home. Let’s subtract the mortgage payoff, negotiated compensation, closing costs and any seller credits. You can enter your own figures here privately.',{render:renderSellerProceeds});return 'handled';
+ }
+ if(action==='hold'||action==='stop'){
+  sellerTurn(t);sellerBrainPause('seller');p.cmaDisposition=action==='hold'?'held':'declined';p.cma=null;
+  sellerReply(action==='hold'?'Of course. No email or follow-up. We can keep talking here.':'No problem. I’m here if you have another question.');return 'handled';
+ }
+ if(action==='cma'){
+  // Existing review-only handoff and private name/email capture are unchanged.
+  // Even a semantic affirmative cannot submit without explicit review.
+  p.known=true;p.brainGoal='seller';p.cmaDisposition='requested';p.cma=null;sellerTurn(t);
+  if(!p.address){p.stage='cmaAddress';sellerReply('What’s the property address?');}
+  else askCmaSystems();return 'handled';
+ }
+ if(action==='answer'){
+  p.known=true;p.brainGoal=p.brainGoal==='proceeds'?'proceeds':'seller';sellerTurn(t);
+  const reply=plan.reply;
+  // No model-generated pricing, contact solicitation, or completion claim.
+  if(reply&&!/\$\s*\d|\b(?:emailed|sent|submitted|booked|created a lead|can.t process real address|cannot process real address|your email|your phone number)\b/i.test(reply))sellerReply(reply);
+  else sellerReply('I can help you understand the selling process and explore your options. What would you like to know?');return 'handled';
+ }
+ return 'legacy';
+}
 async function routeDay2Education(t){
  const brain=globalThis.ACE_DAY2_PLAYBOOK,p=sellerLookup;
  if(!(brain?.wantsEducation(t)||globalThis.ACE_DAY3_PLAYBOOK?.wantsEducation(t))||!aiMode||['lookup','cmaEmail','cmaName','cmaReview'].includes(p.stage)||privateInput(t)||sellerConsentHold(t))return false;
@@ -294,6 +694,7 @@ async function routeDay2Education(t){
 }
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  const t=String(raw||'').trim();if(!t||busy)return;
+ if(widgetMode)rememberBuyerRepresentation(t);
  // Only a direct reply to ACE's immediately preceding search offer can confirm it.
  // Consume on every turn so unrelated education, financing and refusals cannot leave stale permission.
  const pendingIdxSearch=state.idxPendingSearch;state.idxPendingSearch=null;
@@ -305,8 +706,23 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
   if(decline){buyerProfile.pausedSearch=true;sellerTurn(t);sellerReply('No problem. We can keep talking without showing listings. What else would you like to know?');return;}
  }
 
- if(publicPrivateInput(t)){q('prompt').value='';document.body.classList.add('active-chat');msg('you','[Personal or listing detail not sent]',{localOnly:true});sellerReply('Please don’t enter personal contact information, a full property address or listing number here. Use the ADT Realty website to view a listing or contact us directly if you choose. Nothing was submitted.',{render:box=>publicContactCard(box)});return;}
- if(widgetMode){const revised=rememberSellerContext(t,sellerLookup);sellerLookup.intent=revised.intent;sellerLookup.timeline=revised.timeline;if(sellerLookup.agentReview&&await routeCmaAgentReview(t))return;}
+ if(widgetMode){
+  const priorTimeline=sellerLookup.timeline,priorSellerIntent=sellerLookup.intent;const revised=rememberSellerContext(t,sellerLookup);sellerLookup.intent=revised.intent;sellerLookup.timeline=revised.timeline;
+  if(sellerLookup.known||sellerLookup.stage||explicitOwnerValuation(t)||revised.intent==='considering'||revised.intent==='curious')sellerLookup.contactPreference=sellerContactPreference(t,sellerLookup.contactPreference||'');
+  const roadmap=sellerProcessEducation(t,state.lastSellerEducation);
+  if(roadmap&&!sellerConsentHold(t)){state.lastSellerEducation=roadmap.topic;sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerTurn(t);sellerReply(roadmap.reply);return;}
+  state.lastSellerEducation=null;
+  if(!sellerLookup.stage&&priorSellerIntent==='considering'&&revised.timeline&&revised.timeline!==priorTimeline
+     &&!explicitOwnerValuation(t)&&!wantsCmaRequest(t)&&!sellerBuyerPivot(t)&&!sellerConsentHold(t)
+     &&!parseSellerAddress(t)&&!partialSellerAddress(t)&&!/[?]/.test(t)){
+   sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerTurn(t);sellerReply('Got it. Would you like to start with your home’s value or talk through the selling process?');return;
+  }
+  if((sellerLookup.stage||sellerLookup.known)&&sellerBuyerPivot(t)&&!sellerConsentHold(t)){const priorSaved=sellerLookup.cmaDisposition==='saved',uncertain=sellerLookup.cma?.reconcileOnly===true;sellerBrainPause('buyer');sellerLookup.cma=null;if(!priorSaved)sellerLookup.cmaDisposition=uncertain?'held':'declined';if(sellerLookup.agentReview?.status==='offered')sellerLookup.agentReview.status='closed';}
+  if(sellerLookup.stage&&!sellerConsentHold(t)){const lesson=localCmaEducation(t);if(lesson){sellerTurn(t);sellerReply(lesson);return;}}
+  if(sellerLookup.agentReview&&await routeCmaAgentReview(t))return;
+  // The most recent completed seller task gets status/courtesy first; never revive stale buyer approval.
+  if(!sellerLookup.stage&&sellerLookup.brainGoal!=='buyer'&&sellerLookup.cmaDisposition==='saved'&&(sellerCompletedAcknowledgement(t,sellerLookup)||/^(?:has|was|is) it (?:been )?(?:sent|delivered)[?! .]*$/i.test(t))){if(await routeSellerBrain(t)==='handled')return;}
+ }
  const lastAdvice=state.lastAdvice;state.lastAdvice=null;
  const comparisonReply=globalThis.ACE_DAY3_PLAYBOOK?.cmaComparisonContinuation(t,lastAdvice);
  if(widgetMode&&comparisonReply&&!sellerLookup.stage&&!privateInput(t)&&!sellerConsentHold(t)){sellerTurn(t);sellerReply(comparisonReply);return;}
@@ -317,6 +733,22 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }
  const bbaEducation=globalThis.ACE_DAY3_PLAYBOOK?.buyerAgreementRequirementReply(t);
  if(bbaEducation&&!['lookup','cmaEmail','cmaName','cmaReview'].includes(sellerLookup.stage)&&!privateInput(t)&&!sellerConsentHold(t)){sellerTurn(t);sellerReply(bbaEducation,{source:{label:'Arizona REALTORS®: written buyer agreements',url:'https://www.aaronline.com/thegreateight/'}});state.topics.add('Buyer-broker agreement');dialogue.push({role:'user',content:'Asked whether a buyer agreement is required to browse or tour.'},{role:'assistant',content:bbaEducation});return;}
+ // Keep owner details, addresses and contact slots inside the browser's seller state; they never enter generic AI or IDX.
+ if(widgetMode&&(sellerLookup.stage||explicitOwnerValuation(t)||wantsSellerEstimate(t,sellerLookup.known)||wantsCmaRequest(t)
+    ||(sellerLookup.known&&(parseSellerAddress(t)||partialSellerAddress(t)||asksAddressReadback(t))))){
+  if(state.showingDraft)state.showingDraft={...state.showingDraft,active:false};
+  if(state.paymentPlan)state.paymentPlan={...state.paymentPlan,active:false};
+  if(wantsCmaRequest(t))sellerLookup.known=true;
+  const routed=await routeSellerBrain(t);
+  if(routed==='handled')return;
+  if(handleSellerEstimate(t))return;
+  if(sellerLookup.stage||publicPrivateInput(t)||sellerBrainPrivateTurn(t,sellerLookup)){sellerTurn(t);sellerReply('Let’s keep that information in your home-value conversation. Would you like to continue with your property details, or ask something else?');return;}
+ }
+ if(publicPrivateInput(t)||parseSellerAddress(t)||partialSellerAddress(t)||((sellerLookup.known||sellerLookup.brainGoal==='seller')&&sellerBrainPrivateTurn(t,sellerLookup))){
+  // Unprompted addresses are not sent to AI; ask for the person's goal.
+  if(widgetMode&&(parseSellerAddress(t)||partialSellerAddress(t))){sellerLookup.partial=partialSellerAddress(t);sellerTurn(t);sellerReply('Are you looking for a home-value estimate for that property, or are you interested in seeing it?');return;}
+  q('prompt').value='';document.body.classList.add('active-chat');msg('you','[Personal or listing detail not sent]',{localOnly:true});sellerReply('Please use the ADT Realty website to view a listing or contact us directly if you choose. Nothing was submitted.',{render:box=>publicContactCard(box)});return;
+ }
  if(idxMode&&state.idxPrepared&&state.idxPendingBathChoice){
   const choice=globalThis.ACE_IDX_LINK.resolveBathChoice(t,state.idxPendingBathChoice);
   state.idxPendingBathChoice=null;
@@ -325,7 +757,6 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  if(idxMode&&state.idxPrepared&&globalThis.ACE_IDX_LINK.refineIntent(t,state.filters)&&!sellerConsentHold(t)){
   buyerProfile.pausedSearch=false;if(state.paymentPlan)state.paymentPlan={...state.paymentPlan,active:false};sellerTurn(t);search(t);return;
  }
- if(widgetMode&&(explicitOwnerValuation(t)||wantsCmaRequest(t))&&!sellerConsentHold(t)){sellerTurn(t);publicSellerHelp(explicitOwnerValuation(t)?'estimate':'cma');return;}
  if(widgetMode&&await routeDay2Education(t))return;
  // A direct rate or DTI educational question interrupts a stale buyer
  // showing, while leaving genuine private seller intake and approvals alone.
@@ -349,7 +780,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
    sellerReply(advice.reply,opts);return;
   }
  }
- if(widgetMode&&routeBuyerShowing(t))return;const remembered=rememberSellerContext(t,sellerLookup);sellerLookup.intent=remembered.intent;sellerLookup.timeline=remembered.timeline;if((sellerLookup.intent==='considering'||sellerLookup.intent==='curious')&&sellerLookup.brainGoal!=='buyer')sellerLookup.known=true;if(sellerLookup.known&&!sellerLookup.address&&(!sellerLookup.stage||sellerLookup.stage==='address'))sellerLookup.facts=collectSellerFacts(t,sellerLookup.facts||{});const routed=await routeSellerBrain(t);if(routed==='handled')return;if(routed!=='generic'&&handleSellerEstimate(t))return;rememberBuyer(t);if(widgetMode&&routeBuyerPayment(t))return;
+ if(!sellerLookup.stage&&widgetMode&&routeBuyerShowing(t))return;const remembered=rememberSellerContext(t,sellerLookup);sellerLookup.intent=remembered.intent;sellerLookup.timeline=remembered.timeline;if((sellerLookup.intent==='considering'||sellerLookup.intent==='curious')&&sellerLookup.brainGoal!=='buyer')sellerLookup.known=true;if(sellerLookup.known&&!sellerLookup.address&&(!sellerLookup.stage||sellerLookup.stage==='address'))sellerLookup.facts=collectSellerFacts(t,sellerLookup.facts||{});const routed=await routeSellerBrain(t);if(routed==='handled')return;if(routed!=='generic'&&handleSellerEstimate(t))return;rememberBuyer(t);if(widgetMode&&routeBuyerPayment(t))return;
  if(/(?:not ready|not looking|don.t want|no longer|stop|rather not).*?(?:home|house|listing|look)/i.test(t)){state.mode=null;buyerProfile.pausedSearch=true;}
  else if(wantsResults(t))buyerProfile.pausedSearch=false;
   // A city-only statement of intent is discovery, not permission to dump

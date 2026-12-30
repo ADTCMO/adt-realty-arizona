@@ -52,7 +52,7 @@ function validatedSellerPlan(j){
  const reply=typeof j.reply==='string'?j.reply.trim().slice(0,420):'';
  return {action:j.action,reply};
 }
-function sellerConsentHold(t){return /\b(?:don.t|do not|not ready to|not yet|rather not|no need to|no)[ ]+(?:want (?:you|anyone) to |have (?:anyone|an agent) )?(?:e-?mail|contact|call|text|follow up|send)\b|\b(?:without|no) (?:e-?mail|contact|phone|follow.up)\b/i.test(String(t||''));}
+function sellerConsentHold(t){return /\b(?:don.t|do not|not ready to|not yet|rather not|no need to|no)[ ]+(?:want (?:you|anyone) to |have (?:anyone|an agent) )?(?:e-?mail|contact|follow up|send)\b|\b(?:without|no) (?:e-?mail|contact|follow.up)\b|\b(?:rather not|don.t want|do not want) (?:have )?(?:any |further )?contact\b/i.test(String(t||''));}
 function sellerPlanAction(plan,raw,p){
  if(!plan)return null;
  // A model recommendation can never authorize contact; an explicit refusal
@@ -62,7 +62,7 @@ function sellerPlanAction(plan,raw,p){
  if(plan.action==='hold'&&!(p.stage==='cmaOffer'&&sellerCmaOfferDecision(raw)==='decline'))return 'answer';
  if(plan.action==='stop'&&!(p.stage==='cmaOffer'&&sellerCmaOfferDecision(raw)==='decline')&&!/^(?:stop|cancel|never mind|no thanks|no thank you|that.s all|i.m all set|done)[.! ]*$/i.test(String(raw||'').trim()))return 'answer';
  if(plan.action==='cma'&&p.stage!=='cmaOffer'&&!wantsCmaRequest(raw))return 'answer';
- if(plan.action==='cma'&&p.stage==='cmaOffer'&&sellerCmaOfferDecision(raw)==='decline')return 'stop';
+ if(plan.action==='cma'&&p.stage==='cmaOffer'){const decision=sellerCmaOfferDecision(raw);if(decision==='decline')return 'stop';if(decision!=='accept')return 'answer';}
  if(plan.action==='continue'&&!p.stage)return 'answer';
  return plan.action;
 }

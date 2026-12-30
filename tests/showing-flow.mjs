@@ -44,7 +44,7 @@ test('Mike exact conversation, results list stays in ACE, local showing details/
  a.setCurrent(origin+'/homes?city=Chandler&embed=ace&qa=1&listing='+key,[],'123 E 94th Street, Chandler');
  assert.match(await a.ask('show me how to book the appointment'),/I’m opening the showing-request form right here/);
  const requested=new URL(a.frames.at(-1),origin);assert.equal(requested.pathname,'/ask-ace/showing');assert.equal(requested.searchParams.get('listing'),key);assert.equal(requested.searchParams.get('embed'),'ace');assert.equal(new URL(requested.searchParams.get('returnTo'),origin).searchParams.get('city'),'Chandler');
- assert.match(await a.ask('request a showing'),/What time in Arizona|Are you already working/);
+ assert.match(await a.ask('request a showing'),/What time in Arizona|How should we contact/);
  assert.equal(a.models.length,calls);
  assert.doesNotMatch(JSON.stringify(a.models),/94th|Friday|20261229000000000000000000/);
  assert.doesNotMatch(JSON.stringify(a.events.filter(x=>x.direction==='parent-chat')),/94th|Friday|20261229000000000000000000/);
@@ -73,11 +73,11 @@ test("Mike address request matches exactly one visible listing without model or 
  a.setCurrent(page,[{address:'6590 S CORAL GABLE DR, Chandler',href:'/homes?city=Chandler&maxPrice=500000&embed=ace&qa=1&listing='+key},{address:'6591 South Coral Gable Drive, Chandler',href:'/homes?embed=ace&qa=1&listing=20261229000000000000000001'}]);
  const before=a.models.length;
  const out=await a.ask("okay 6590 South Coral Gable Drive I'd like to see that on Friday at 1:00 p.m.");
- assert.match(out,/opening the showing-request form right here/);assert.match(out,/Are you already working/);
+ assert.match(out,/opening the showing-request form right here/);assert.match(out,/How should we contact/);
  const u=new URL(a.frames.at(-1),origin);assert.equal(u.pathname,'/ask-ace/showing');assert.equal(u.searchParams.get('listing'),key);
  assert.doesNotMatch(u.href,/Friday|6590|GABLE|1%3A00/i);
- assert.match(await a.ask('request a showing'),/What time in Arizona|Are you already working/);
- assert.match(await a.ask('I did that'),/What time in Arizona|Are you already working/);
+ assert.match(await a.ask('request a showing'),/What time in Arizona|How should we contact/);
+ assert.match(await a.ask('I did that'),/What time in Arizona|How should we contact/);
  assert.equal(a.models.length,before);
  assert.doesNotMatch(JSON.stringify(a.events.filter(x=>x.direction==='parent-chat')),/6590|CORAL|20261229000000000000000000/i);
 });
@@ -101,9 +101,17 @@ test('Eagle Lane conversational request fills verified form, asks remaining deta
  const page=origin+'/homes?city=Gilbert&embed=ace&qa=1';a.setCurrent(page,[{address:'1350 E Eagle Lane, Gilbert',href:'/homes?city=Gilbert&embed=ace&qa=1&listing='+key}]);
  assert.match(await a.ask('the one on Eagle Lane'),/more information.*request a showing/);assert.equal(a.frames.length,0);
  assert.match(await a.ask('I would like to schedule a showing'),/What day/);assert.equal(a.frames.length,1);
- assert.match(await a.ask("no I'd like to see it at Friday at 1:00 p.m."),/Are you already working/);assert.equal(a.formFields.time.value,'13:00');assert.match(a.formFields.date.value,/^\d{4}-\d{2}-\d{2}$/);
+ assert.match(await a.ask("no I'd like to see it at Friday at 1:00 p.m."),/How should we contact/);assert.equal(a.formFields.time.value,'13:00');assert.match(a.formFields.date.value,/^\d{4}-\d{2}-\d{2}$/);
  await a.ask('no I want you to fill it out for me');assert.equal(a.formFields.time.value,'13:00');assert.equal(a.submitted,0);
- assert.match(await a.ask('no'),/fictional test name/);assert.match(await a.ask('QA Buyer'),/contact you/);assert.match(await a.ask('email'),/Should I send the test request/);assert.equal(a.submitted,0);assert.equal(a.formFields.name.value,'QA Buyer');assert.equal(a.formFields.contact.value,'email');
+ assert.match(await a.ask('email'),/fictional test name/);assert.match(await a.ask('QA Buyer'),/Are you already working/);assert.match(await a.ask('no'),/Should I send the test request/);assert.equal(a.submitted,0);assert.equal(a.formFields.name.value,'QA Buyer');assert.equal(a.formFields.contact.value,'email');
  assert.match(await a.ask('yes send the test request'),/previewed.*Nothing was sent or booked/);assert.equal(a.submitted,1);assert.equal(a.models.length,0);
 });
 test('street nickname matching multiple visible properties does not open a showing form',async()=>{const a=fake();await ready();vm.runInContext("state.idxPrepared=true;unifiedConversation.goal='buyer'",a.c);a.setCurrent(origin+'/homes?embed=ace&qa=1',[{address:'1350 E Eagle Lane, Gilbert',href:'/homes?embed=ace&qa=1&listing='+key},{address:'1352 E Eagle Lane, Gilbert',href:'/homes?embed=ace&qa=1&listing=20261229000000000000000001'}]);await a.ask('the one on Eagle Lane');assert.match(await a.ask('schedule a showing'),/couldn’t uniquely match/);assert.equal(a.frames.length,0);});
+
+test('Barwick versus Berwick transcription: one exact house number and one spelling edit requires confirmation before form opens',async()=>{const a=fake();await ready();vm.runInContext("state.idxPrepared=true;unifiedConversation.goal='buyer';buyerProfile.preferences={city:'Scottsdale'}",a.c);
+ const page=origin+'/homes?city=Scottsdale&embed=ace&qa=1';a.setCurrent(page,[{address:'15525 E Barwick Drive, Scottsdale',href:'/homes?city=Scottsdale&embed=ace&qa=1&listing='+key}]);
+ assert.match(await a.ask("15525 East Berwick Drive I'd like to set up a showing on Friday at 1:00 p.m."),/Did you mean 15525 E Barwick Drive, Scottsdale/);assert.equal(a.frames.length,0);
+ assert.match(await a.ask('yes that would be great'),/Arizona time.*How should we contact you/);assert.equal(a.frames.length,1);assert.equal(a.formFields.time.value,'13:00');assert.equal(a.submitted,0);
+ const m=a.models.length;assert.match(await a.ask('who do you work for'),/I work for ADT Realty Arizona/);assert.equal(a.models.length,m);assert.match(await a.ask('email'),/fictional test name/);assert.equal(a.submitted,0);
+});
+test('wrong house number and ambiguous near matches never select property',async()=>{const a=fake();await ready();vm.runInContext("state.idxPrepared=true;unifiedConversation.goal='buyer'",a.c);const page=origin+'/homes?embed=ace&qa=1';a.setCurrent(page,[{address:'15526 E Barwick Drive, Scottsdale',href:'/homes?embed=ace&qa=1&listing='+key}]);assert.match(await a.ask("15525 East Berwick Drive I'd like to set up a showing"),/couldn’t uniquely match/);assert.equal(a.frames.length,0);});

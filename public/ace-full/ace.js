@@ -140,7 +140,7 @@ function rememberBuyerRepresentation(t){
 }
 
 // Owner QA only: keep showing intent and any mentioned street out of generic AI history.
-let ownerShowingActive=false,ownerShowingNonce=0,ownerShowingPending=null,ownerShowingReference='',ownerShowingWhen='',ownerShowingOpened=false,ownerShowingEditPending=null,ownerShowingDraft={};
+let ownerShowingActive=false,ownerShowingNonce=0,ownerShowingPending=null,ownerShowingReference='',ownerShowingWhen='',ownerShowingOpened=false,ownerShowingEditPending=null,ownerShowingNear=false,ownerShowingDraft={};
 function ownerShowingAddress(t){
  // Exactly one explicit street address, never infer one from a street nickname or MLS results.
  const found=[...t.matchAll(/\b[1-9]\d{0,7}\s+(?:[a-z0-9'’-]+\s+){0,8}(?:street|st|drive|dr|road|rd|avenue|ave|lane|ln|court|ct|circle|cir|way|place|pl|trail|trl|boulevard|blvd|terrace|ter|parkway|pkwy)\b(?:\s+(?:north|south|east|west|n|s|e|w)\b)?(?:\s*(?:#|unit\s+|apt\.?\s+)\s*[a-z0-9-]+)?/gi)];
@@ -169,7 +169,7 @@ function ownerShowingIntent(t){
  return '';
 }
 function ownerShowingReply(text){sellerReply(text);}
-function resetOwnerShowing(){ownerShowingActive=false;ownerShowingOpened=false;ownerShowingPending=null;ownerShowingEditPending=null;ownerShowingReference='';ownerShowingWhen='';ownerShowingDraft={};}
+function resetOwnerShowing(){ownerShowingActive=false;ownerShowingOpened=false;ownerShowingPending=null;ownerShowingEditPending=null;ownerShowingNear=false;ownerShowingReference='';ownerShowingWhen='';ownerShowingDraft={};}
 function ownerShowingDateTime(text,now=Date.now()){
  const t=String(text).toLowerCase(),parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Phoenix',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(now));
  const v=k=>parts.find(x=>x.type===k)?.value;const today=new Date(Date.UTC(+v('year'),+v('month')-1,+v('day')));
@@ -185,18 +185,24 @@ const SHOW_DATE='What day would you like to request the showing?';
 const SHOW_TIME='What time in Arizona would you like to request?';
 const SHOW_REP='Are you already working with another real estate agent?';
 const SHOW_NAME='What fictional test name should I put on the showing request?';
-const SHOW_CONTACT='How would you like the agent to contact you: email, phone call, or text?';
+const SHOW_CONTACT='How should we contact you after we check availability: email, phone call, or text?';
+const SHOW_NEAR='I found a similar address. Is the home shown in the conversation the one you meant?';
+const ACE_BROKER_REPLY='I work for ADT Realty Arizona. I’m here to answer your questions about buying and selling real estate, without obligation.';
 const SHOW_PHONE='What fictional test phone number should I use?';
 const SHOW_REVIEW='I’ve filled in your showing request. Please review the property, date, time and contact details on screen. Should I send the test request? Nothing is booked or confirmed.';
 const SHOW_WAIT='I’m opening the showing-request form right here beside ACE. Nothing is booked or confirmed.';
 const SHOW_FILLED='I’ve entered your preferred date and time. Nothing is booked or confirmed.';
+function ownerShowingDateLabel(date,time){
+ const x=new Date(date+'T12:00:00Z');const day=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'}).format(x);
+ const [h,m]=time.split(':').map(Number);return day+' at '+(h%12||12)+':'+String(m).padStart(2,'0')+' '+(h>=12?'PM':'AM');
+}
 function ownerShowingNext(){
  const d=ownerShowingDraft;if(!d.date){d.stage='date';ownerShowingReply(SHOW_DATE);return;}
  if(!d.time){d.stage='time';ownerShowingReply(SHOW_TIME);return;}
- if(!d.representation){d.stage='representation';ownerShowingReply(SHOW_REP);return;}
+ if(!d.contact){d.stage='contact';const label=ownerShowingDateLabel(d.date,d.time);ownerShowingReply('You’d like to see this home on '+label+' Arizona time. We’ll check availability. '+SHOW_CONTACT);return;}
  if(!d.name){d.stage='name';ownerShowingReply(SHOW_NAME);return;}
- if(!d.contact){d.stage='contact';ownerShowingReply(SHOW_CONTACT);return;}
  if(d.contact!=='email'&&!d.phone){d.stage='phone';ownerShowingReply(SHOW_PHONE);return;}
+ if(!d.representation){d.stage='representation';ownerShowingReply(SHOW_REP);return;}
  d.stage='review';ownerShowingReply(SHOW_REVIEW);
 }
 function ownerShowingFill(submit=false){
@@ -210,11 +216,16 @@ function ownerShowingFill(submit=false){
 }
 function routeOwnerShowing(t){
  if(!widgetMode||!unifiedMode||!sellerCmaQaEnabled)return false;
- const intent=ownerShowingIntent(t),ref=ownerShowingAddress(t),dt=ownerShowingDateTime(t);
+ let intent=ownerShowingIntent(t);const ref=ownerShowingAddress(t),dt=ownerShowingDateTime(t);
+ if(!intent&&ownerShowingActive&&!ownerShowingOpened&&(ref||/\b(?:i(?:'d|’d| would) like to see it|i (?:want|need) to see it|show me that home)\b/i.test(t)))intent='open';
  const continuation=ownerShowingActive&&(ownerShowingOpened||ownerShowingPending!==null);
  if(intent||ownerShowingActive)rememberBuyerRepresentation(t);
  if((intent||continuation)&&buyerProfile.represented===true){resetOwnerShowing();sellerTurn(t);ownerShowingReply('Since you already have an agent, please ask them to arrange the showing. No appointment or request was made here.');return true;}
  if(intent==='decline'){resetOwnerShowing();sellerTurn(t);ownerShowingReply('No problem. I won’t send a showing request from this conversation. You can keep browsing.');return true;}
+ if(ownerShowingNear&&!intent){
+  if(globalThis.ACE_IDX_LINK.ownerSearchConfirmation(t)){sellerTurn(t);ownerShowingNear=false;const nonce=++ownerShowingNonce;ownerShowingPending=nonce;window.parent.postMessage({type:'ace-widget-owner-showing-confirm-near',nonce},location.origin);return true;}
+  if(/^(?:no|nope|wrong|not that one)[.! ]*$/i.test(t)){ownerShowingNear=false;sellerTurn(t);ownerShowingReply('Tap the correct home in the search results, or tell me its full street address.');return true;}
+ }
  if(!intent&&!continuation&&ref&&!/\b(?:sell|value|estimate|my home|my property)\b/i.test(t)&&state.idxPrepared){
   ownerShowingReference=ref;sellerTurn(t);ownerShowingReply('Would you like more information about that home, or would you like to request a showing?');return true;
  }
@@ -230,6 +241,7 @@ function routeOwnerShowing(t){
    if(/^(?:no|nope|not yet|i do not|i don.t|not working with an agent|no agent)[.! ]*$/i.test(t))d.representation='unrepresented';
    else if(/not sure|unsure/i.test(t))d.representation='unsure';else if(!intent)return false;
   }else if(d.stage==='name'){
+   if(/^(?:who|what|why|where|when|how|can|could|would|do|does|is|are)\b/i.test(t)){sellerTurn(t);ownerShowingReply(SHOW_NAME);return true;}
    const name=t.replace(/^(?:my name is|use|put|call me)\s+/i,'').trim().replace(/[.! ]+$/,'');
    if(!/^[\p{L}][\p{L}'’. -]{1,90}$/u.test(name)||/^(?:yes|no|sure|okay|what|why|how|please)$/i.test(name)){sellerTurn(t);ownerShowingReply(SHOW_NAME);return true;}d.name=name;
   }else if(d.stage==='contact'){
@@ -245,7 +257,7 @@ function routeOwnerShowing(t){
  }
  if(!intent&&!continuation){if(ownerShowingActive||/\b(?:change (?:the )?search|look at homes|buy in|sell my|value of my|different home|new search)\b/i.test(t)){resetOwnerShowing();}return false;}
  sellerTurn(t);unifiedConversation.pending='none';ownerShowingActive=true;
- if(ref)ownerShowingReference=ref;if(dt.date||dt.time)Object.assign(ownerShowingDraft,dt);
+ if(ref){ownerShowingReference=ref;ownerShowingNear=false;}if(dt.date||dt.time)Object.assign(ownerShowingDraft,dt);
  const when=ownerShowingPreference(t);if(when)ownerShowingWhen=when;
  if(intent==='details'&&!ownerShowingOpened){ownerShowingReply('Choose the home first. In the private showing-request form, enter your preferred Arizona date and time, whether you already have an agent, your test name and contact preference, and explicitly authorize the request. No appointment is booked until an agent checks availability.');return true;}
  if(ownerShowingOpened){ownerShowingFill();return true;}
@@ -267,6 +279,7 @@ function handleOwnerShowingResult(e){
  if(e.data?.type!=='ace-widget-owner-showing-result'||ownerShowingPending===null||e.data.nonce!==ownerShowingPending)return false;
  ownerShowingPending=null;
  if(e.data.status==='opened'||e.data.status==='already'){ownerShowingOpened=true;if(e.data.status==='opened')ownerShowingReply(SHOW_WAIT);if(Object.keys(ownerShowingDraft).length)ownerShowingFill();else ownerShowingNext();}
+ else if(e.data.status==='near_match'&&typeof e.data.address==='string'&&e.data.address.length<=180){ownerShowingNear=true;sellerReply('Did you mean '+e.data.address+'? Is that the home you’d like to see?',{privateAddress:true,spokenFallback:SHOW_NEAR});}
  else if(e.data.status==='ambiguous'||e.data.status==='not_found')ownerShowingReply('I couldn’t uniquely match that address in the homes currently displayed. Tap the correct property or tell me its full street address. I can open the showing-request form here once the property is identified. No request or appointment has been made.');
  else ownerShowingReply('Tap the property you want in the live results first, then say “request a showing.” I can open the form right here. No appointment or request has been made.');
  return true;
@@ -935,7 +948,7 @@ async function askUnified(t){
  }
  // Reconcile a buyer/seller goal switch without discarding known property data.
  if(sellerBuyerPivot(t)&&sellerLookup.stage){
-  if(sellerLookup.stage==='addressConfirm'&&sellerLookup.pendingAddress&&/^(?:(?:is that correct|that.s correct)[,. ]+)?(?:yes|yeah|yep|correct|right|sure)[,. ]+(?:but|actually|hold off|let.s)/i.test(t)){
+  if(sellerLookup.stage==='addressConfirm'&&sellerLookup.pendingAddress&&/^(?:(?:is that correct|that.s correct)[,. ]+)?(?:yes|yeah|yep|correct|right|sure)(?:[,. ]+(?:it.s|that.s|it is|that is) (?:correct|right))?[,. ]+(?:but|actually|hold off|let.s)/i.test(t)){
    const a=sellerLookup.pendingAddress;if(sellerLookup.address&&sellerLookup.address.toLowerCase()!==a.toLowerCase())sellerLookup.facts={};sellerLookup.address=a;sellerLookup.pendingAddress='';
   }
   sellerBrainPause('buyer');sellerLookup.cma=null;
@@ -1013,6 +1026,7 @@ function resumeKnownSeller(t){
 }
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  const t=String(raw||'').trim();if(!t||busy)return;
+ if(unifiedMode&&/^(?:who (?:do|are) you (?:work(?:ing)? for|with)|who (?:owns|runs) ACE|what (?:company|brokerage) (?:are you with|do you work for))[?! .]*$/i.test(t)){sellerTurn(t);sellerReply(ACE_BROKER_REPLY);return;}
  if(resumeKnownSeller(t))return;
  if((spokenBudgetDraft||spokenBudgetRetry)&&routeSpokenBudget(t))return;
  if(routeOwnerShowing(t))return;
@@ -1154,7 +1168,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }catch{q('voiceStatus').textContent='Live AI temporarily unavailable.';say('Sorry, I couldn’t get a live response just now. Please try again.',{choices:[['Retry',()=>ask(t)]]});scrollLatest()}
  finally{busy=false;q('composer').querySelector('button[type=submit]').disabled=false;q('composer').querySelector('button[type=submit]').textContent='Send'}
 }
-fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
+fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v5':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
 q('composer').onsubmit=e=>{e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)};
 q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));
@@ -1273,10 +1287,10 @@ function stopHandsFree(message='Hands-free conversation off.'){
 }
 function ownerVoiceText(text,opts={}){
  const raw=String(text||'').trim();
- if(!opts.privateAddress&&(OWNER_VOICE_PHRASES.has(raw)||/^I still have the address you gave me\. (?:How many bedrooms and bathrooms does the home have\?|(?:And h|H)ow many (?:bedrooms|bathrooms)\?|Is it a single-story or two-story home\?|Does it have a private pool\?|How many garage spaces does it have\?)$/.test(raw)||/^I heard (?:a home price range of \$[\d,]+ to \$[\d,]+|a home price (?:minimum|maximum) of \$[\d,]+)\. Is that correct\?$/.test(raw)||[SPOKEN_BUDGET_CLARIFY,SPOKEN_BUDGET_CANCEL,SPOKEN_BUDGET_SEARCH,SHOW_DATE,SHOW_TIME,SHOW_REP,SHOW_NAME,SHOW_CONTACT,SHOW_PHONE,SHOW_REVIEW,SHOW_WAIT,SHOW_FILLED,"Would you like more information about that home, or would you like to request a showing?","Your test showing request is recorded. No appointment is booked or confirmed.","Your test showing request was previewed. Nothing was sent or booked.","I couldn’t confirm the showing form update. Please review it on screen. Nothing is confirmed."].includes(raw)||raw==="Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"))return {text:raw};
+ if(!opts.privateAddress&&(OWNER_VOICE_PHRASES.has(raw)||raw===ACE_BROKER_REPLY||/^You’d like to see this home on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (?:January|February|March|April|May|June|July|August|September|October|November|December) [1-9]\d? at (?:[1-9]|1[0-2]):[0-5]\d (?:AM|PM) Arizona time\. We’ll check availability\. How should we contact you after we check availability: email, phone call, or text\?$/.test(raw)||/^I still have the address you gave me\. (?:How many bedrooms and bathrooms does the home have\?|(?:And h|H)ow many (?:bedrooms|bathrooms)\?|Is it a single-story or two-story home\?|Does it have a private pool\?|How many garage spaces does it have\?)$/.test(raw)||/^I heard (?:a home price range of \$[\d,]+ to \$[\d,]+|a home price (?:minimum|maximum) of \$[\d,]+)\. Is that correct\?$/.test(raw)||[SPOKEN_BUDGET_CLARIFY,SPOKEN_BUDGET_CANCEL,SPOKEN_BUDGET_SEARCH,SHOW_DATE,SHOW_TIME,SHOW_REP,SHOW_NAME,SHOW_CONTACT,SHOW_PHONE,SHOW_REVIEW,SHOW_WAIT,SHOW_FILLED,"Would you like more information about that home, or would you like to request a showing?","Your test showing request is recorded. No appointment is booked or confirmed.","Your test showing request was previewed. Nothing was sent or booked.","I couldn’t confirm the showing form update. Please review it on screen. Nothing is confirmed."].includes(raw)||raw==="Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"))return {text:raw};
  const clean=raw.replace(/\*\*/g,'').replace(/https?:\/\/\S+/g,'source available on screen').trim();
  if(!opts.privateAddress&&typeof opts.voiceTicket==='string'&&clean.length<=700)return {text:clean,ticket:opts.voiceTicket};
- if(opts.spokenFallback&&OWNER_VOICE_PHRASES.has(opts.spokenFallback))return {text:opts.spokenFallback};
+ if(opts.spokenFallback&&(OWNER_VOICE_PHRASES.has(opts.spokenFallback)||opts.spokenFallback===SHOW_NEAR))return {text:opts.spokenFallback};
  // Never send private address, listing facts, names, RPR values or local calculator
  // data to the cloud speech service; use the same voice for a safe readback.
  const stage=sellerLookup.stage;
@@ -1377,7 +1391,7 @@ function routeSpokenBudget(text){
 }
 function spokenBudgetPause(text,base){
  if(!unifiedMode)return base;
- if(/^(?:actually|well|um|uh|ah|hang on|hold on|wait|so|yeah|no)[.!?, ]*$/i.test(text)&&!/^(?:yeah|no)[.!?, ]*$/i.test(text)||/\b(?:actually|well|um|uh|and|with|between|from|to|or|but|like|looking for|looking to)\s*$/i.test(text))return Math.max(base,4000);
+ if(/^(?:actually|well|um|uh|ah|hang on|hold on|wait|so|yeah|no)[.!?, ]*$/i.test(text)&&!/^(?:yeah|no)[.!?, ]*$/i.test(text)||/\b(?:actually|well|um|uh|and|with|between|from|to|or|but|like|looking for|looking to|the one on|the home on|can|could|i want to)\s*$/i.test(text))return Math.max(base,4000);
  if(/\b(?:the one on|the home on|the house on|the property on)\b/i.test(text)&&!/\b(?:showing|schedule|tour|see it|visit|view it)\b/i.test(text))return Math.max(base,3200);
  if(typeof ownerShowingActive!=='undefined'&&ownerShowingActive)return Math.max(base,2800);
  if(spokenBudgetContext(text)&&/\b(?:looking for|looking to|single story|one story|two story|bedrooms?|pool|garage|budget|price range|between)\b/i.test(text))return Math.max(base,3200);

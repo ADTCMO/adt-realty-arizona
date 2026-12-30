@@ -97,13 +97,29 @@ function matchesOwnerStreet(address,requested){
  const strip=x=>x.replace(/^\d+\s+/,'').replace(/^(?:n|s|e|w)\s+/,'').replace(/\s+(?:n|s|e|w)$/,'');
  return strip(norm)===strip(requested);
 }
-let ownerShowingLastReference="",ownerShowingFormKey="";
+let ownerShowingLastReference="",ownerShowingFormKey="",ownerShowingNear=null;
+function nearOwnerStreet(address,requested){
+ const a=normalizeOwnerStreet(address),b=requested;
+ if(!a||!b||a===b)return false;
+ const aa=a.split(' '),bb=b.split(' ');
+ // Only exact house number and exact direction/street type, with a single
+ // edit in street spelling. Never guess a different number or unidentified street.
+ if(!/^\d+$/.test(aa[0])||aa[0]!==bb[0]||aa.length!==bb.length||aa.at(-1)!==bb.at(-1))return false;
+ const dir=/^(?:n|s|e|w)$/;if(dir.test(aa[1])||dir.test(bb[1])){if(aa[1]!==bb[1])return false;}
+ const x=aa.slice(dir.test(aa[1])?2:1,-1).join(' '),y=bb.slice(dir.test(bb[1])?2:1,-1).join(' ');
+ if(!x||!y||Math.abs(x.length-y.length)>1||Math.min(x.length,y.length)<4)return false;
+ let i=0,j=0,errors=0;while(i<x.length&&j<y.length){if(x[i]===y[j]){i++;j++;continue;}if(++errors>1)return false;if(x.length>y.length)i++;else if(y.length>x.length)j++;else{i++;j++;}}return errors+(x.length-i)+(y.length-j)===1;
+}
+function ownerShowingConfirmNear(nonce){
+ if(!ownerQa||!ownerShowingNear||!Number.isSafeInteger(nonce))return;
+ const near=ownerShowingNear;ownerShowingNear=null;ownerShowingOpen(nonce,near);
+}
 
 function ownerShowingOpen(nonce,reference){
  if(!ownerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9)return;
  if(reference!==undefined&&(typeof reference!=='string'||reference.length>120))return;
  const requested=reference?normalizeOwnerStreet(reference):'';
- let status='select';
+ ownerShowingNear=null;let nearAddress='',status='select';
  if(!results.hidden){
   try{
    const f=$('homesFrame'),u=new URL(f.contentWindow.location.href);
@@ -119,17 +135,20 @@ function ownerShowingOpen(nonce,reference){
     if(ownerHomesLink(u)){
      const detailAddress=doc.querySelector('article.detail #overview p.address')?.textContent;
      if(!requested||matchesOwnerStreet(detailAddress,requested)){selected=ids[0];returnTo=u.pathname+u.search;}
+     else if(nearOwnerStreet(detailAddress,requested)){nearAddress=detailAddress;status='near_match';}
      else status='not_found';
     }else if(ids.length===0&&requested){
-     const matches=[];
+     const matches=[],nearMatches=[];
      for(const a of doc.querySelectorAll('article.card > a.propertyLink')){
       const href=a.getAttribute('href'),address=a.querySelector('p')?.textContent;
-      if(!matchesOwnerStreet(address,requested)||!href)continue;
+      if(!href)continue;
       const url=new URL(href,u),key=ownerHomesLink(url);
-      if(key)matches.push({key,path:url.pathname+url.search});
+      if(key&&matchesOwnerStreet(address,requested))matches.push({key,path:url.pathname+url.search});
+      else if(key&&nearOwnerStreet(address,requested))nearMatches.push(address);
      }
      if(matches.length===1){selected=matches[0].key;returnTo=matches[0].path;}
-     else status=matches.length>1?'ambiguous':'not_found';
+     else if(!matches.length&&nearMatches.length===1){nearAddress=nearMatches[0];status='near_match';}
+     else status=matches.length>1||nearMatches.length>1?'ambiguous':'not_found';
     }
     if(selected){
      f.src='/ask-ace/showing?listing='+encodeURIComponent(selected)+'&embed=ace&returnTo='+encodeURIComponent(returnTo);
@@ -139,7 +158,7 @@ function ownerShowingOpen(nonce,reference){
    }
   }catch{/* Opaque, navigating, or foreign frame: no selection verified. */}
  }
- sendEvent('ace-widget-owner-showing-result',{nonce,status});
+ if(status==='near_match'&&typeof nearAddress==='string'&&nearAddress.length<=180){ownerShowingNear=normalizeOwnerStreet(nearAddress);sendEvent('ace-widget-owner-showing-result',{nonce,status,address:nearAddress});}else sendEvent('ace-widget-owner-showing-result',{nonce,status});
 }
 // Local same-origin form bridge. Never send listing/contact details to the AI.
 // Only an explicit reviewed user request can submit; the existing server still
@@ -168,10 +187,11 @@ function ownerShowingFill(nonce,fields,submit,attempt=0){
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
  if(e.data?.type==='ace-widget-owner-showing-open'){ownerShowingOpen(e.data.nonce,e.data.reference);return;}
+ if(e.data?.type==='ace-widget-owner-showing-confirm-near'){ownerShowingConfirmNear(e.data.nonce);return;}
  if(e.data?.type==='ace-widget-owner-showing-fill'){ownerShowingFill(e.data.nonce,e.data.fields,e.data.submit===true);return;}
  if(e.data?.type==='ace-widget-cancel-greeting'){stopGreeting();return}
  if(e.data?.type!=='ace-widget-idx-link')return;
- const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
+ ownerShowingNear=null;const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
  const u=new URL(r.url);if(u.origin!==location.origin||u.pathname!=='/homes')return;
  u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');$('homesFrame').src=u.pathname+u.search;
  // Public listings iframe stays opaque; private selection reads only its URL.

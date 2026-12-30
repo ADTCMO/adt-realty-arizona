@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { randomBytes } from "node:crypto";
 import { unifiedInput, unifiedConverse } from "../../lib/ace-full/unified-brain.js";
-import { apiResponse, boundedFetcher, privateText } from "../../lib/ace-full/public-gates";
+import { apiResponse, privateText } from "../../lib/ace-full/public-gates";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 // This lab exists only in a Vercel-authenticated deployment preview. It cannot
@@ -28,7 +28,14 @@ export async function POST(req:NextRequest){
   const body=JSON.parse(raw);if(privateText(body.prompt)||privateText(body.context)||(Array.isArray(body.history)&&body.history.some((h:{content?:unknown})=>privateText(h?.content))))return apiResponse({error:"Use synthetic, nonidentifying details in this lab."},400);
   const data=unifiedInput(body);
   const token=await getVercelOidcToken();if(!token)return apiResponse({error:"AI unavailable in this preview"},503);
-  const plan=await unifiedConverse(token,data,boundedFetcher(fetch,1));
+  let calls=0;
+  const bounded:typeof fetch=async (input,init)=>{
+   if(++calls>1||String(input)!=="https://ai-gateway.vercel.sh/v1/chat/completions"||init?.method!=="POST")throw Error("Unexpected model call");
+   const p=JSON.parse(String(init.body||"{}"));
+   if(p.model!=="openai/gpt-4.1-mini"||p.max_tokens!==350||JSON.stringify(p).length>60000)throw Error("Test model budget rejected");
+   return fetch(input,{...init,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8500)});
+  };
+  const plan=await unifiedConverse(token,data,bounded);
   return apiResponse({...plan,preferences:data.profile.preferences,cards:[]});
  }catch{return apiResponse({error:"Private lab model unavailable"},503)}
 }

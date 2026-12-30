@@ -106,3 +106,11 @@ console.log('Three planning, agent communication and pricing guidance checks pas
 const badFinance=await unifiedConverse('mock',unifiedInput({prompt:'Interest rates are too high. I’m waiting. Why would I buy now?'}),async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:'You might negotiate the seller to fund discount points or a rate buydown, which lowers your initial payments even if the note rate stays the same.',action:'answer',goal:'buyer',pending:'none'})}}]})}));
 assert.match(badFinance.reply,/permanent discount points.*actual loan rate/);assert.match(badFinance.reply,/temporary buydown.*initial payments.*full amount/);assert.match(badFinance.reply,/neither future prices nor rates are guaranteed/);
 console.log('Actual Q11 rate buydown conflation guarded.');
+// Exact live Q12 and Q14 failures: false policy claims and contact refusal
+// must not replace the customer's actual question with a generic exit.
+const simulatePlan=async (prompt,reply,action='answer',pending='none')=>unifiedConverse('mock',unifiedInput({prompt,conversationState:{goal:'seller',pending}}),async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply,action,goal:'seller',pending:'none'})}}]})}));
+for(const q of ['I don’t trust AI with my information. What are you collecting, and can I use ACE without giving up my privacy?','Are conversations or property details stored? For how long, who can access them, and are they used for training?']){
+ const x=await simulatePlan(q,'I don’t collect or store private data beyond this conversation. Details are not used for training and access is limited.');assert.equal(x.action,'answer');assert.match(x.reply,/without registering/);assert.match(x.reply,/don’t have verified|don’t have a verified/);assert.doesNotMatch(x.reply,/not used for training|access is limited/);assert.equal(x.pending,'none');
+}
+const q14=await simulatePlan('I don’t want a call or email. Is that an appraisal or a starting estimate?','I can help you get an estimate.','valuation','valuation');assert.equal(q14.action,'answer');assert.match(q14.reply,/automated starting estimate, not a formal appraisal/);assert.equal(q14.pending,'none');assert.equal(q14.cards.length,0);
+console.log('Privacy claims and appraisal definition after decline guarded.');

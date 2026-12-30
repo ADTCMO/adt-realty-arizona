@@ -39,3 +39,19 @@ await turn('Can seller credits lower my monthly payment?',/cash to close/,['Ordi
 await turn('How do I negotiate with them for a lower payment?',/rate buydown/,['Ask for a seller-funded rate buydown in the offer.','answer','buyer']);
 const count=a.modelCalls.length;await a.ask('I make 90000 income and have 600 monthly debt');assert.equal(a.modelCalls.length,count);
 assert.equal(a.plans.length,0);console.log('13 integrated browser routing tests passed with mocked model decisions and local tools. No real RPR, IDX or submission.');
+// An affirmative can start intake, then a refusal with an educational request
+// cancels the private draft without intercepting the public question.
+const b=fake();await new Promise(r=>setImmediate(r));
+b.plans.push({reply:'Would you like a market analysis?',action:'answer',goal:'seller',pending:'cma',cards:[]});await b.ask('What is a CMA?');
+b.plans.push({reply:'I can start the requested analysis.',action:'cma',goal:'seller',pending:'none',cards:[]});await b.ask('Could you email me one?');
+assert.equal(vm.runInContext('sellerLookup.stage',b.c),'cmaAddress');
+const n=b.modelCalls.length;b.plans.push({reply:'After a listing agreement, we prepare disclosures and market the home.',action:'answer',goal:'seller',pending:'none',cards:[]});
+const text=await b.ask('No email, I just want to know what happens after the listing agreement.');assert.equal(b.modelCalls.length,n+1);assert.match(text,/prepare disclosures/);assert.equal(vm.runInContext('sellerLookup.stage',b.c),null);
+console.log('CMA request and contact refusal with education passed without sending or capturing private data.');
+const d=fake();await new Promise(r=>setImmediate(r));
+d.plans.push({reply:'I can help estimate your home.',action:'valuation',goal:'seller',pending:'none',cards:[]});await d.ask('What is my home worth');
+assert.equal(vm.runInContext('sellerLookup.stage',d.c),'address');
+d.plans.push({reply:'After acceptance escrow opens and deadlines begin.',action:'answer',goal:'seller',pending:'none',cards:[]});
+let out=await d.ask('I just want to know the process after I accept an offer');assert.match(out,/escrow opens/);assert.equal(d.modelCalls.length,2);
+assert.equal(vm.runInContext('sellerLookup.stage',d.c),'address');
+console.log('General education interruption bypasses active private intake without exposing data.');

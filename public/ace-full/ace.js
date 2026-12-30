@@ -697,7 +697,10 @@ async function routeDay2Education(t){
 // actively entering private tool data. Those values must never enter AI chat.
 function unifiedLocalTurn(t){
  const stage=sellerLookup.stage;
- if(publicPrivateInput(t)||parseSellerAddress(t)||partialSellerAddress(t))return true;
+ const captured=extractCmaContact(t);
+ if(publicPrivateInput(t)||parseSellerAddress(t)||partialSellerAddress(t)||captured.email||captured.name||asksAddressReadback(t))return true;
+ if(/\b(?:what (?:email|name|phone)(?: address| number)? (?:do you have|did you hear|did you get)|repeat (?:my|the) (?:email|name|phone))\b/i.test(t))return true;
+ if(stage&&/\b(?:want to know|need to know|wondering|tell me|explain|what happens|why (?:do|does|is|should|would)|how (?:do|does|is|would|much|can)|can i ask)\b/i.test(t)&&!sellerConsentHold(t))return false;
  if(sellerLookup.agentReview?.status==='offered'&&/^(?:yes|yeah|yep|sure|okay|ok|please|go ahead|no|no thanks|not now|no thank you)[.! ]*$/i.test(t))return true;
  if(stage==='cmaOffer'){
   // Only a clear response to the specific offer goes to the intake adapter.
@@ -727,6 +730,15 @@ async function askUnified(t){
  if(!unifiedMode||!widgetMode||!idxMode||!aiMode)return false;
  if(!sellerLookup.stage&&/\b(?:income|salary|social security number|bank account|credit card|student loan|monthly debt)\b/i.test(t)&&/\d/.test(t)){
   sellerTurn('[Private financial details kept in the browser]');sellerReply('Let’s keep those private figures in the local worksheet, not the AI conversation.',{render:box=>localDtiCard(box,{housing:buyerProfile.monthly??null})});return true;
+ }
+ // A refusal followed by a real-estate question cancels the unfinished
+ // contact/report intake, but must not swallow the education question.
+ const refusalWithQuestion=sellerLookup.stage&&sellerConsentHold(t)&&/\b(?:what|why|how|explain|tell me|just want to know)\b/i.test(t)&&!publicPrivateInput(t)&&!parseSellerAddress(t)&&!partialSellerAddress(t);
+ if(refusalWithQuestion){
+  const saved=sellerLookup.cmaDisposition==='saved';
+  sellerBrainPause('seller');sellerLookup.cma=null;if(!saved)sellerLookup.cmaDisposition='held';
+  if(sellerLookup.agentReview?.status==='offered')sellerLookup.agentReview.status='declined';
+  unifiedConversation.pending='none';
  }
  if(unifiedLocalTurn(t))return false;
  // Reconcile a buyer/seller goal switch without discarding known property data.
@@ -774,7 +786,8 @@ async function askUnified(t){
    sellerTurn(t);const reply='Which property would you like to see? Select a home from your search results, then you can request a showing. Nothing is confirmed yet.';sellerReply(reply);rememberUnifiedTurn(t,reply);return true;
   }
   if(a.action==='pause'){
-   if(sellerLookup.stage==='cmaOffer'){sellerLookup.stage=null;sellerLookup.cmaDisposition='declined';sellerLookup.cma=null;}
+   if(sellerLookup.stage){const saved=sellerLookup.cmaDisposition==='saved';sellerBrainPause('other');if(!saved)sellerLookup.cmaDisposition='declined';sellerLookup.cma=null;}
+   if(state.paymentPlan?.active)state.paymentPlan={...state.paymentPlan,active:false};
    unifiedConversation.pending='none';
   }
   // A model answer is education, not consent to start/reopen a funnel.

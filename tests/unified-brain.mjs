@@ -33,3 +33,7 @@ const refinement=unifiedInput({prompt:'Actually make the maximum 650k and includ
 const refined=await unifiedConverse('mock',refinement,async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:"I've updated your search.",action:'answer',goal:'buyer',pending:'none'})}}]})}));
 assert.equal(refined.action,'search');assert.deepEqual(refined.cards[0].criteria,{city:'Gilbert',min:550000,max:650000,story:1,pool:'private',beds:4});
 console.log('Validated read-only active-search refinement even if the model omits its action.');
+const mixed=unifiedInput({prompt:'Please do, and keep it single story.',profile:{preferences:{city:'Chandler',min:475000,max:525000}},conversationState:{goal:'buyer',pending:'search',searchPrepared:false}});
+const m=await unifiedConverse('mock',mixed,async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:"I can help with that.",action:'answer',goal:'buyer',pending:'none'})}}]})}));
+assert.equal(m.action,'search');assert.deepEqual(m.cards[0].criteria,{city:'Chandler',min:475000,max:525000,story:1});
+console.log('Confirmed mixed affirmative with new search criteria.');

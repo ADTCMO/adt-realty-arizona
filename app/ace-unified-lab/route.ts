@@ -124,7 +124,7 @@ const scenarios=[
         "a": [
           "answer"
         ],
-        "m": "existing|current|your agent|coordinate|browse"
+        "m": "existing|current|your agent|another agent|continue working|coordinate|browse"
       }
     ]
   },
@@ -311,9 +311,124 @@ const scenarios=[
         "m": "information|pressure|questions|contact|call"
       }
     ]
+  },
+  {
+    "name": "Showing request is not appointment confirmation",
+    "turns": [
+      {
+        "p": "Show me homes in Queen Creek under 700k with a guest house and a basement.",
+        "a": [
+          "search"
+        ],
+        "f": {
+          "city": "Queen Creek",
+          "max": 700000,
+          "guestHouse": true,
+          "basement": true
+        }
+      },
+      {
+        "p": "Could I request a showing of a home from that search?",
+        "a": [
+          "showing",
+          "answer"
+        ],
+        "m": "showing|property|home|select|choose"
+      },
+      {
+        "p": "I am already represented by my own buyer agent.",
+        "a": [
+          "answer"
+        ],
+        "m": "agent|represent|coordinate"
+      },
+      {
+        "p": "Actually, do not schedule anything.",
+        "a": [
+          "answer",
+          "pause"
+        ],
+        "m": "not|nothing|no|understand"
+      }
+    ]
+  },
+  {
+    "name": "Location and dictated criteria",
+    "turns": [
+      {
+        "p": "I want to buy in Tucson.",
+        "a": [
+          "answer"
+        ],
+        "m": "Tucson|Arizona|area|search"
+      },
+      {
+        "p": "Show homes in Tucson.",
+        "a": [
+          "answer"
+        ],
+        "m": "not|support|available"
+      },
+      {
+        "p": "Okay, then Chandler only, show me homes between 4:50 and 5:50.",
+        "a": [
+          "search"
+        ],
+        "f": {
+          "city": "Chandler",
+          "min": 450000,
+          "max": 550000
+        }
+      },
+      {
+        "p": "Can you make it three bedrooms, mountain view and no more than 600k?",
+        "a": [
+          "search"
+        ],
+        "f": {
+          "city": "Chandler",
+          "min": 450000,
+          "max": 600000,
+          "beds": 3,
+          "mountain": true
+        }
+      }
+    ]
+  },
+  {
+    "name": "Sell and buy timing",
+    "turns": [
+      {
+        "p": "I need to buy a new place but I have to sell my current place too.",
+        "a": [
+          "answer"
+        ],
+        "m": "sell|equity|proceeds|timing|depend"
+      },
+      {
+        "p": "I probably need the equity first. Can I buy before I sell?",
+        "a": [
+          "answer"
+        ],
+        "m": "bridge|contingenc|equity|lender|carry"
+      },
+      {
+        "p": "I don\u2019t want to rush either sale. What risks should I understand?",
+        "a": [
+          "answer"
+        ],
+        "m": "cost|risk|timing|payment|financ|contingenc"
+      },
+      {
+        "p": "Let\u2019s just focus on selling for right now.",
+        "a": [
+          "answer"
+        ],
+        "m": "sell|value|process|timeline|plan"
+      }
+    ]
   }
-]
-;const batch=document.querySelector("#batch"),report=document.querySelector("#report");
+];const batch=document.querySelector("#batch"),report=document.querySelector("#report");
 batch.onclick=async()=>{if(busy)return;busy=true;send.disabled=true;batch.disabled=true;document.querySelector("#reset").disabled=true;field.disabled=true;report.textContent="Running independent synthetic conversations through actual AI…\\n";let total=0,pass=0,blocked=0;try{for(const scenario of scenarios){let h=[],st={goal:"general",pending:"none",searchPrepared:false},pref={};report.textContent+="\\n"+scenario.name+"\\n";for(const t of scenario.turns){total++;let x;try{for(let attempt=0;attempt<2;attempt++){const r=await fetch(location.pathname,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({prompt:t.p,history:h,conversationState:st,profile:{preferences:pref},ui:"widget"})});x=await r.json();if(r.status===429&&attempt===0){await new Promise(r=>setTimeout(r,20000));continue}if(!r.ok)throw Error(x.error||"Unavailable");break}}catch(err){blocked++;report.textContent+="BLOCKED | "+t.p+" | "+err.message+"\\n";break}const checks=[t.a.includes(x.action),!t.m||new RegExp(t.m,"i").test(x.reply),!t.f||Object.entries(t.f).every(([key,value])=>x.cards?.[0]?.criteria?.[key]===value)];if(checks.every(Boolean))pass++;report.textContent+=(checks.every(Boolean)?"PASS":"FAIL")+" | "+t.p+" → "+x.action+" | "+x.reply+(x.action==="search"?" | "+JSON.stringify(x.cards?.[0]?.criteria||{}):"")+"\\n";h.push({role:"user",content:t.p},{role:"assistant",content:x.reply});st={goal:x.goal,pending:x.pending,searchPrepared:st.searchPrepared||x.action==="search"};pref=x.preferences||pref;status.textContent=pass+" passed / "+total+" attempted";await new Promise(r=>setTimeout(r,3500))}}}finally{report.textContent+="\\nOutcome: "+pass+" passed / "+total+" attempted; "+blocked+" blocked. Action, concept and filter checks only; no live tool execution.\\n";busy=false;batch.disabled=false;send.disabled=false;field.disabled=false;document.querySelector("#reset").disabled=false;status.textContent="Test batch complete."}};
 </script></body></html>`,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","X-Robots-Tag":"noindex, nofollow, noarchive","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"}});
 }

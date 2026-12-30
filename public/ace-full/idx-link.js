@@ -208,6 +208,27 @@
     const lo=resolve(m[1]),hi=resolve(m[2]);if(!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||lo<50000||hi>25000000||lo>hi)return t;
     return t.replace(m[0],'between $'+lo+' and $'+hi);
   }
+  // Owner QA: recover clock-shaped dictated prices only in established buyer
+  // search context. Do not reinterpret appointment times or monthly budgets.
+  function ownerSearchPriceText(raw='',prior={},previous=''){
+    const t=String(raw||'');
+    if(!/\b\d{1,2}:\d{2}\b/.test(t)||paused(t)||financeQuestion(t)||/\b(?:a\.?m\.?|p\.?m\.?|o'clock|time|appointment|showings?|tour|meet|meeting|schedule|tomorrow|today|morning|afternoon|evening|monthly|per month)\b/i.test(t))return t;
+    const knownCity=!!prior.city||cities.some(c=>new RegExp('\\b'+c+'\\b','i').test(t));
+    const budgetContext=/\b(?:price|budget|stay around|stay between|spend|homes?|houses?|listings?)\b/i.test(t)||/\b(?:price|budget|how much.*(?:spend|pay))\b/i.test(previous)&&/\?/.test(previous);
+    if(!knownCity||!budgetContext)return t;
+    const cap=t.match(/\b(?:raise|increase|lower|reduce|change|set|update|make)\s+(?:(?:my|our|the)\s+)?(?:budget|(?:max(?:imum)?|min(?:imum)?)(?:\s+(?:price|budget|limit))?)\s+to\s+(\d{1,2}):(\d{2})\b/i);
+    if(cap&&(prior.min>=50000||prior.max>=50000)){
+      const v=(Number(cap[1])*100+Number(cap[2]))*1000;
+      if(v>=50000&&v<=25000000)return t.replace(cap[0],cap[0].replace(/\d{1,2}:\d{2}$/,'$'+v));
+    }
+    const token='(?:\\d{1,2}:\\d{2}|\\$?\\d{1,3}(?:,\\d{3})+|\\$?\\d{2,7}(?:\\s*(?:k|thousand))?)';
+    const range=new RegExp('(?:\\b(?:between|from|around|price range(?: is)?|budget(?: is)?)\\s+|^\\s*)('+token+')\\s*(?:and|to|[-–—])\\s*('+token+')\\b','i');
+    const m=t.match(range);if(!m||!/:/.test(m[1]+m[2]))return t;
+    const asPrice=x=>{const c=x.match(/^(\d{1,2}):(\d{2})$/);if(c)return (Number(c[1])*100+Number(c[2]))*1000;let v=dollars(x);if(v>=50&&v<5000)v*=1000;return v;};
+    const lo=asPrice(m[1]),hi=asPrice(m[2]);
+    if(!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||lo<50000||hi>25000000||lo>hi)return t;
+    return t.replace(m[0],'between $'+lo+' and $'+hi);
+  }
   function contextualBrowse(text=''){
     return /\b(?:show|see|browse|list|pull up|look at)\s+(?:me\s+)?(?:those|them|these|the ones|matching ones|some options|what (?:you (?:have|have got|can find|have available)|is available|we can find)|what['’]s (?:available|out there)|what you['’]ve got)\b/i.test(text);
   }
@@ -368,5 +389,5 @@
     for(const key of clearedFilters(text))delete f[key];
     return f;
   }
-  root.ACE_IDX_LINK={link,cities,reply,embeddedReply,contextualPriceText,contextualBrowse,unsupported,explainUnsupported,marketTimeFilter,fractionalBath,resolveBathChoice,unsupportedCity,priceBounds,extract,advancedExtract,advancedKeys,features,clearedFilters,resetSearch,financeQuestion,paused,refineIntent,mergeCriteria};
+  root.ACE_IDX_LINK={link,cities,reply,embeddedReply,contextualPriceText,ownerSearchPriceText,contextualBrowse,unsupported,explainUnsupported,marketTimeFilter,fractionalBath,resolveBathChoice,unsupportedCity,priceBounds,extract,advancedExtract,advancedKeys,features,clearedFilters,resetSearch,financeQuestion,paused,refineIntent,mergeCriteria};
 })(globalThis);

@@ -1028,6 +1028,15 @@ async function askUnified(t){
  }catch{sellerTurn(t);sellerReply('I couldn’t get a reliable answer right now. You can try again or continue when you’re ready.');return true;}
  finally{busy=false;submit.disabled=false;submit.textContent='Send';if(!handsFree)q('voiceStatus').textContent='Ready';}
 }
+function ownerSellerOpening(t){
+ if(!unifiedMode||!widgetMode||sellerConsentHold(t)||sellerBuyerPivot(t)||explicitOwnerValuation(t)||wantsCmaRequest(t))return false;
+ const clean=String(t).trim().replace(/[’‘]/g,"'").replace(/^(?:(?:yeah|yes|yep|well|uh|um|actually|okay|ok)[,. ]+)+/i,'');
+ if(!/^(?:(?:i|we)(?:'m|'re|'d| am| are| would)?\s+)?(?:(?:thinking (?:of|about)|considering|looking to|looking at|planning to|want to|need to|like to|ready to)\s+)?sell(?:ing)?\s+(?:a|my|our|the)\s+(?:home|house|property)[.!?, ]*$/i.test(clean))return false;
+ sellerBrainPause('seller');sellerLookup.known=true;sellerLookup.brainGoal='seller';
+ const remembered=rememberSellerContext(clean,sellerLookup);sellerLookup.intent=remembered.intent;sellerLookup.timeline=remembered.timeline;
+ resetOwnerShowing();spokenBudgetDraft=null;spokenBudgetRetry=false;state.idxPendingSearch=null;unifiedConversation={...unifiedConversation,goal:'seller',pending:'none'};
+ sellerTurn(t);sellerReply('Got it. Do you have a timeline in mind, or are you mainly trying to understand the value first?');return true;
+}
 function resumeKnownSeller(t){
  if(!unifiedMode||!widgetMode||!sellerLookup.address||sellerConsentHold(t)||sellerBuyerPivot(t)||parseSellerAddress(t)||partialSellerAddress(t))return false;
  if(/\b(?:different|another|new|wrong)\s+(?:home|house|property|address)\b|\b(?:change|correct|update)\s+(?:the |my |our )?address\b|\b(?:haven.t|didn.t|did not|never) (?:give|given|tell|say|provide)\b/i.test(t))return false;
@@ -1045,6 +1054,7 @@ function resumeKnownSeller(t){
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  const t=String(raw||'').trim();if(!t||busy)return;
  if(unifiedMode&&/^(?:who (?:do|are) you (?:work(?:ing)? for|with)|who (?:owns|runs) ACE|what (?:company|brokerage) (?:are you with|do you work for))[?! .]*$/i.test(t)){sellerTurn(t);sellerReply(ACE_BROKER_REPLY);return;}
+ if(ownerSellerOpening(t))return;
  if(resumeKnownSeller(t))return;
  if((spokenBudgetDraft||spokenBudgetRetry)&&routeSpokenBudget(t))return;
  if(routeOwnerShowing(t))return;
@@ -1186,7 +1196,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }catch{q('voiceStatus').textContent='Live AI temporarily unavailable.';say('Sorry, I couldn’t get a live response just now. Please try again.',{choices:[['Retry',()=>ask(t)]]});scrollLatest()}
  finally{busy=false;q('composer').querySelector('button[type=submit]').disabled=false;q('composer').querySelector('button[type=submit]').textContent='Send'}
 }
-fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v7':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
+fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v8':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
 q('composer').onsubmit=e=>{e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)};
 q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));

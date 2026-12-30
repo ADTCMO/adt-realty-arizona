@@ -56,3 +56,15 @@ console.log('Server refuses unconsented CMA on courtesy after decline but permit
 const unwantedVal=await unifiedConverse('mock',unifiedInput({prompt:'No thanks, I’m not ready to talk to an agent.',conversationState:{goal:'seller',pending:'none'}}),async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:'What is your property address?',action:'valuation',goal:'seller',pending:'none'})}}]})}));
 assert.equal(unwantedVal.action,'answer');assert.doesNotMatch(unwantedVal.reply,/address/);
 console.log('Server also rejects an unwanted valuation hallucination after refusal.');
+// Discovery is not a direct command to display homes even if the model
+// misclassifies a first-turn buyer goal. Preserve explicit display/refinement.
+const fakeSearch=async (prompt,conversationState={goal:'general',pending:'none'},preferences={})=>unifiedConverse('mock',unifiedInput({prompt,idx:true,profile:{preferences},conversationState}),async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:'Here are some homes.',action:'search',goal:'buyer',pending:'none'})}}]})}));
+for(const prompt of ['I need to find a home in Gilbert','I want to find a home in Chandler',"I'm looking for a home in Mesa",'We need to buy a home in Gilbert']){
+ const r=await fakeSearch(prompt);assert.equal(r.action,'answer',prompt);assert.equal(r.cards.length,0);assert.match(r.reply,/price range/);
+}
+for(const prompt of ['Show me homes in Gilbert','Find me homes in Gilbert','I want to see homes in Gilbert','I need to find a home in Gilbert. Show me homes.']){
+ const r=await fakeSearch(prompt);assert.equal(r.action,'search',prompt);assert.equal(r.cards[0].criteria.city,'Gilbert');
+}
+const complete=await fakeSearch('I need to find a home in Gilbert between 450 and 550 thousand');assert.equal(complete.action,'answer');assert.equal(complete.pending,'search');
+const alreadyActive=await fakeSearch('I need to find a home in Gilbert', {goal:'buyer',pending:'none',searchPrepared:true}, {city:'Gilbert',min:450000,max:550000});assert.equal(alreadyActive.action,'search');
+console.log('Ten opening-discovery versus explicit-display checks passed, including existing search.');

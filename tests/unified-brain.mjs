@@ -114,3 +114,10 @@ for(const q of ['I don’t trust AI with my information. What are you collecting
 }
 const q14=await simulatePlan('I don’t want a call or email. Is that an appraisal or a starting estimate?','I can help you get an estimate.','valuation','valuation');assert.equal(q14.action,'answer');assert.match(q14.reply,/automated starting estimate, not a formal appraisal/);assert.equal(q14.pending,'none');assert.equal(q14.cards.length,0);
 console.log('Privacy claims and appraisal definition after decline guarded.');
+for(const q of ['I gave you my email for listings. Am I now signing up for a drip campaign and a bunch of follow-up I didn’t ask for?','I only want listing alerts. I don’t want other marketing, and I want to stop anytime.']){
+ const x=await simulatePlan(q,'You can stop anytime, I have set up your alerts.','answer');assert.equal(x.action,'answer');assert.match(x.reply,/can’t set up recurring listing alerts or change existing CRM subscriptions/);
+}
+for(const q of ['I like ACE, but I want a human. Will I get routed to whoever’s free, or will someone actually understand what I already asked and pick up from there without making me repeat everything?','Can you pass along just the relevant details with my permission, so a local agent can pick up where we left off?']){
+ const x=await simulatePlan(q,'The agent receives your conversation summary and I can transfer it.','human');assert.equal(x.action,'human');assert.match(x.reply,/does not automatically transfer your conversation, assign an agent or send a message/);
+}
+console.log('Q19 marketing permission and Q20 actual human handoff capability guards passed.');

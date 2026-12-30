@@ -801,7 +801,7 @@ async function askUnified(t){
  submit.disabled=true;submit.textContent='Thinking…';q('prompt').value='';q('voiceStatus').textContent='ACE is thinking…';
  try{
   const history=dialogue.slice(-20);
-  const r=await fetch('/ask-ace/full/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unified:true,prompt:t,context:contextSummary(),history,conversationState:unifiedConversation,ui:'widget',idx:true,idxEmbedded,profile:{monthly:buyerProfile.monthly,saved:buyerProfile.saved,paused:buyerProfile.pausedSearch,preferences:buyerProfile.preferences}})});
+  const r=await fetch('/ask-ace/full/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unified:true,voiceActive:handsFree,prompt:t,context:contextSummary(),history,conversationState:unifiedConversation,ui:'widget',idx:true,idxEmbedded,profile:{monthly:buyerProfile.monthly,saved:buyerProfile.saved,paused:buyerProfile.pausedSearch,preferences:buyerProfile.preferences}})});
   if(r.status===429){sellerTurn(t);sellerReply('I’ve reached the current conversation limit. Give me a little time, then ask again. Your private tools remain available.');return true;}
   if(!r.ok)throw Error('unavailable');const a=await r.json();
   if(typeof a.reply!=='string'||!a.reply.trim()||!['answer','search','rates','valuation','cma','payment','affordability','showing','human','pause'].includes(a.action))throw Error('invalid unified plan');
@@ -1024,12 +1024,57 @@ let handsFree=false,hfRec=null,hfEpoch=0,hfTimer=null,hfSpeech=null,hfStart=0,hf
 let hfSettleTimer=null,hfCarry='',hfLastSpeechAt=0;
 const jeremyEnabled=false;let hfAudioURL=null,hfVoiceAbort=null,voiceChars=0,widgetGreetingActive=false,widgetWelcomePlayed=false,widgetVoiceRequestNonce=0;
 const VOICE_SESSION_LIMIT=1000;
+// During owner QA, a second recognition session listens only for a genuine
+// interruption. Reject likely ACE echo; never submit a bare interruption cue.
+function voiceBargeCandidate(heard,spoken){
+ const words=v=>String(v||'').toLowerCase().replace(/['’]/g,'').match(/[a-z0-9]+/g)||[];
+ const a=words(heard),b=words(spoken),as=a.join(' '),bs=b.join(' ');if(!a.length||!b.length)return null;
+ const cue=/^(?:wait|hold on|hang on|stop|actually|excuse me|sorry|one second|just a second|hang on a second|no wait|no stop|wait a second|stop talking|please stop|shush|wait wait)$/i.test(as);
+ const phrase=(x,y)=>(' '+x+' ').includes(' '+y+' ');
+ if(phrase(bs,as))return null;
+ if(cue)return {prefix:'',cue:true};
+ // Speech recognition can mistake the assistant's output for the user. A
+ // transcript must contain at least two new substantive words before barge-in.
+ const stop=new Set(['i','me','my','you','your','the','a','an','to','and','or','of','for','in','on','is','it','that','this','are','be','we','can','would','could','do','did','what','so','want','please']);
+ const known=new Set(b);const distinct=[...new Set(a.filter(x=>x.length>2&&!stop.has(x)&&!known.has(x)))];
+ const overlap=a.filter(x=>known.has(x)).length/a.length;
+ if(a.length<3||distinct.length<2||overlap>.65)return null;
+ return {prefix:String(heard||'').trim(),cue:false};
+}
+let bargeRec=null,bargeRetry=null;
+function stopVoiceBarge(){clearTimeout(bargeRetry);bargeRetry=null;const r=bargeRec;bargeRec=null;if(r)try{r.abort()}catch{}}
+function interruptAceSpeech(prefix=''){
+ if(!handsFree||!unifiedMode||!hfSpeech||document.hidden)return false;
+ // Clear identity before cancel() so stale onerror/end cannot end the call.
+ stopVoiceBarge();cancelAceSpeech();hfCarry=String(prefix||'').trim();hfLastSpeechAt=hfCarry?Date.now():0;
+ q('prompt').value=hfCarry;q('voiceStatus').textContent='Opening microphone…';
+ q('handsFree').textContent='End voice';
+ const epoch=hfEpoch;setTimeout(()=>{if(handsFree&&epoch===hfEpoch&&!hfRec&&!hfSpeech)listenHandsFree(epoch)},120);return true;
+}
+function startVoiceBarge(epoch,spoken,cueOnly=false){
+ if(!unifiedMode||!handsFree||epoch!==hfEpoch||!hfSpeech||bargeRec||document.hidden)return;
+ const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Rec)return;
+ try{
+  const rec=new Rec();bargeRec=rec;rec.lang='en-US';rec.continuous=true;rec.interimResults=true;
+  const valid=()=>bargeRec===rec&&handsFree&&epoch===hfEpoch&&!!hfSpeech&&!document.hidden;
+  rec.onresult=e=>{if(!valid())return;const last=e.results[e.results.length-1];const text=last?.[0]?.transcript||'';
+   // Allow a short, clear interrupt cue before finalization. For ordinary
+   // speech wait for non-echo evidence; do not pass raw audio to another service.
+   const candidate=voiceBargeCandidate(text,spoken);if(candidate&&(candidate.cue||!cueOnly&&last?.isFinal===true))interruptAceSpeech(candidate.prefix);
+  };
+  rec.onerror=()=>{if(bargeRec===rec){bargeRec=null;}};
+  rec.onend=()=>{if(bargeRec!==rec)return;bargeRec=null;if(handsFree&&epoch===hfEpoch&&hfSpeech&&!document.hidden)bargeRetry=setTimeout(()=>startVoiceBarge(epoch,spoken,cueOnly),250);};
+  rec.start();
+ }catch{bargeRec=null;/* Tap-to-interrupt is still available if device disallows concurrent recognition. */}
+}
 // Device voice only; no paid voice provider is available on this page.
 function cancelAceSpeech(){
+ stopVoiceBarge();
  if(hfVoiceAbort){hfVoiceAbort.abort();hfVoiceAbort=null;}
- if(hfSpeech?.pause){hfSpeech.pause();hfSpeech.src='';}
+ const playing=hfSpeech;hfSpeech=null;
+ if(playing?.pause){playing.pause();playing.src='';}
  if(hfAudioURL){URL.revokeObjectURL(hfAudioURL);hfAudioURL=null;}
- if(window.speechSynthesis)try{speechSynthesis.cancel()}catch{};hfSpeech=null;
+ if(window.speechSynthesis)try{speechSynthesis.cancel()}catch{};
 }
 // Screen stays available during an active, user-started voice session only.
 let screenWakeLock=null,screenWakeEpoch=0;
@@ -1058,10 +1103,11 @@ async function speakAce(text,opts={}){
  if(!window.speechSynthesis)return;
  const localVoice=opts.privateAddress?(speechSynthesis.getVoices?.()||[]).find(v=>v.localService===true&&v.lang?.toLowerCase().startsWith('en')):null;
  const isCall=handsFree,epoch=hfEpoch;const clean=String(opts.privateAddress&&!localVoice?(opts.spokenFallback||'I’ve put what I heard in the chat.'):text).replace(/\*\*/g,'').replace(/https?:\/\/\S+/g,'source available on screen');
- if(isCall){const rec=hfRec;hfRec=null;if(rec)try{rec.abort()}catch{};clearTimeout(hfTimer);clearTimeout(hfSettleTimer);hfSettleTimer=null;hfCarry='';hfLastSpeechAt=0;q('voiceStatus').textContent='ACE is speaking…';}
- try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(clean);u.lang='en-US';if(localVoice)u.voice=localVoice;u.rate=1;hfSpeech=u;
- u.onend=()=>{if(hfSpeech!==u)return;hfSpeech=null;if(isCall&&handsFree&&epoch===hfEpoch){q('voiceStatus').textContent='Opening microphone…';listenHandsFree(epoch);}};
- u.onerror=()=>{if(hfSpeech===u)hfSpeech=null;if(isCall&&handsFree&&epoch===hfEpoch)stopHandsFree('Voice playback interrupted. Tap Talk with ACE to retry.');};
+ if(isCall){const rec=hfRec;hfRec=null;if(rec)try{rec.abort()}catch{};clearTimeout(hfTimer);clearTimeout(hfSettleTimer);hfSettleTimer=null;hfCarry='';hfLastSpeechAt=0;q('voiceStatus').textContent='ACE is speaking…';if(unifiedMode)q('handsFree').textContent='Interrupt';}
+ try{cancelAceSpeech();const u=new SpeechSynthesisUtterance(clean);u.lang='en-US';if(localVoice)u.voice=localVoice;else if(unifiedMode){const male=(speechSynthesis.getVoices?.()||[]).find(v=>v.lang?.toLowerCase().startsWith('en-us')&&/\b(?:david|mark|guy|andrew|alex|fred|tom)\b/i.test(v.name||'')&&v.localService===true);if(male)u.voice=male;}u.rate=unifiedMode?1.08:1;hfSpeech=u;
+ u.onstart=()=>{if(hfSpeech!==u)return;if(isCall&&unifiedMode){q('handsFree').textContent='Interrupt';if(!opts.privateAddress)startVoiceBarge(epoch,clean,Boolean(sellerLookup.stage||state.paymentPlan?.active||state.ownerShowingHelp||/\d|\$/i.test(clean)));}};
+ u.onend=()=>{if(hfSpeech!==u)return;hfSpeech=null;stopVoiceBarge();if(isCall&&handsFree&&epoch===hfEpoch){q('handsFree').textContent='End voice';q('voiceStatus').textContent='Opening microphone…';if(unifiedMode)setTimeout(()=>listenHandsFree(epoch),120);else listenHandsFree(epoch);}};
+ u.onerror=()=>{if(hfSpeech!==u)return;hfSpeech=null;stopVoiceBarge();if(isCall&&handsFree&&epoch===hfEpoch){if(!unifiedMode){stopHandsFree('Voice playback interrupted. Tap Talk with ACE to retry.');return;}q('handsFree').textContent='End voice';q('voiceStatus').textContent='Opening microphone…';setTimeout(()=>listenHandsFree(epoch),120);}};
  speechSynthesis.speak(u);
  }catch{if(isCall)stopHandsFree('Voice playback unavailable. You can type instead.');}
 }
@@ -1069,7 +1115,7 @@ async function speakAce(text,opts={}){
 // Mobile browsers may stop a recognition session on their own. Keep its partial turn,
 // reopen the microphone during the grace period, then submit just once after silence.
 function voiceTurnPauseMs(stage){
- return ['cmaSystems','cmaUpgrades','showingPhone'].includes(stage)?4000:['address','cmaAddress','cmaTimeline','cmaEmail','cmaName','details','showingEmail','showingName'].includes(stage)?3000:2100;
+ return ['cmaSystems','cmaUpgrades','showingPhone'].includes(stage)?4000:['address','cmaAddress','cmaTimeline','cmaEmail','cmaName','details','showingEmail','showingName'].includes(stage)?3000:unifiedMode?1050:2100;
 }
 function voiceTurnText(prefix,segments){
  return [prefix,...segments].map(v=>String(v||'').trim()).filter(Boolean).join(' ').replace(/\s+/g,' ').trim();
@@ -1100,7 +1146,7 @@ function listenHandsFree(epoch){
    const left=Math.max(0,pause-(Date.now()-hfLastSpeechAt));
    hfSettleTimer=setTimeout(()=>{if(!valid())return;stopping=true;try{rec.stop();}catch{finishHandsFreeTurn(epoch,total());return;}
     // Some browsers never deliver onend after stop. Finalize only this recognition, once.
-    hfSettleTimer=setTimeout(()=>{if(valid())finishHandsFreeTurn(epoch,total());},1000);
+    hfSettleTimer=setTimeout(()=>{if(valid())finishHandsFreeTurn(epoch,total());},unifiedMode?500:1000);
    },left);
   }
   function completeOrResume(){
@@ -1141,7 +1187,7 @@ function startHandsFree(){
  if(!dialogue.length&&!widgetWelcomePlayed){document.body.classList.add('active-chat');say(widgetMode?'Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?':'Hi, I’m ACE, your ADT Realty Arizona homebuying concierge. How can I help with your home search today?');scrollLatest();}
  else listenHandsFree(epoch);
 }
-q('handsFree').onclick=()=>{if(handsFree){stopHandsFree();return;}startHandsFree();};
+q('handsFree').onclick=()=>{if(handsFree){if(unifiedMode&&hfSpeech&&interruptAceSpeech())return;stopHandsFree();return;}startHandsFree();};
 function localTestChatText(){
  const lines=[...q('conversation').querySelectorAll('.message')].map(row=>{
   const body=row.querySelector('.bubble > p');return body?(row.classList.contains('you')?'You: ':'ACE: ')+body.textContent.trim():'';

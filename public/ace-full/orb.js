@@ -5,13 +5,13 @@ const welcomeOrb=$('welcomeOrb'),tap=$('tapHere'),welcomeKey='ace-welcome-seen-p
 const ownerQa=document.body.dataset.ownerQa==='1';
 const WELCOME_AUDIO='/ace-full/ace-full-welcome-v51-cache.mp3';
 const WELCOME_FALLBACK='Hi, I’m ACE with Ay Dee Tee Realty Arizona. Ask me anything about real estate. Looking to buy? You can search for homes here. Thinking of selling? We can help you understand your home’s value. Or just ask your real estate question, and I’ll do my best to answer.';
-let pending=null,observer=null,attempt=0,greetingPlayed=false,greetingActive=false,greetingEpoch=0,greetingAudio=null;
+let pending=null,observer=null,attempt=0,greetingPlayed=false,greetingActive=false,greetingEpoch=0,greetingAudio=null,frameReady=true;
 try{greetingPlayed=localStorage.getItem(welcomeKey)==='1'}catch{}
 function rememberWelcome(){greetingPlayed=true;try{localStorage.setItem(welcomeKey,'1')}catch{}}
 function sendEvent(type,data={}){frame.contentWindow.postMessage({type,...data},location.origin)}
 function stopGreeting(){if(!greetingActive)return;greetingActive=false;greetingEpoch++;if(greetingAudio){greetingAudio.onended=null;greetingAudio.onerror=null;greetingAudio.pause();greetingAudio=null;}if(window.speechSynthesis)speechSynthesis.cancel();welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';sendEvent('ace-widget-greeting-end')}
 function showChat(){welcome.hidden=true;workspace.hidden=false;$('reset').hidden=false;document.body.classList.add('active')}
-function begin(prompt='',voice=false){rememberWelcome();stopGreeting();showChat();pending={prompt,voice};forward()}
+function begin(prompt='',voice=false){rememberWelcome();stopGreeting();showChat();if(ownerQa){attempt=0;if(voice)status.textContent='Opening microphone…';}pending={prompt,voice};forward()}
 function greetAndTalk(){
  if(greetingActive){stopGreeting();begin('',true);return}
  if(greetingPlayed){begin('',true);return}
@@ -33,20 +33,28 @@ function greetAndTalk(){
 }
 function forward(){
  if(!pending)return;let doc;try{doc=frame.contentDocument}catch{return}
- if(!doc||!doc.getElementById('composer')||doc.getElementById('aiBadge')?.textContent.includes('Checking')){if(++attempt<65)setTimeout(forward,120);return}
+ if(ownerQa&&!frameReady||!doc||!doc.getElementById('composer')||doc.getElementById('aiBadge')?.textContent.includes('Checking')){if(++attempt<65)setTimeout(forward,120);return}
  const p=pending;pending=null;attempt=0;
  if(p.voice){sendEvent('ace-widget-start-voice',{skipGreeting:true});return}
  const input=doc.getElementById('prompt');input.value=p.prompt;doc.getElementById('composer').requestSubmit();input.focus();
 }
+const ownerVoiceStatus=(text)=>{
+ if(/^(?:ACE is )?(?:thinking|preparing)/i.test(text))return ["thinking","Thinking…"];
+ if(/^(?:ACE is )?(?:speaking|welcoming)/i.test(text))return ["speaking","Speaking…"];
+ if(/^Listening(?: now|\u2026|\.{3})/i.test(text))return ["listening","Listening…"];
+ if(/^(?:Starting|Opening) microphone/i.test(text)||/^Still listening/i.test(text))return ["ready","Opening microphone…"];
+ if(/(?:microphone permission is blocked|microphone could not start|no microphone|no speech (?:received|detected)|voice paused|voice recognition interrupted|not supported|does not support dictation)/i.test(text))return ["ready",/blocked|not supported|does not support/i.test(text)?"Voice unavailable — type instead.":"Voice paused — tap the orb to retry or type."];
+ return ["ready","Ready to help"];
+};
 function monitor(){
- observer?.disconnect();const doc=frame.contentDocument,el=doc?.getElementById('voiceStatus');if(!el)return;
- const update=()=>{const text=el.textContent||'',st=/thinking|preparing/i.test(text)?'thinking':/listening|microphone/i.test(text)&&!/blocked|paused/i.test(text)?'listening':/speaking|welcoming/i.test(text)?'speaking':'ready';orb.dataset.state=st;status.textContent=st==='thinking'?'Thinking…':st==='listening'?'Listening…':st==='speaking'?'Speaking…':'Ready to help'};
+ observer?.disconnect();const doc=frame.contentDocument,el=doc?.getElementById('voiceStatus');if(!el)return;frameReady=true;
+ const update=()=>{const text=el.textContent||'';if(ownerQa){const [st,label]=ownerVoiceStatus(text);orb.dataset.state=st;status.textContent=label;$('chatVoice').setAttribute?.('aria-label',st==='speaking'?'Interrupt ACE':'Start or stop ACE voice');return;}const st=/thinking|preparing/i.test(text)?'thinking':/listening|microphone/i.test(text)&&!/blocked|paused/i.test(text)?'listening':/speaking|welcoming/i.test(text)?'speaking':'ready';orb.dataset.state=st;status.textContent=st==='thinking'?'Thinking…':st==='listening'?'Listening…':st==='speaking'?'Speaking…':'Ready to help'};
  observer=new MutationObserver(update);observer.observe(el,{subtree:true,childList:true,characterData:true});update();forward();
 }
 frame.addEventListener('load',monitor);$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
 $('orbVoice').onclick=greetAndTalk;$('startVoice').onclick=greetAndTalk;$('chatVoice').onclick=()=>frame.contentDocument?.getElementById('handsFree')?.click();
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>begin(b.dataset.prompt));
-function reset(){$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
+function reset(){$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;if(ownerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
 $('reset').onclick=$('returnWelcome').onclick=reset;
 $('mobileCopyChat').onclick=()=>{
  const copy=frame.contentDocument?.getElementById('copyTestChat'),dialog=frame.contentDocument?.getElementById('testChatDialog');

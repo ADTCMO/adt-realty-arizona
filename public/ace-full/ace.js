@@ -691,7 +691,7 @@ async function routeDay2Education(t){
  state.lastAdvice={topics:packet.context.educationTopics,reply};
  const explicitSeller= /\b(?:i|we)(?:.m| am| are|.re| might| want| need| plan| would like| intend| have to| will|.ll| should)\b.{0,60}\b(?:sell|selling)\b.{0,65}\b(?:my|our|current|home|house|property|in six months|later this year)\b/i.test(t);
  if(explicitSeller||topics.includes('D2-20')){const remembered=rememberSellerContext(t,p);p.intent=remembered.intent;p.timeline=remembered.timeline;if(p.intent==='considering')p.known=true;}
- sellerTurn(t);sellerReply(reply);return true;
+ sellerTurn(t);sellerReply(reply);if(!p.stage){dialogue.push({role:'user',content:packet.text.slice(0,350)},{role:'assistant',content:reply.slice(0,350)});dialogue=dialogue.slice(-10);}return true;
 }
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  const t=String(raw||'').trim();if(!t||busy)return;
@@ -760,7 +760,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }
  // Day 2 contains seller-side concession guidance. Do not send a buyer's
  // question about their own monthly payment through the seller-only route.
- const buyerFinanceQuestion=/\b(?:mortgage|interest rate|monthly payment|my payment|buy[ -]?down|discount points)\b/i.test(t)&&/\b(?:seller|lender|negotia\w*|closing costs?|buy[ -]?down|points|lower|reduc\w*|afford\w*)\b/i.test(t)
+ const buyerFinanceQuestion=/\b(?:mortgage|interest rates?|monthly payments?|my payment|buy[ -]?down|discount points)\b/i.test(t)&&/\b(?:seller|lender|negotia\w*|closing costs?|buy[ -]?down|points|lower|reduc\w*|afford\w*|high|expensive)\b/i.test(t)
    &&!/\b(?:my buyer|the buyer wants|buyer is asking|my listing|i am selling|i'm selling|we are selling)\b/i.test(t);
  if(widgetMode&&(!buyerFinanceQuestion||sellerLookup.stage)&&await routeDay2Education(t))return;
  // A direct rate or DTI educational question interrupts a stale buyer

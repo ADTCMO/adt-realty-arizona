@@ -218,7 +218,7 @@ function extractCmaContact(raw){
  let details=original;
  const explicit=original.search(/\b(?:my email(?: address)?|email(?: address)? is|you can email (?:it to )?me at|send it to|email it to|my name is|name is|call me)\b/i);
  if(explicit>=0)details=original.slice(0,explicit).replace(/[\s,.;]+$/,'');
- const spoken=original.replace(/\bnigel\s+test(?=\s*(?:@|at\b)\s*example(?:\s*\.|\s+dot\s+)invalid\b)/ig,'nigeltest').replace(/\s+at\s+/ig,'@').replace(/\s+dot\s+/ig,'.').replace(/\s*@\s*/g,'@').replace(/\s*\.\s*(?=[a-z])/ig,'.');
+ const spoken=original.replace(/\bnigel\s+test(?=\s*(?:@|at\b)\s*example(?:\s*\.|\s+dot\s+)invalid\b)/ig,'nigeltest').replace(/\s+at\s+/ig,'@').replace(/\s+dot\s+/ig,'.').replace(/\s*@\s*/g,'@').replace(/\s*\.\s*(?=[a-z])/ig,(match,offset,whole)=>{const after=whole.slice(offset+match.length);return explicit>=0||! /\s/.test(match)||/^(?:com|net|org|edu|gov|mil|us|co|io|ai|biz|info|invalid|realty|homes|realtor)\b/i.test(after)?'.':match;});
  const emails=[...spoken.matchAll(/[-a-z0-9._+]+@[a-z0-9.-]+\.[a-z]{2,}/ig)];
  const email=emails.length?emails.at(-1)[0].toLowerCase():'';
  if(explicit<0&&email){

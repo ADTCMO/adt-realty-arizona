@@ -4,6 +4,7 @@ import { unifiedInput,unifiedConverse,boundedUnifiedGateway } from "../../../../
 import {authorizedAceCookie,PRIVATE_ACE_COOKIE,type PrivateEnv} from "../../../../../lib/idx-showing-auth";
 import { sanitize,converse } from "../../../../../lib/ace-full/chat.js";
 import { apiResponse,boundedFetcher,modelStatus,privateText,readModelRequest } from "../../../../../lib/ace-full/public-gates";
+import {ownerVoiceEnabled,ownerVoiceSelected,ownerSpeechTicket} from "../../../../../lib/ace-full/owner-voice";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 // Owner-only trial. The public site remains on its existing engine even
@@ -12,7 +13,7 @@ export const dynamic="force-dynamic";
 function ownerUnified(req:NextRequest){
  return modelStatus(req)&&process.env.ACE_UNIFIED_OWNER_QA_ENABLED==="1"&&authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
 }
-export async function GET(req:NextRequest){return apiResponse({enabled:modelStatus(req),unified:ownerUnified(req)})}
+export async function GET(req:NextRequest){return apiResponse({enabled:modelStatus(req),unified:ownerUnified(req),ownerSpeechSelected:ownerVoiceSelected()&&authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now()),ownerSpeechEnabled:ownerVoiceEnabled(req)})}
 export async function POST(req:NextRequest){
  const input=await readModelRequest(req,ownerUnified(req));if("response" in input)return input.response;
  try{
@@ -26,7 +27,8 @@ export async function POST(req:NextRequest){
    if(privateText(d.context))d.context="";
    d.history=d.history.filter(h=>!privateText(h.content));
    const token=await getVercelOidcToken();if(!token)return apiResponse({error:"AI temporarily unavailable."},503);
-   return apiResponse(await unifiedConverse(token,d,boundedUnifiedGateway()));
+   const result=await unifiedConverse(token,d,boundedUnifiedGateway());
+   return apiResponse({...result,voiceTicket:ownerSpeechTicket(req,result.reply)});
   }
   const data=sanitize(input.body);
   if(privateText(data.prompt))return apiResponse({reply:"Please use the ADT Realty contact or listing page for personal information. Nothing was submitted.",cards:[]});

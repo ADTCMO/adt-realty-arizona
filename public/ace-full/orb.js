@@ -1,9 +1,10 @@
 'use strict';
 // Actual ACE entrance: neutral welcome; home results stay hidden until requested.
 const $=id=>document.getElementById(id),frame=$('aceFrame'),welcome=$('welcome'),workspace=$('workspace'),results=$('results'),status=$('orbStatus'),orb=$('chatOrb');
-const welcomeOrb=$('welcomeOrb'),tap=$('tapHere'),welcomeKey='ace-welcome-seen-public-v1';
+const welcomeOrb=$('welcomeOrb'),tap=$('tapHere'),welcomeKey=document.body.dataset.ownerGoogleVoice==='1'?'ace-welcome-seen-wavenet-j-v1':'ace-welcome-seen-public-v1';
 const ownerQa=document.body.dataset.ownerQa==='1';
-const WELCOME_AUDIO='/ace-full/ace-full-welcome-v51-cache.mp3';
+const ownerGoogleVoice=ownerQa&&document.body.dataset.ownerGoogleVoice==='1';
+const WELCOME_AUDIO=ownerGoogleVoice?'/ask-ace/full/api/voice':'/ace-full/ace-full-welcome-v51-cache.mp3';
 const WELCOME_FALLBACK='Hi, I’m ACE with Ay Dee Tee Realty Arizona. Ask me anything about real estate. Looking to buy? You can search for homes here. Thinking of selling? We can help you understand your home’s value. Or just ask your real estate question, and I’ll do my best to answer.';
 let pending=null,observer=null,attempt=0,greetingPlayed=false,greetingActive=false,greetingEpoch=0,greetingAudio=null,frameReady=true;
 try{greetingPlayed=localStorage.getItem(welcomeKey)==='1'}catch{}
@@ -21,7 +22,7 @@ function greetAndTalk(){
  const fallback=()=>{
   if(!greetingActive||epoch!==greetingEpoch||fallbackStarted)return;fallbackStarted=true;
   if(greetingAudio){greetingAudio.onerror=null;greetingAudio.onended=null;greetingAudio.pause();greetingAudio=null;}
-  if(!window.speechSynthesis){finish();return}
+  if(ownerGoogleVoice||!window.speechSynthesis){finish();return}
   try{const u=new SpeechSynthesisUtterance(WELCOME_FALLBACK);u.lang='en-US';u.onend=u.onerror=finish;speechSynthesis.speak(u);}catch{finish()}
  };
  // The original, byte-identical cached Jeremy introduction from protected v57.

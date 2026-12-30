@@ -96,3 +96,12 @@ const adequate='Your agent will coordinate photography. Complete the SPDS, appli
 const adequateRes=await unifiedConverse('mock',unifiedInput({prompt:omittedCases[0][0]}),async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:adequate,action:'answer',goal:'seller',pending:'none'})}}]})}));
 assert.equal(adequateRes.reply,adequate);
 console.log('Five exact observed model omissions corrected without replacing useful answers; adequate answer unchanged.');
+const {completeDay4Reply}=await import('../lib/ace-full/day4-playbook.js');
+const noShowings=unifiedInput({prompt:"no it's been 2 weeks without a showing why should",conversationState:{goal:'seller',pending:'none'}});
+assert.equal(day4Education(noShowings),true);
+const noShowReply=completeDay4Reply(noShowings,'It may be your price or photos. Would you like me to prepare a new market analysis?');
+assert.match(noShowReply,/promotion.*presentation.*price/i);assert.doesNotMatch(noShowReply,/would you like/i);
+const pets=unifiedInput({prompt:'I work from home with dogs. How do we handle showings?'});
+assert.match(completeDay4Reply(pets,'We can coordinate showing times. Would you like me to schedule times?'),/Your listing agent can coordinate/);
+assert.doesNotMatch(completeDay4Reply(pets,'We can coordinate showing times. Would you like me to schedule times?'),/would you like/i);
+console.log('Exact two-week singular-showing and pets education, no unsolicited CMA or scheduling pitch.');

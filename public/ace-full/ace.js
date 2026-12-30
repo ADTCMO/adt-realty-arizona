@@ -349,8 +349,8 @@ function openRprLookup(address){
  sellerLookup.cancel=()=>{settled=true;cleanup();sellerWaiting(false);};
 }
 function wantsCmaRequest(t){
- if(sellerCmaOfferDecision(t)==='decline'||/\b(?:want to know what|want to know how|what is|what does|tell me about|how do you)\b/i.test(t)&&!/\b(?:prepare|send|create|make|request)\b/i.test(t))return false;
- return /\b(?:cma|comps|comparables|comparable sales|market analysis|comp request)\b/i.test(t)&&/\b(?:want|need|please|request|prepare|make|send|get|do|provide|would like|can you|could you)\b/i.test(t)&&!/^\s*(?:what (?:is|are)|how (?:do|does)|why)\b/i.test(t);
+ if(/\b(?:don.t|do not|rather not|no need|not interested|not ready)\b.{0,35}\b(?:cma|market analysis)\b/i.test(t)||sellerCmaOfferDecision(t)==='decline'||/\b(?:want to know what|want to know how|what is|what does|tell me about|how do you)\b/i.test(t)&&!/\b(?:prepare|send|create|make|request)\b/i.test(t))return false;
+ return /\b(?:cma|comps|comparables|comparable sales|market analysis|comp request)\b/i.test(t)&&/\b(?:want|need|please|request|prepare|make|send|get|do|provide|would like|like you|can you|could you)\b/i.test(t)&&!/^\s*(?:what (?:is|are)|how (?:do|does)|why)\b/i.test(t);
 }
 function ensureCmaDraft(){
  if(!sellerLookup.cma)sellerLookup.cma={requestId:crypto.randomUUID(),name:'',email:''};
@@ -448,10 +448,44 @@ async function submitCmaDemo(){
  }catch{if(sellerLookup.cma?.requestId===requestId){sellerLookup.stage='cmaReview';if(d.email==='nigeltest@example.invalid')d.reconcileOnly=true;sellerReply('I couldn’t confirm the test request. Would you like me to check its status?',{choices:[['Check request status',()=>{if(sellerLookup.stage==='cmaReview'&&sellerLookup.cma===d&&sellerLookup.cma.requestId===requestId&&d.reconcileOnly)submitCmaDemo();}]]});}}
  finally{sellerWaiting(false);}
 }
+// Owner-only CMA address readback; preserve both versions if speech changes a
+// street number. Never use an unconfirmed candidate in the request payload.
+function confirmOwnerCmaAddress(candidate,prior=''){
+ const p=sellerLookup;p.pendingAddress=candidate;p.partial=candidate;p.stage='cmaAddress';
+ const mismatch=prior&&prior.toLowerCase()!==candidate.toLowerCase();
+ sellerReply(mismatch?'I heard two different addresses: '+prior+' and '+candidate+'. Which is correct? Please repeat the correct address.':'I have '+candidate+'. Is that correct?',{privateAddress:true,spokenFallback:mismatch?'I heard two different addresses. Please confirm the correct one shown in chat.':'I have the full address shown in chat. Is it correct?',choices:mismatch?[]:[['Yes',()=>ask('yes')],['Correct address',()=>ask('no')]]});
+ p.cmaAddressConflict=mismatch===true?prior:'';
+}
+function ownerCmaAddressTurn(t){
+ const p=sellerLookup,prior=p.pendingAddress||'',fresh=parseSellerAddress(t)||azAddressCandidate(t);
+ if(prior&&/^(?:yes(?:,? (?:that.s right|correct))?|yeah|yep|sure|correct|right|that.s (?:right|correct)|ok(?:ay)?)[.! ]*$/i.test(t)){
+  if(p.cmaAddressConflict){sellerReply('Please repeat the correct street number and address so I don’t use the wrong property.');return true;}
+  const same=String(p.address||'').toLowerCase()===prior.toLowerCase();
+  p.address=prior;p.pendingAddress='';p.partial='';p.cmaAddressConflict='';
+  if(!same){p.status='not_checked';p.facts={};p.improvements='';p.systemAges='';p.roofAnswered=false;p.acAnswered=false;p.upgradesAnswered=false;}
+  askCmaSystems();return true;
+ }
+ if(prior&&/^(?:no|nope|wrong|not correct)[.! ]*$/i.test(t)){p.cmaAddressConflict='';sellerReply('Which street number, city and state should I use? Please repeat the correct address.');return true;}
+ const combined=!fresh&&p.partial&&looksLikeAddressContinuation(t)?parseSellerAddress(p.partial+' '+cleanSellerAddress(t))||azAddressCandidate(p.partial+' '+cleanSellerAddress(t)):null;
+ const next=fresh||combined;
+ if(next){const same=prior&&next.toLowerCase()===prior.toLowerCase();const other=prior&&next.toLowerCase()===String(p.cmaAddressConflict||'').toLowerCase();if(same||other){p.cmaAddressConflict='';confirmOwnerCmaAddress(next);return true;}confirmOwnerCmaAddress(next,prior);return true;}
+ const part=partialSellerAddress(t);if(part)p.partial=part;
+ sellerReply(p.partial?missingSellerAddressPrompt(p.partial):'What is the property’s street address, city and state?');return true;
+}
+function ownerCmaNameCorrection(t,previous){
+ const raw=String(t).trim().replace(/[’‘]/g,"'");
+ const m=raw.match(/^(?:no[, ]+|actually[, ]+)?([\p{L}][\p{L}' .-]{0,80}?)\s+(?:not|instead of)\s+([\p{L}][\p{L}' .-]{0,80})[.! ]*$/iu);
+ if(!m||!previous||!m[2].replace(/[.! ]+$/,'').toLowerCase().split(/\s+/).some(w=>String(previous).toLowerCase().split(/\s+/).includes(w)))return '';
+ return m[1].trim();
+}
 function handleCmaTurn(t){
  const stage=sellerLookup.stage;
  if(/^cma/.test(stage||'')){sellerLookup.contactPreference=sellerContactPreference(t,sellerLookup.contactPreference||'');}
  if(/^cma/.test(stage||'')&&(cmaReportWithdrawal(t)||/\b(?:do not|don.t|rather not|no)\b.{0,36}\b(?:contact me|any contact|follow.up)\b/i.test(t)||/\b(?:do not|don.t|never mind|cancel|stop)\b.{0,32}\b(?:send|email|report|cma)\b/i.test(t)||/^(?:cancel|never mind|stop)[.! ]*$/i.test(t))){sellerTurn(t);const unknown=sellerLookup.cma?.reconcileOnly===true;if(busy){sellerReply('The request is still processing. I can check its status when it finishes.');return true;}sellerLookup.stage=null;sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';sellerReply(unknown?'I won’t retry it. The earlier request status is not confirmed.':'No problem. Nothing was sent.');return true;}
+ if(unifiedMode&&sellerCmaQaEnabled&&['cmaSystems','cmaUpgrades','cmaTimeline','cmaName','cmaEmail','cmaReview'].includes(stage)){
+  const changed=parseSellerAddress(t)||azAddressCandidate(t);
+  if(changed&&changed.toLowerCase()!==String(sellerLookup.address||'').toLowerCase()){sellerTurn(t);confirmOwnerCmaAddress(changed,sellerLookup.address||'');return true;}
+ }
  if(stage==='cmaSystems'||stage==='cmaUpgrades'){
   const method=sellerCmaMethodReply(t,true);
   if(method){sellerTurn(t);sellerReply(method.replace(/Would you like us to prepare a free market analysis\?$/,'').trim());if(stage==='cmaSystems')askCmaSystems();else askCmaUpgrades();return true;}
@@ -471,6 +505,7 @@ function handleCmaTurn(t){
   askCmaName();return true;
  }
  if(stage==='cmaAddress'){
+  if(unifiedMode&&sellerCmaQaEnabled){sellerTurn(t);return ownerCmaAddressTurn(t);}
   sellerTurn(t);const resolved=parseSellerAddress(t)||parseSellerAddress((sellerLookup.partial||'')+' '+cleanSellerAddress(t));
   if(resolved){sellerLookup.address=resolved;sellerLookup.partial='';sellerLookup.status='not_checked';sellerLookup.facts=collectSellerFacts(t,{});sellerLookup.improvements='';sellerLookup.systemAges='';sellerLookup.roofAnswered=false;sellerLookup.acAnswered=false;sellerLookup.upgradesAnswered=false;askCmaSystems();}
   else{sellerLookup.partial=partialSellerAddress(t)||sellerLookup.partial||'';sellerReply('What is the full property street, city and state?');}
@@ -502,6 +537,7 @@ function handleCmaTurn(t){
   storeCmaContact(contact);if(!sellerLookup.cma?.email){askCmaName('Only the reserved owner QA email is accepted. ');return true;}requestCmaName('Thanks. ');return true;
  }
  if(stage==='cmaReview'){
+  if(unifiedMode&&sellerCmaQaEnabled){const revisedName=ownerCmaNameCorrection(t,sellerLookup.cma?.name);if(revisedName){sellerTurn(t);sellerLookup.cma.name=revisedName;showCmaReview();return true;}}
   sellerTurn(t);const contact=extractCmaContact(t);if(contact.email){storeCmaContact(contact);if(!sellerLookup.cma?.email){askCmaName('Only the reserved owner QA email is accepted. ');return true;}showCmaReview();return true;}const corrections=cmaReviewCorrection(t,sellerLookup);if(Object.keys(corrections).length){Object.assign(sellerLookup,corrections);showCmaReview();return true;}if(/\b(?:do not|don.t|rather not|cancel|stop|never mind)\b.{0,35}\b(?:email|send|contact|report|cma)\b/i.test(t)){sellerLookup.stage=null;sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';sellerReply('No problem. Nothing was sent.');return true;}if(/^(?:yes(?:,? please(?: do)?)?|yeah|yep|sure|ok(?:ay)?|sounds good|that works|absolutely|that(?:'d| would) be great|great|you got it|perfect|that.s correct|correct|that.s right|yes,? (?:send (?:it|my cma)|submit)|submit(?: the)? (?:test )?request|go ahead|confirm|send it)[.! ]*$/i.test(t)||/^(?:yes|sure|okay|ok|go ahead)[, ]+(?:but )?(?:no (?:phone )?calls?|no texting|no texts?|no sms|don.t call(?: me)?|don.t text(?: me)?)[.! ]*$/i.test(t)){submitCmaDemo();return true;}
   const correction=t.match(/^(?:(?:no[, ]+)?(?:my |the )?name (?:is|should be)|(?:it(?:'s| is)|is|actually|change (?:the )?name to|correct (?:the )?name to))\s+([\p{L}][\p{L}'’. -]{0,90})[.! ]*$/iu);
   if(correction&&!/^(?:correct|right|fine|okay|ok|good|ready|true)$/i.test(correction[1].trim())){sellerLookup.cma.name=correction[1].trim().replace(/[.! ]+$/,'');showCmaReview();return true;}
@@ -544,8 +580,10 @@ function handleSellerEstimate(t){
  if(methodReply){sellerTurn(t);sellerLookup.known=true;if(state.activeListingAdvice?.active||sellerLookup.cmaDisposition==='declined'||sellerLookup.cmaDisposition==='saved'){sellerReply(methodReply.replace(/Would you like us to prepare a free market analysis\?$/,'').trim());return true;}if(/Would you like us to prepare a free market analysis/.test(methodReply))sellerLookup.stage='cmaOffer';sellerReply(methodReply);return true;}
  if((stage==='cmaOffer'&&decision==='accept')||((sellerLookup.known||sellerLookup.address||/\b(?:my|our)\s+(?:house|home|property)\b/i.test(t))&&wantsCmaRequest(t))){
   sellerTurn(t);sellerLookup.cmaDisposition='requested';sellerLookup.cma=null;const requestAddress=parseSellerAddress(t);
+  if(unifiedMode&&sellerCmaQaEnabled&&requestAddress){confirmOwnerCmaAddress(requestAddress,sellerLookup.address||'');return true;}
   if(requestAddress&&requestAddress!==sellerLookup.address){sellerLookup.address=requestAddress;sellerLookup.facts=collectSellerFacts(t,{});sellerLookup.improvements='';sellerLookup.systemAges='';sellerLookup.roofAnswered=false;sellerLookup.acAnswered=false;sellerLookup.upgradesAnswered=false;sellerLookup.status='not_checked';}
-  if(!sellerLookup.address){sellerLookup.stage='cmaAddress';sellerReply('What is the property’s street address, city and state?');}
+  if(!sellerLookup.address){sellerLookup.stage='cmaAddress';sellerLookup.pendingAddress='';sellerLookup.partial='';sellerLookup.cmaAddressConflict='';sellerReply('What is the property’s street address, city and state?');}
+  else if(unifiedMode&&sellerCmaQaEnabled&&stage!=='cmaOffer')confirmOwnerCmaAddress(sellerLookup.address);
   else askCmaSystems();return true;
  }
  if(intent&&sellerLookup.status==='success'&&!address&&!partialSellerAddress(t)&&!stage){
@@ -713,7 +751,8 @@ async function routeSellerBrain(t){
   // Existing review-only handoff and private name/email capture are unchanged.
   // Even a semantic affirmative cannot submit without explicit review.
   p.known=true;p.brainGoal='seller';p.cmaDisposition='requested';p.cma=null;sellerTurn(t);
-  if(!p.address){p.stage='cmaAddress';sellerReply('What’s the property address?');}
+  if(!p.address){p.stage='cmaAddress';p.pendingAddress='';p.partial='';p.cmaAddressConflict='';sellerReply('What’s the property address?');}
+  else if(unifiedMode&&sellerCmaQaEnabled&&p.status!=='success')confirmOwnerCmaAddress(p.address);
   else askCmaSystems();return 'handled';
  }
  if(action==='answer'){
@@ -782,6 +821,10 @@ function rememberUnifiedTurn(t,answer){
 }
 async function askUnified(t){
  if(!unifiedMode||!widgetMode||!idxMode||!aiMode)return false;
+ if(sellerCmaQaEnabled&&!sellerLookup.stage&&sellerLookup.cmaDisposition==='saved'&&sellerLookup.brainGoal!=='buyer'&&/^(?:no[, ]+)?(?:(?:just|only)\s+)?(?:please\s+)?(?:send|email|deliver)\b.{0,45}\b(?:email|report|analysis|cma|it|me)\b/i.test(t)&&!/\b(?:new|another|different property)\b/i.test(t)){
+  if(sellerLookup.agentReview?.status==='offered')sellerLookup.agentReview.status='declined';unifiedConversation.pending='none';sellerTurn(t);sellerReply('Your test CMA request is already recorded, and email delivery hasn’t been confirmed. I won’t send a duplicate or request an agent review.');return true;
+ }
+
  if(!sellerLookup.stage&&/\b(?:income|salary|social security number|bank account|credit card|student loan|monthly debt)\b/i.test(t)&&/\d/.test(t)){
   sellerTurn('[Private financial details kept in the browser]');sellerReply('Let’s keep those private figures in the local worksheet, not the AI conversation.',{render:box=>localDtiCard(box,{housing:buyerProfile.monthly??null})});return true;
  }
@@ -793,6 +836,11 @@ async function askUnified(t){
   sellerBrainPause('seller');sellerLookup.cma=null;if(!saved)sellerLookup.cmaDisposition='held';
   if(sellerLookup.agentReview?.status==='offered')sellerLookup.agentReview.status='declined';
   unifiedConversation.pending='none';
+ }
+ if(sellerCmaQaEnabled&&!sellerLookup.stage&&/^(?:but[, ]+)?(?:i(?:'d| would)?\s+)?like you(?: to)? (?:do|make|prepare|send) (?:a |an |the |my )?(?:new )?(?:cma|market analysis)\b/i.test(t)&&!/[?]/.test(t)){
+  sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerLookup.cmaDisposition='requested';sellerLookup.cma=null;sellerLookup.pendingAddress='';sellerLookup.partial='';unifiedConversation.pending='none';sellerTurn(t);
+  if(sellerLookup.address){confirmOwnerCmaAddress(sellerLookup.address);}else{sellerLookup.stage='cmaAddress';sellerLookup.pendingAddress='';sellerLookup.partial='';sellerLookup.cmaAddressConflict='';sellerReply('What is the property’s street address, city and state?');}
+  return true;
  }
  const followupQuestion=/\b(?:what|why|how|explain|tell me|want to know|need to know|wondering)\b/i.test(t)||/[?]$/.test(t);
  // The visible RPR result may have offered a CMA itself, without creating any
@@ -836,7 +884,8 @@ async function askUnified(t){
    const contextualRequest=/\b(?:cma|market analysis|comparable market analysis)\b/i.test(history.at(-1)?.content||'')&&/\b(?:send|email|prepare|make)\b.{0,30}\b(?:me|one|it|that|report|analysis)\b/i.test(t)&&!/\b(?:no|not|don.t|do not|cancel|never mind)\b/i.test(t);
    if(accepted||contextualRequest||wantsCmaRequest(t)){
     sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerLookup.cmaDisposition='requested';sellerLookup.cma=null;sellerTurn(t);
-    if(!sellerLookup.address){sellerLookup.stage='cmaAddress';sellerReply('What is the property’s street address, city and state?');}
+    if(!sellerLookup.address){sellerLookup.stage='cmaAddress';sellerLookup.pendingAddress='';sellerLookup.partial='';sellerLookup.cmaAddressConflict='';sellerReply('What is the property’s street address, city and state?');}
+    else if(sellerCmaQaEnabled&&sellerLookup.status!=='success')confirmOwnerCmaAddress(sellerLookup.address);
     else askCmaSystems();
     rememberUnifiedTurn(t,'The visitor requested the local market-analysis intake. No report or email has been sent.');return true;
    }

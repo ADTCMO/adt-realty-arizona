@@ -135,3 +135,6 @@ for(const q of ['The calculator didn’t include my partner’s income or their 
 }
 for(const q of ["I'm okay with a text about a home, but I don't want to share my financial details.",'Would you send the agent those budget worksheet numbers too?']) {const x=await simulatePlan(q,'I can send the numbers with permission.');assert.equal(x.action,'answer');assert.match(x.reply,/worksheet figures stay in this browser/);assert.match(x.reply,/haven’t sent anything/);}
 console.log('Actual co-borrower combined worksheet and private financial sharing guards passed.');
+
+const builderFee=await simulatePlan('Will my own agent be free if the builder has a rep?',"Typically, the builder pays the commission for both their agent and your agent, so you usually don't pay out of pocket for your own representation. However, confirm upfront.");assert.equal(builderFee.action,'answer');assert.match(builderFee.reply,/Not automatically/);assert.match(builderFee.reply,/written buyer agreement/);assert.match(builderFee.reply,/registration and payment terms/);
+console.log('Actual builder compensation overstatement guarded.');

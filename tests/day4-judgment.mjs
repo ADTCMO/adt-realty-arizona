@@ -80,3 +80,19 @@ assert.match(oldGuidance,/verify current signed form/i);
 const insuranceGuidance=judgment(unifiedInput({prompt:'I just signed my listing agreement and only owned my home two years. Do I need five years of insurance claims history?'}));
 assert.match(insuranceGuidance,/five years or the shorter period of ownership/i);
 console.log('Current-form cautions, obsolete repairs-only correction, separate credit-addendum route and shorter insurance-history period retrieved.');
+const omittedCases=[
+ ['We just signed the listing agreement. What happens next before my home goes on the market?','Next, your agent prepares photos and staging. Complete the required disclosures.',/photos.*SPDS.*HOA.*dues.*transfer.*insurance claims history/i],
+ ['Should I spend $25,000 on a kitchen remodel before we go live?','It can be worthwhile, depending on the market.',/no guarantee.*dollar for dollar.*market evidence/i],
+ ['The inspector found things wrong. I thought the buyer could only request repairs, not money. Can they request a credit?','Credits are negotiable.',/negotiable.*written addendum.*lender restrictions/i],
+ ['Can I offer less than the requested $10,000 as a credit?','Yes, you can counter with a smaller amount.',/counter.*written addendum.*signed contract.*lender restrictions/i],
+ ['Offer accepted last night. Is it sold?','You are under contract, though not closed.','required signatures and delivery']
+];
+for(const [prompt,reply,expected] of omittedCases){
+ const d=unifiedInput({prompt,conversationState:{goal:'seller',pending:'none'},history:prompt.startsWith('Can I offer less')?[{role:'user',content:omittedCases[2][0]},{role:'assistant',content:'Credits are negotiable.'}]:[]});
+ const v=await unifiedConverse('mock',d,async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply,action:'answer',goal:'seller',pending:'none'})}}]})}));
+ assert.match(v.reply,new RegExp(expected,'i'),prompt);assert.equal(v.action,'answer');assert.equal(v.pending,'none');
+}
+const adequate='Your agent will coordinate photography. Complete the SPDS, applicable HOA dues and transfer fees, and insurance claims history for five years or the shorter ownership period.';
+const adequateRes=await unifiedConverse('mock',unifiedInput({prompt:omittedCases[0][0]}),async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:adequate,action:'answer',goal:'seller',pending:'none'})}}]})}));
+assert.equal(adequateRes.reply,adequate);
+console.log('Five exact observed model omissions corrected without replacing useful answers; adequate answer unchanged.');

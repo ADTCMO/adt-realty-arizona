@@ -21,7 +21,7 @@ const budgetSpeech=new RegExp("^I heard "+ "(?:a home price range of "+AMOUNT+" 
 const isBudgetSpeech=(text:string)=>budgetSpeech.test(text)&&[...text.matchAll(/\$[\d,]+/g)].every(m=>{const v=Number(m[0].replace(/[$,]/g,""));return Number.isInteger(v)&&v>=50000&&v<=25000000;});
 export function pronunciation(text:string){
  const escaped=text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
- return "<speak>"+escaped.replace(/\b(?:ADT|A D T|Ay Dee Tee)\b/gi,'<say-as interpret-as="characters">ADT</say-as>')+"</speak>";
+ return "<speak>"+escaped.replace(/\b(?:ADT|A D T|Ay Dee Tee)\b/gi,'<phoneme alphabet="ipa" ph="ˈeɪ">A</phoneme> <break time="60ms"/> <phoneme alphabet="ipa" ph="ˈdiː">D</phoneme> <break time="60ms"/> <phoneme alphabet="ipa" ph="ˈtiː">T</phoneme>')+"</speak>";
 }
 
 const sessions=new Map<string,{count:number,chars:number,until:number}>();

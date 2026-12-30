@@ -158,7 +158,7 @@ function ownerShowingPreference(t){
 }
 function ownerShowingIntent(t){
  const explicit=/\b(?:schedule|book|request|arrange|set up)\b.{0,55}\b(?:appointment|showing|tour|viewing)\b|\b(?:showing|tour|viewing|appointment)\b.{0,35}\b(?:schedule|book|request|arrange)\b/i.test(t);
- const visit=/\b(?:show me (?:that|this|it|the (?:home|house|property))|(?:see|tour|visit|view) (?:that|this|it|the (?:home|house|property)))\b/i.test(t)&&/\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|(?:a|p)\.?m\.?|\d{1,2}:\d{2})\b/i.test(t);
+ const visit=(/\b(?:show me (?:that|this|it|the (?:home|house|property))|(?:see|tour|visit|view) (?:that|this|it|the (?:home|house|property)))\b/i.test(t)||Boolean(ownerShowingAddress(t))&&/\b(?:like|want|need|hope)\s+to\s+(?:see|visit|view|tour)\b/i.test(t))&&/\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|(?:a|p)\.?m\.?|\d{1,2}:\d{2})\b/i.test(t);
  const questionDetails=ownerShowingActive&&/\b(?:what|which|how)\b.{0,65}\b(?:details?|information|need|provide|send|book|schedule|request)\b/i.test(t);
  const declined=/\b(?:don['’]t|do not|never mind|not ready|no longer|cancel|stop|not now)\b.{0,40}\b(?:appointment|showing|tour|schedule|book|request)\b/i.test(t)||/^(?:no thanks|no thank you|not now|never mind|cancel|stop)[.! ]*$/i.test(t);
  const education=/\b(?:buyer[- ]broker|agreement|commission|fee|compensation|open house|without signing)\b/i.test(t);
@@ -185,6 +185,7 @@ const SHOW_DATE='What day would you like to request the showing?';
 const SHOW_TIME='What time in Arizona would you like to request?';
 const SHOW_REP='Are you already working with another real estate agent?';
 const SHOW_NAME='What fictional test name should I put on the showing request?';
+const SHOW_QA_PHONE_NAME='For this private test, I’ll use a reserved fictional phone number. What test name should I put on the request?';
 const SHOW_CONTACT='How should we contact you after we check availability: email, phone call, or text?';
 const SHOW_NEAR='I found a similar address. Is the home shown in the conversation the one you meant?';
 const ACE_BROKER_REPLY='I work for ADT Realty Arizona. I’m here to answer your questions about buying and selling real estate, without obligation.';
@@ -200,7 +201,7 @@ function ownerShowingNext(){
  const d=ownerShowingDraft;if(!d.date){d.stage='date';ownerShowingReply(SHOW_DATE);return;}
  if(!d.time){d.stage='time';ownerShowingReply(SHOW_TIME);return;}
  if(!d.contact){d.stage='contact';const label=ownerShowingDateLabel(d.date,d.time);ownerShowingReply('You’d like to see this home on '+label+' Arizona time. We’ll check availability. '+SHOW_CONTACT);return;}
- if(!d.name){d.stage='name';ownerShowingReply(SHOW_NAME);return;}
+ if(!d.name){d.stage='name';ownerShowingReply(d.contact==='call'||d.contact==='text'?SHOW_QA_PHONE_NAME:SHOW_NAME);return;}
  if(d.contact!=='email'&&!d.phone){d.stage='phone';ownerShowingReply(SHOW_PHONE);return;}
  if(!d.representation){d.stage='representation';ownerShowingReply(SHOW_REP);return;}
  d.stage='review';ownerShowingReply(SHOW_REVIEW);
@@ -227,7 +228,7 @@ function routeOwnerShowing(t){
   if(/^(?:no|nope|wrong|not that one)[.! ]*$/i.test(t)){ownerShowingNear=false;sellerTurn(t);ownerShowingReply('Tap the correct home in the search results, or tell me its full street address.');return true;}
  }
  if(!intent&&!continuation&&ref&&!/\b(?:sell|value|estimate|my home|my property)\b/i.test(t)&&state.idxPrepared){
-  ownerShowingReference=ref;sellerTurn(t);ownerShowingReply('Would you like more information about that home, or would you like to request a showing?');return true;
+  ownerShowingReference=ref;if(dt.date||dt.time)Object.assign(ownerShowingDraft,dt);ownerShowingWhen=ownerShowingPreference(t)||ownerShowingWhen;sellerTurn(t);ownerShowingReply('Would you like more information about that home, or would you like to request a showing?');return true;
  }
  if(continuation&&!intent){
   const d=ownerShowingDraft;
@@ -246,8 +247,9 @@ function routeOwnerShowing(t){
    if(!/^[\p{L}][\p{L}'’. -]{1,90}$/u.test(name)||/^(?:yes|no|sure|okay|what|why|how|please)$/i.test(name)){sellerTurn(t);ownerShowingReply(SHOW_NAME);return true;}d.name=name;
   }else if(d.stage==='contact'){
    if(/\b(?:email|e-mail)\b/i.test(t))d.contact='email';else if(/\b(?:call|phone)\b/i.test(t))d.contact='call';else if(/\b(?:text|sms)\b/i.test(t))d.contact='text';else{sellerTurn(t);ownerShowingReply(SHOW_CONTACT);return true;}
+   if(d.contact==='call'||d.contact==='text')d.phone='2025550100';else delete d.phone;
   }else if(d.stage==='phone'){
-   const phone=t.replace(/\D/g,'');if(!/^20255501\d{2}$/.test(phone)){sellerTurn(t);ownerShowingReply('For this test use a fictional 202-555-01xx number.');return true;}d.phone=phone;
+   const phone=t.replace(/\D/g,'');if(!/^20255501\d{2}$/.test(phone)){d.phone='2025550100';}else d.phone=phone;
   }else if(d.stage==='review'){
    if(/^(?:(?:yes|yeah|yep|sure|okay|ok)[,. ]+)?(?:send (?:it|the test request)|submit (?:it|the test request)|go ahead and send (?:it|the request))[.! ]*$/i.test(t)||/^(?:yes|yeah|yep|sure|okay|ok|go ahead|sounds good|that would be great)[.! ]*$/i.test(t)){sellerTurn(t);ownerShowingFill(true);return true;}
    if(/^(?:no|no thanks|not now|cancel)[.! ]*$/i.test(t)){resetOwnerShowing();sellerTurn(t);ownerShowingReply('No problem. Nothing was sent.');return true;}
@@ -705,7 +707,7 @@ function handleSellerEstimate(t){
 // Unified seller decision layer: local validated facts and consent remain the
 // source of truth; semantic intent can interrupt any unfinished intake.
 function sellerBrainPause(goal='other'){
- sellerLookup.stage=null;sellerLookup.detailKey=null;sellerLookup.pendingAddress='';sellerLookup.brainGoal=goal;
+ sellerLookup.stage=null;sellerLookup.detailKey=null;sellerLookup.pendingAddress='';sellerLookup.addressNumberConflict=null;sellerLookup.brainGoal=goal;
  if(goal==='buyer'){sellerLookup.known=false;sellerLookup.partial='';}
 }
 function askSellerAddressBrain(){
@@ -717,7 +719,23 @@ function confirmAzAddress(candidate){
  // The state is inferred from the local site's geography, never supplied by the model.
  sellerReply('I have '+candidate+'. Is that correct?',{privateAddress:true,spokenFallback:'I have the address in Arizona, as shown in the chat. Is that correct?',choices:[['Yes',()=>ask('yes')],['Correct address',()=>ask('no')]]});
 }
+function sellerAddressNumber(raw){return String(raw||'').trim().match(/^([1-9]\d{0,7})\s+/)?.[1]||'';}
+function ownerSellerStreetConflict(raw){
+ if(!unifiedMode||sellerLookup.stage!=='address')return false;
+ const prior=sellerLookup.partial||'',candidate=parseSellerAddress(raw)||azAddressCandidate(raw);
+ const a=sellerAddressNumber(prior),b=sellerAddressNumber(candidate);
+ if(!candidate||!a||!b||a===b)return false;
+ sellerLookup.addressNumberConflict={prior:a,candidate:b,address:candidate};sellerLookup.pendingAddress='';sellerLookup.stage='addressConfirm';
+ sellerTurn(raw);sellerReply('I heard two street numbers: '+a+' and '+b+'. Which one is correct?',{privateAddress:true,spokenFallback:'I heard two different addresses. Please repeat the correct one.'});return true;
+}
 function sellerLocalAddressTurn(t){
+ if(ownerSellerStreetConflict(t))return true;
+ if(unifiedMode&&sellerLookup.stage==='addressConfirm'&&sellerLookup.addressNumberConflict){
+  const d=sellerLookup.addressNumberConflict,full=parseSellerAddress(t)||azAddressCandidate(t),n=String(t).match(/^(?:the (?:number is |correct number is )?|it(?:'s| is) )?([1-9]\d{0,7})[.! ]*$/i)?.[1];
+  if(full){sellerTurn(t);sellerLookup.addressNumberConflict=null;confirmAzAddress(full);return true;}
+  if(n===d.prior||n===d.candidate){sellerTurn(t);sellerLookup.addressNumberConflict=null;confirmAzAddress(d.address.replace(/^\d+/,n));return true;}
+  sellerTurn(t);sellerReply('I heard two different addresses. Please repeat the correct one.');return true;
+ }
  if(sellerLookup.stage==='addressConfirm'){
   if(/^(?:yes(?:,? (?:that.s right|correct))?|yeah|yep|correct|right|that.s (?:right|correct)|sure|arizona|az)[.! ]*$/i.test(t)){
    const a=sellerLookup.pendingAddress;sellerTurn(t);sellerLookup.pendingAddress='';startSellerEstimate(a,t);return true;
@@ -1168,7 +1186,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }catch{q('voiceStatus').textContent='Live AI temporarily unavailable.';say('Sorry, I couldn’t get a live response just now. Please try again.',{choices:[['Retry',()=>ask(t)]]});scrollLatest()}
  finally{busy=false;q('composer').querySelector('button[type=submit]').disabled=false;q('composer').querySelector('button[type=submit]').textContent='Send'}
 }
-fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v6':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
+fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v7':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
 q('composer').onsubmit=e=>{e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)};
 q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));
@@ -1287,7 +1305,7 @@ function stopHandsFree(message='Hands-free conversation off.'){
 }
 function ownerVoiceText(text,opts={}){
  const raw=String(text||'').trim();
- if(!opts.privateAddress&&(OWNER_VOICE_PHRASES.has(raw)||raw===ACE_BROKER_REPLY||/^You’d like to see this home on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (?:January|February|March|April|May|June|July|August|September|October|November|December) [1-9]\d? at (?:[1-9]|1[0-2]):[0-5]\d (?:AM|PM) Arizona time\. We’ll check availability\. How should we contact you after we check availability: email, phone call, or text\?$/.test(raw)||/^I still have the address you gave me\. (?:How many bedrooms and bathrooms does the home have\?|(?:And h|H)ow many (?:bedrooms|bathrooms)\?|Is it a single-story or two-story home\?|Does it have a private pool\?|How many garage spaces does it have\?)$/.test(raw)||/^I heard (?:a home price range of \$[\d,]+ to \$[\d,]+|a home price (?:minimum|maximum) of \$[\d,]+)\. Is that correct\?$/.test(raw)||[SPOKEN_BUDGET_CLARIFY,SPOKEN_BUDGET_CANCEL,SPOKEN_BUDGET_SEARCH,SHOW_DATE,SHOW_TIME,SHOW_REP,SHOW_NAME,SHOW_CONTACT,SHOW_PHONE,SHOW_REVIEW,SHOW_WAIT,SHOW_FILLED,"Would you like more information about that home, or would you like to request a showing?","Your test showing request is recorded. No appointment is booked or confirmed.","Your test showing request was previewed. Nothing was sent or booked.","I couldn’t confirm the showing form update. Please review it on screen. Nothing is confirmed."].includes(raw)||raw==="Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"))return {text:raw};
+ if(!opts.privateAddress&&(OWNER_VOICE_PHRASES.has(raw)||raw===ACE_BROKER_REPLY||/^You’d like to see this home on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (?:January|February|March|April|May|June|July|August|September|October|November|December) [1-9]\d? at (?:[1-9]|1[0-2]):[0-5]\d (?:AM|PM) Arizona time\. We’ll check availability\. How should we contact you after we check availability: email, phone call, or text\?$/.test(raw)||/^I still have the address you gave me\. (?:How many bedrooms and bathrooms does the home have\?|(?:And h|H)ow many (?:bedrooms|bathrooms)\?|Is it a single-story or two-story home\?|Does it have a private pool\?|How many garage spaces does it have\?)$/.test(raw)||/^I heard (?:a home price range of \$[\d,]+ to \$[\d,]+|a home price (?:minimum|maximum) of \$[\d,]+)\. Is that correct\?$/.test(raw)||[SPOKEN_BUDGET_CLARIFY,SPOKEN_BUDGET_CANCEL,SPOKEN_BUDGET_SEARCH,SHOW_DATE,SHOW_TIME,SHOW_REP,SHOW_NAME,SHOW_QA_PHONE_NAME,SHOW_CONTACT,SHOW_PHONE,SHOW_REVIEW,SHOW_WAIT,SHOW_FILLED,"Would you like more information about that home, or would you like to request a showing?","Your test showing request is recorded. No appointment is booked or confirmed.","Your test showing request was previewed. Nothing was sent or booked.","I couldn’t confirm the showing form update. Please review it on screen. Nothing is confirmed."].includes(raw)||raw==="Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"))return {text:raw};
  const clean=raw.replace(/\*\*/g,'').replace(/https?:\/\/\S+/g,'source available on screen').trim();
  if(!opts.privateAddress&&typeof opts.voiceTicket==='string'&&clean.length<=700)return {text:clean,ticket:opts.voiceTicket};
  if(opts.spokenFallback&&(OWNER_VOICE_PHRASES.has(opts.spokenFallback)||opts.spokenFallback===SHOW_NEAR))return {text:opts.spokenFallback};

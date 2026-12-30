@@ -175,7 +175,15 @@ function ownerShowingFill(nonce,fields,submit,attempt=0){
   if(!form||new URL(doc.URL).href!==u.href){if(attempt<25){setTimeout(()=>ownerShowingFill(nonce,fields,submit,attempt+1),180);return;}throw Error('form not ready');}
   if(form.querySelector('[name=listing]')?.value!==ownerShowingFormKey)throw Error('wrong listing');
   for(const [k,v] of Object.entries(fields)){const input=form.querySelector('[name='+k+']');if(!input)throw Error('field missing');input.value=v;input.dispatchEvent(new Event('change',{bubbles:true}));if(input.value!==v)throw Error('field rejected');}
-  if(!submit){reply('filled');return;}
+  if(!submit){
+   // At complete review, show the actual confirmation control, not the top of an already-filled form.
+   if(fields.date&&fields.time&&fields.name&&fields.contact&&fields.representation&&(fields.contact==='email'||fields.phone)){
+    const button=form.querySelector('button[type=submit]'),consent=form.querySelector('[name=consent]');
+    if(button?.scrollIntoView)button.scrollIntoView({block:'end',behavior:'smooth'});
+    else consent?.scrollIntoView?.({block:'center',behavior:'smooth'});
+   }
+   reply('filled');return;
+  }
   const consent=form.querySelector('[name=consent]'),rep=form.querySelector('[name=representation]'),email=form.querySelector('[name=email]');
   if(!consent||!rep||!['unrepresented','unsure'].includes(rep.value)||email?.value!=='nigeltest@example.invalid'||!fields.date||!fields.time||!fields.name||!fields.contact||!fields.representation)throw Error('not complete');
   consent.checked=true;if(!form.checkValidity()){consent.checked=false;throw Error('invalid form');}

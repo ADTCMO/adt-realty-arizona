@@ -766,7 +766,13 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
   sellerTurn(t);
   const is15=/\b15[ -]year\b/i.test(t),is30=/\b30[ -]year\b/i.test(t),age=Math.floor((Date.now()-Date.parse(rateSnapshot.date))/86400000);
   const values=is15&&!is30?'15-year fixed '+rateSnapshot.short.toFixed(2)+'%':is30&&!is15?'30-year fixed '+rateSnapshot.long.toFixed(2)+'%':'30-year fixed '+rateSnapshot.long.toFixed(2)+'% and 15-year fixed '+rateSnapshot.short.toFixed(2)+'%';
-  sellerReply((age>8?'The stored national average is dated ':'The latest national average I have is from ')+rateSnapshot.date+': '+values+'. Your lender’s quote may differ. Are you planning to buy or refinance?',{source:{label:'Freddie Mac weekly national average · '+rateSnapshot.date,url:rateSnapshot.url}});return;
+  const previous=dialogue.at(-1);
+  const repeated=previous?.role==='assistant'&&/national (?:weekly )?average|Freddie Mac/i.test(previous.content||'')&&/just|only|today|current/i.test(t);
+  const answer=repeated?'That’s the most recent weekly national average I have, from '+rateSnapshot.date+'. I don’t have a real-time rate quote for today.':(age>8?'The stored national average is dated ':'The latest national average I have is from ')+rateSnapshot.date+': '+values+'. Actual rates vary by lender and borrower.';
+  sellerReply(answer,{source:{label:'Freddie Mac weekly national average · '+rateSnapshot.date,url:rateSnapshot.url}});
+  // A public rate question and dated answer are safe conversational context;
+  // keep them so the next turn can build on the answer rather than reset.
+  dialogue.push({role:'user',content:t.slice(0,350)},{role:'assistant',content:answer});dialogue=dialogue.slice(-10);return;
  }
  // Consider a combined buy/sell dependency before a single-purpose funnel.
  // Preserve active private intake and explicit consent gates; never use this

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
-const read=n=>{for(const dir of ['../public/ace-full/','../../ace-buyer-clock-candidate/public/ace-full/','../../ace-full-brokerage-candidate/public/ace-full/']){const p=new URL(dir+n,import.meta.url);if(fs.existsSync(p))return fs.readFileSync(p,'utf8')}throw Error(n)};
+const read=n=>{for(const dir of ['../public/ace-full/','../../ace-owner-voice-integrated/public/ace-full/','../../ace-buyer-clock-candidate/public/ace-full/','../../ace-full-brokerage-candidate/public/ace-full/']){const p=new URL(dir+n,import.meta.url);if(fs.existsSync(p))return fs.readFileSync(p,'utf8')}throw Error(n)};
 const origin='https://www.adtrealtyaz.com',key='20261229000000000000000000';
 function fake({owner=true}={}){
  const models=[],plans=[],events=[],frames=[],chatListeners=[],parentListeners=[],timers=[];
@@ -12,7 +12,8 @@ function fake({owner=true}={}){
  function doc(){const nodes=new Map();const node=id=>{if(!nodes.has(id))nodes.set(id,el());return nodes.get(id)};return {body:el('body'),getElementById:node,createElement:el,querySelectorAll:()=>[],addEventListener(){},hidden:false}}
  const parentDoc=doc(),chatDoc=doc(),homesFrame=parentDoc.getElementById('homesFrame'),aceFrame=parentDoc.getElementById('aceFrame');
  parentDoc.body.dataset.ownerQa=owner?'1':'0';parentDoc.getElementById('results').hidden=true;
- const homesWindow={location:{href:'about:blank'}};
+ const homesWindow={location:{href:'about:blank'}};let displayed=[],detailAddress='';
+ homesFrame.contentDocument={get URL(){return homesWindow.location.href},querySelector(sel){assert.equal(sel,'article.detail #overview p.address');return detailAddress?{textContent:detailAddress}:null},querySelectorAll(sel){assert.equal(sel,'article.card > a.propertyLink');return displayed.map(c=>({getAttribute(n){assert.equal(n,'href');return c.href},querySelector(n){assert.equal(n,'p');return {textContent:c.address}}}))}};
  homesFrame.contentWindow=homesWindow;Object.defineProperty(homesFrame,'src',{get(){return homesWindow.location.href},set(v){frames.push(v);homesWindow.location.href=new URL(v,origin).href}});
  const parent={postMessage(data,target){events.push({direction:'chat-parent',data,target});for(const cb of parentListeners)cb({origin,source:aceWindow,data})}};
  const aceWindow={postMessage(data,target){events.push({direction:'parent-chat',data,target});for(const cb of chatListeners)cb({origin,source:parent,data})}};
@@ -23,7 +24,7 @@ function fake({owner=true}={}){
  const o={document:parentDoc,location:{origin,hash:'',pathname:'/ask-ace',search:''},window:null,globalThis:null,URL,URLSearchParams,setTimeout(){},clearTimeout(){},matchMedia:()=>({matches:false}),history:{replaceState(){}},console,fetch(){throw Error('no parent network')},addEventListener:(type,f)=>{if(type==='message')parentListeners.push(f)}};
  o.window=o;o.globalThis=o;vm.createContext(o);vm.runInContext(read('idx-link.js'),o);vm.runInContext(read('orb.js'),o,{filename:'orb.js'});
  const allText=n=>[n.textContent,...n.children.flatMap(allText)].filter(Boolean);
- return{models,plans,events,frames,c,o,homesWindow,homesFrame,ask:async t=>{await vm.runInContext('ask('+JSON.stringify(t)+')',c);return allText(chatDoc.getElementById('conversation')).join(' ')},setCurrent(uri){homesWindow.location.href=uri;parentDoc.getElementById('results').hidden=false},parentListeners,aceWindow,timers};
+ return{models,plans,events,frames,c,o,homesWindow,homesFrame,ask:async t=>{await vm.runInContext('ask('+JSON.stringify(t)+')',c);return allText(chatDoc.getElementById('conversation')).join(' ')},setCurrent(uri,cards=[],address=''){homesWindow.location.href=uri;displayed=cards;detailAddress=address;parentDoc.getElementById('results').hidden=false},parentListeners,aceWindow,timers};
 }
 const ready=()=>new Promise(r=>setImmediate(r));
 test('Mike exact conversation, results list stays in ACE, local showing details/requests no model leakage',async()=>{
@@ -62,4 +63,32 @@ test('represented or decline no message; public owner gate does not navigate',as
  await b.ask('schedule a showing');const count=b.frames.length;await b.ask("don't book a showing");assert.equal(b.frames.length,count);
  const c=fake({owner:false});await ready();c.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key);
  for(const cb of c.parentListeners)cb({origin,source:c.aceWindow,data:{type:'ace-widget-owner-showing-open',nonce:1}});assert.equal(c.frames.length,0);
+});
+
+test("Mike address request matches exactly one visible listing without model or CRM",async()=>{
+ const a=fake();await ready();const page=origin+'/homes?city=Chandler&maxPrice=500000&embed=ace&qa=1';
+ a.setCurrent(page,[{address:'6590 S CORAL GABLE DR, Chandler',href:'/homes?city=Chandler&maxPrice=500000&embed=ace&qa=1&listing='+key},{address:'6591 South Coral Gable Drive, Chandler',href:'/homes?embed=ace&qa=1&listing=20261229000000000000000001'}]);
+ const before=a.models.length;
+ const out=await a.ask("okay 6590 South Coral Gable Drive I'd like to see that on Friday at 1:00 p.m.");
+ assert.match(out,/opening the showing-request form right here/);assert.match(out,/Friday at 1:00 p\.m/i);
+ const u=new URL(a.frames.at(-1),origin);assert.equal(u.pathname,'/ask-ace/showing');assert.equal(u.searchParams.get('listing'),key);
+ assert.doesNotMatch(u.href,/Friday|6590|GABLE|1%3A00/i);
+ assert.match(await a.ask('request a showing'),/already open beside ACE/);
+ assert.match(await a.ask('I did that'),/already open beside ACE/);
+ assert.equal(a.models.length,before);
+ assert.doesNotMatch(JSON.stringify(a.events.filter(x=>x.direction==='parent-chat')),/6590|CORAL|20261229000000000000000000/i);
+});
+test("ambiguous, absent, wrong street number or untrusted detail link never opens; clicked correct detail recheck works",async()=>{
+ const a=fake();await ready();const page=origin+'/homes?embed=ace&qa=1',entry={address:'6590 S Coral Gable Dr, Chandler',href:'/homes?embed=ace&qa=1&listing='+key},second={...entry,href:'/homes?embed=ace&qa=1&listing=20261229000000000000000001'};
+ for(const cards of [[entry,second],[],[{...entry,address:'6591 S Coral Gable Dr, Chandler'}],[{...entry,href:'https://evil.example/homes?embed=ace&qa=1&listing='+key}],[{...entry,href:'/homes?embed=ace&listing='+key}]]){
+  a.setCurrent(page,cards);const n=a.frames.length;
+  assert.match(await a.ask("6590 South Coral Gable Drive I'd like to see that on Friday"),/couldn’t uniquely match/);assert.equal(a.frames.length,n);
+  assert.match(await a.ask('I did that'),/couldn’t uniquely match/);assert.equal(a.frames.length,n);
+ }
+ a.setCurrent(page+'&listing='+key,[],'6590 S CORAL GABLE DR, Chandler AZ');
+ assert.match(await a.ask('I did that'),/opening the showing-request form/);assert.equal(a.models.length,0);
+});
+test("explicit address must match selected detail; no guessing different property",async()=>{
+ const a=fake();await ready();a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'6591 S Coral Gable Drive, Chandler AZ');
+ assert.match(await a.ask("6590 South Coral Gable Drive I'd like to see that on Friday"),/couldn’t uniquely match/);assert.equal(a.frames.length,0);assert.equal(a.models.length,0);
 });

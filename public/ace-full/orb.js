@@ -74,21 +74,58 @@ $('mobileExpandChat').addEventListener('change',()=>{
 });
 
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&greetingActive)stopGreeting()});
-function ownerShowingOpen(nonce){
+// Owner-only comparison of a user-supplied full street address against
+// the authorized property-card address field. No listing information is returned.
+function normalizeOwnerStreet(raw){
+ if(typeof raw!=='string'||raw.length>180)return '';
+ const s=raw.split(',')[0].trim().toLowerCase().replace(/\./g,'').replace(/\s+/g,' ');
+ if(!/^[1-9]\d{0,7}\s+/.test(s)||!/^[a-z0-9#'’ -]+$/.test(s))return '';
+ const aliases={north:'n',south:'s',east:'e',west:'w',street:'st',drive:'dr',road:'rd',avenue:'ave',lane:'ln',court:'ct',circle:'cir',place:'pl',trail:'trl',boulevard:'blvd',terrace:'ter',parkway:'pkwy',apartment:'unit',apt:'unit'};
+ return s.replace(/#\s*/g,'unit ').split(' ').map(x=>aliases[x]||x).join(' ');
+}
+function ownerHomesLink(uri){
+ if(uri.origin!==location.origin||uri.pathname!=='/homes'||uri.searchParams.getAll('embed').length!==1||uri.searchParams.get('embed')!=='ace'||uri.searchParams.getAll('qa').length!==1||uri.searchParams.get('qa')!=='1')return null;
+ const ids=uri.searchParams.getAll('listing');
+ return ids.length===1&&/^\d{20,32}$/.test(ids[0])?ids[0]:null;
+}
+let ownerShowingLastReference="";
+function ownerShowingOpen(nonce,reference){
  if(!ownerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9)return;
+ if(reference!==undefined&&(typeof reference!=='string'||reference.length>120))return;
+ const requested=reference?normalizeOwnerStreet(reference):'';
  let status='select';
- // Read only the actual current URL (not the static src attribute and never DOM).
  if(!results.hidden){
   try{
    const f=$('homesFrame'),u=new URL(f.contentWindow.location.href);
    const one=(key,value)=>u.searchParams.getAll(key).length===1&&u.searchParams.get(key)===value;
    const ids=u.searchParams.getAll('listing');
-   if(u.origin===location.origin&&u.pathname==='/ask-ace/showing'&&one('embed','ace')&&ids.length===1&&/^\d{20,32}$/.test(ids[0]))status='already';
-   else if(u.origin===location.origin&&u.pathname==='/homes'&&one('embed','ace')&&one('qa','1')&&ids.length===1&&/^\d{20,32}$/.test(ids[0])){
-    const path='/ask-ace/showing?listing='+encodeURIComponent(ids[0])+'&embed=ace&returnTo='+encodeURIComponent(u.pathname+u.search);
-    f.src=path;status='opened';
-    $('resultSummary').textContent='Private showing request · not confirmed';
-    if(window.matchMedia('(max-width:720px)').matches)results.scrollIntoView({block:'start',behavior:'smooth'});
+   let selected=null,returnTo=null;
+   if(u.origin===location.origin&&u.pathname==='/ask-ace/showing'&&one('embed','ace')&&ids.length===1&&/^\d{20,32}$/.test(ids[0]))status=!requested||requested===ownerShowingLastReference?'already':'not_found';
+   else if(u.origin===location.origin&&u.pathname==='/homes'&&one('embed','ace')&&one('qa','1')){
+    // Verify the actual live document is the expected same-origin URL. Read
+    // ONLY card address/anchor (or selected detail address), never full DOM.
+    const doc=f.contentDocument;
+    if(!doc||new URL(doc.URL).href!==u.href)throw Error('unverified frame');
+    if(ownerHomesLink(u)){
+     const detailAddress=doc.querySelector('article.detail #overview p.address')?.textContent;
+     if(!requested||normalizeOwnerStreet(detailAddress)===requested){selected=ids[0];returnTo=u.pathname+u.search;}
+     else status='not_found';
+    }else if(ids.length===0&&requested){
+     const matches=[];
+     for(const a of doc.querySelectorAll('article.card > a.propertyLink')){
+      const href=a.getAttribute('href'),address=a.querySelector('p')?.textContent;
+      if(normalizeOwnerStreet(address)!==requested||!href)continue;
+      const url=new URL(href,u),key=ownerHomesLink(url);
+      if(key)matches.push({key,path:url.pathname+url.search});
+     }
+     if(matches.length===1){selected=matches[0].key;returnTo=matches[0].path;}
+     else status=matches.length>1?'ambiguous':'not_found';
+    }
+    if(selected){
+     f.src='/ask-ace/showing?listing='+encodeURIComponent(selected)+'&embed=ace&returnTo='+encodeURIComponent(returnTo);
+     ownerShowingLastReference=requested;status='opened';$('resultSummary').textContent='Private showing request · not confirmed';
+     if(window.matchMedia('(max-width:720px)').matches)results.scrollIntoView({block:'start',behavior:'smooth'});
+    }
    }
   }catch{/* Opaque, navigating, or foreign frame: no selection verified. */}
  }
@@ -96,7 +133,7 @@ function ownerShowingOpen(nonce){
 }
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
- if(e.data?.type==='ace-widget-owner-showing-open'){ownerShowingOpen(e.data.nonce);return;}
+ if(e.data?.type==='ace-widget-owner-showing-open'){ownerShowingOpen(e.data.nonce,e.data.reference);return;}
  if(e.data?.type==='ace-widget-cancel-greeting'){stopGreeting();return}
  if(e.data?.type!=='ace-widget-idx-link')return;
  const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;

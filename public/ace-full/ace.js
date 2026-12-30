@@ -558,8 +558,9 @@ function sellerLocalAddressTurn(t){
   }
  }
  if((sellerLookup.known||sellerLookup.stage==='address'||wantsSellerEstimate(t))&&!sellerLookup.address&&sellerLookup.stage!=='cmaAddress'){
-  const candidate=azAddressCandidate(t)||((sellerLookup.stage==='address'&&sellerLookup.partial&&looksLikeAddressContinuation(t))?azAddressCandidate(sellerLookup.partial+' '+t):'');
-  if(candidate){sellerTurn(t);sellerLookup.partial=partialSellerAddress(t)||sellerLookup.partial+' '+t;confirmAzAddress(candidate);return true;}
+  const placeText=t.replace(/[’‘]/g,"'").replace(/^(?:(?:it(?:'s| is)|that(?:'s| is)|the (?:city|property|home) is)(?: located)?\s+in|in)\s+/i,'').trim();
+  const candidate=azAddressCandidate(t)||((sellerLookup.stage==='address'&&sellerLookup.partial&&looksLikeAddressContinuation(placeText))?azAddressCandidate(sellerLookup.partial+' '+placeText):'');
+  if(candidate){sellerTurn(t);sellerLookup.partial=partialSellerAddress(t)||sellerLookup.partial+' '+placeText;confirmAzAddress(candidate);return true;}
  }
  return false;
 }

@@ -5,6 +5,7 @@ import { modelStatus,privateText } from "./public-gates";
 import phrases from "./owner-voice-phrases.json";
 export const VOICE="en-US-Wavenet-J";
 export const WELCOME="Hi, I’m ACE with ADT Realty Arizona. Ask me anything about real estate. Looking to buy? You can search for homes here. Thinking of selling? We can help you understand your home’s value. Or just ask your real estate question, and I’ll do my best to answer.";
+export const RETURN_WELCOME="Welcome back to ACE. I’m still here to answer any questions you might have.";
 const PROJECT="brave-drive-519322-e0";
 const SERVICE="ace-private-tts@"+PROJECT+".iam.gserviceaccount.com";
 const PROVIDER="iam.googleapis.com/projects/415062955031/locations/global/workloadIdentityPools/ace-vercel/providers/ace-production";
@@ -13,14 +14,14 @@ let cachedAccess:{token:string,expires:number}|null=null;
 let tokenInFlight:Promise<string>|null=null;
 export function ownerVoiceSelected(){return process.env.ACE_OWNER_GOOGLE_VOICE_ENABLED==="1";}
 
-const FIXED=new Set([...phrases,WELCOME,"Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"]);
+const FIXED=new Set([...phrases,WELCOME,RETURN_WELCOME,"Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"]);
 const MAX=700, TTL=120_000;
 const AMOUNT="\\$[1-9]\\d{0,2}(?:,\\d{3}){1,2}";
 const budgetSpeech=new RegExp("^I heard "+ "(?:a home price range of "+AMOUNT+" to "+AMOUNT+"|a home price maximum of "+AMOUNT+"|a home price minimum of "+AMOUNT+")\\. Is that correct\\?$");
 const isBudgetSpeech=(text:string)=>budgetSpeech.test(text)&&[...text.matchAll(/\$[\d,]+/g)].every(m=>{const v=Number(m[0].replace(/[$,]/g,""));return Number.isInteger(v)&&v>=50000&&v<=25000000;});
 export function pronunciation(text:string){
  const escaped=text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
- return "<speak>"+escaped.replace(/\b(?:ADT|A D T|Ay Dee Tee)\b/gi,'<sub alias="Ay Dee Tee">ADT</sub>')+"</speak>";
+ return "<speak>"+escaped.replace(/\b(?:ADT|A D T|Ay Dee Tee)\b/gi,'<say-as interpret-as="characters">ADT</say-as>')+"</speak>";
 }
 
 const sessions=new Map<string,{count:number,chars:number,until:number}>();

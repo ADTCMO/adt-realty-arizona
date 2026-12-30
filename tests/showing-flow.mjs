@@ -1,0 +1,109 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import fs from 'node:fs';
+const read=n=>{for(const dir of ['../public/ace-full/','../../ace-owner-voice-integrated/public/ace-full/','../../ace-buyer-clock-candidate/public/ace-full/','../../ace-full-brokerage-candidate/public/ace-full/']){const p=new URL(dir+n,import.meta.url);if(fs.existsSync(p))return fs.readFileSync(p,'utf8')}throw Error(n)};
+const origin='https://www.adtrealtyaz.com',key='20261229000000000000000000';
+function fake({owner=true}={}){
+ const models=[],plans=[],events=[],frames=[],chatListeners=[],parentListeners=[],timers=[];
+ function el(tag='div'){
+  return {tagName:tag.toUpperCase(),textContent:'',value:'',children:[],style:{},dataset:{},hidden:false,classList:{add(){},remove(){},contains(){return false}},append(...v){this.children.push(...v)},replaceChildren(...v){this.children=v},querySelector(){return el('button')},setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},scrollTo(){},scrollIntoView(){},matches(){},showModal(){},close(){},getBoundingClientRect(){return {top:0,bottom:0,height:0}},get lastElementChild(){return this.children.at(-1)}};
+ }
+ function doc(){const nodes=new Map();const node=id=>{if(!nodes.has(id))nodes.set(id,el());return nodes.get(id)};return {body:el('body'),getElementById:node,createElement:el,querySelectorAll:()=>[],addEventListener(){},hidden:false}}
+ const parentDoc=doc(),chatDoc=doc(),homesFrame=parentDoc.getElementById('homesFrame'),aceFrame=parentDoc.getElementById('aceFrame');
+ parentDoc.body.dataset.ownerQa=owner?'1':'0';parentDoc.getElementById('results').hidden=true;
+ const homesWindow={location:{href:'about:blank'}};let displayed=[],detailAddress='',submitted=0,loadCallback=null,formFields={},resultHeading='';
+ const initForm=()=>{formFields={};for(const f of ['date','time','representation','name','contact','phone','listing','email','consent'])formFields[f]={value:f==='listing'?new URL(homesWindow.location.href).searchParams.get('listing'):f==='email'?'nigeltest@example.invalid':'',checked:false,dispatchEvent(){}};resultHeading='';};
+ const form={querySelector(sel){return formFields[sel.match(/\[name=(.*?)\]/)?.[1]]},checkValidity(){return ['date','time','name','contact','representation'].every(k=>formFields[k].value)&&formFields.consent.checked},requestSubmit(){submitted++;resultHeading='Showing-request preview';loadCallback?.();}};
+ homesFrame.addEventListener=(type,cb)=>{if(type==='load')loadCallback=cb};
+ homesFrame.contentDocument={get URL(){return homesWindow.location.href},getElementById(id){return id==='showingForm'&&homesWindow.location.href.includes('/ask-ace/showing')&&!resultHeading?form:null},querySelector(sel){if(sel==='h1')return {textContent:resultHeading};assert.equal(sel,'article.detail #overview p.address');return detailAddress?{textContent:detailAddress}:null},querySelectorAll(sel){assert.equal(sel,'article.card > a.propertyLink');return displayed.map(c=>({getAttribute(n){assert.equal(n,'href');return c.href},querySelector(n){assert.equal(n,'p');return {textContent:c.address}}}))}};
+ homesFrame.contentWindow=homesWindow;Object.defineProperty(homesFrame,'src',{get(){return homesWindow.location.href},set(v){frames.push(v);homesWindow.location.href=new URL(v,origin).href;if(homesWindow.location.href.includes('/ask-ace/showing'))initForm();}});
+ const parent={postMessage(data,target){events.push({direction:'chat-parent',data,target});for(const cb of parentListeners)cb({origin,source:aceWindow,data})}};
+ const aceWindow={postMessage(data,target){events.push({direction:'parent-chat',data,target});for(const cb of chatListeners)cb({origin,source:parent,data})}};
+ aceFrame.contentWindow=aceWindow;aceFrame.contentDocument=chatDoc;
+ const c={document:chatDoc,location:{origin,search:'?widget=1'},window:null,parent,globalThis:null,URL,URLSearchParams,Intl,Number,Date,Math,performance:{now:()=>0},crypto:{randomUUID:()=> 'test-uuid'},fetch:async (url,opts)=>{if(opts?.method==='POST'){let body=JSON.parse(opts.body);models.push({url,...body});if(url!='/ask-ace/full/api/chat')throw Error('Unexpected mutation '+url);const plan=plans.shift();if(!plan)throw Error('Unexpected model request '+url);return {ok:true,json:async()=>plan}}return {ok:true,json:async()=>({enabled:url.includes('cma-demo')?owner:true,unified:true})}},requestAnimationFrame(){},setTimeout(fn){timers.push(fn);return 1},clearTimeout(){},scrollTo(){},navigator:{},console};
+ c.window=c;c.globalThis=c;c.addEventListener=(type,f)=>{if(type==='message')chatListeners.push(f)};vm.createContext(c);
+ for(const f of ['seller-valuation.js','seller-brain.js','buyer-payment.js','day2-playbook.js','day3-playbook.js','combined-move.js','idx-link.js','public-answers.js','ace.js'])vm.runInContext(read(f),c,{filename:f});
+ const o={Event:class{},document:parentDoc,location:{origin,hash:'',pathname:'/ask-ace',search:''},window:null,globalThis:null,URL,URLSearchParams,setTimeout(){},clearTimeout(){},matchMedia:()=>({matches:false}),history:{replaceState(){}},console,fetch(){throw Error('no parent network')},addEventListener:(type,f)=>{if(type==='message')parentListeners.push(f)}};
+ o.window=o;o.globalThis=o;vm.createContext(o);vm.runInContext(read('idx-link.js'),o);vm.runInContext(read('orb.js'),o,{filename:'orb.js'});
+ const allText=n=>[n.textContent,...n.children.flatMap(allText)].filter(Boolean);
+ return{models,plans,events,frames,c,o,homesWindow,homesFrame,get formFields(){return formFields},get submitted(){return submitted},ask:async t=>{await vm.runInContext('ask('+JSON.stringify(t)+')',c);return allText(chatDoc.getElementById('conversation')).join(' ')},setCurrent(uri,cards=[],address=''){homesWindow.location.href=uri;displayed=cards;detailAddress=address;parentDoc.getElementById('results').hidden=false},parentListeners,aceWindow,timers};
+}
+const ready=()=>new Promise(r=>setImmediate(r));
+test('Mike exact conversation, results list stays in ACE, local showing details/requests no model leakage',async()=>{
+ const a=fake();await ready();
+ a.plans.push({reply:'Would you like to see homes?',action:'answer',goal:'buyer',pending:'search',cards:[]});
+ await a.ask("I'm looking for a home in Chandler under $500,000");
+ a.plans.push({reply:'Here are matching homes.',action:'search',goal:'buyer',pending:'none',cards:[{type:'idx-link',criteria:{city:'Chandler',max:500000}}]});
+ await a.ask('no just show me the homes');
+ const calls=a.models.length;
+ a.setCurrent(origin+'/homes?city=Chandler&embed=ace&qa=1');
+ assert.match(await a.ask('the one on 94th Street can you show me that on Friday'),/couldn’t uniquely match/);
+ assert.match(await a.ask('what details do I need to'),/preferred Arizona date and time/);
+ assert.match(await a.ask('no I want you to schedule the appointment'),/No request or appointment has been made/);
+ a.setCurrent(origin+'/homes?city=Chandler&embed=ace&qa=1&listing='+key,[],'123 E 94th Street, Chandler');
+ assert.match(await a.ask('show me how to book the appointment'),/I’m opening the showing-request form right here/);
+ const requested=new URL(a.frames.at(-1),origin);assert.equal(requested.pathname,'/ask-ace/showing');assert.equal(requested.searchParams.get('listing'),key);assert.equal(requested.searchParams.get('embed'),'ace');assert.equal(new URL(requested.searchParams.get('returnTo'),origin).searchParams.get('city'),'Chandler');
+ assert.match(await a.ask('request a showing'),/What time in Arizona|Are you already working/);
+ assert.equal(a.models.length,calls);
+ assert.doesNotMatch(JSON.stringify(a.models),/94th|Friday|20261229000000000000000000/);
+ assert.doesNotMatch(JSON.stringify(a.events.filter(x=>x.direction==='parent-chat')),/94th|Friday|20261229000000000000000000/);
+});
+test('owner verified URL only; malformed, public, foreign, wrong path, duplicate param or wrong origin/source rejected',async()=>{
+ const a=fake();await ready();
+ for(const uri of [origin+'/homes?embed=ace&listing='+key,origin+'/homes?embed=ace&qa=1&listing=abc',origin+'/homes?embed=ace&qa=1&listing='+key+'&listing='+key,origin+'/fake?embed=ace&qa=1&listing='+key,'https://other.example/homes?embed=ace&qa=1&listing='+key]){
+  a.setCurrent(uri);const x=a.frames.length;await a.ask('request a showing');assert.equal(a.frames.length,x);
+ }
+ a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key);
+ const x=a.frames.length;
+ for(const cb of a.parentListeners){cb({origin:'https://evil.example',source:a.aceWindow,data:{type:'ace-widget-owner-showing-open',nonce:999}});cb({origin,source:{},data:{type:'ace-widget-owner-showing-open',nonce:999}})}
+ assert.equal(a.frames.length,x);
+});
+test('represented or decline no message; public owner gate does not navigate',async()=>{
+ const a=fake();await ready();a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key);vm.runInContext('buyerProfile.represented=true',a.c);
+ assert.match(await a.ask('request a showing'),/your.*agent|already have an agent/);assert.equal(a.frames.length,0);
+ const b=fake();await ready();b.setCurrent(origin+'/homes?embed=ace&qa=1');
+ await b.ask('schedule a showing');const count=b.frames.length;await b.ask("don't book a showing");assert.equal(b.frames.length,count);
+ const c=fake({owner:false});await ready();c.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key);
+ for(const cb of c.parentListeners)cb({origin,source:c.aceWindow,data:{type:'ace-widget-owner-showing-open',nonce:1}});assert.equal(c.frames.length,0);
+});
+
+test("Mike address request matches exactly one visible listing without model or CRM",async()=>{
+ const a=fake();await ready();const page=origin+'/homes?city=Chandler&maxPrice=500000&embed=ace&qa=1';
+ a.setCurrent(page,[{address:'6590 S CORAL GABLE DR, Chandler',href:'/homes?city=Chandler&maxPrice=500000&embed=ace&qa=1&listing='+key},{address:'6591 South Coral Gable Drive, Chandler',href:'/homes?embed=ace&qa=1&listing=20261229000000000000000001'}]);
+ const before=a.models.length;
+ const out=await a.ask("okay 6590 South Coral Gable Drive I'd like to see that on Friday at 1:00 p.m.");
+ assert.match(out,/opening the showing-request form right here/);assert.match(out,/Are you already working/);
+ const u=new URL(a.frames.at(-1),origin);assert.equal(u.pathname,'/ask-ace/showing');assert.equal(u.searchParams.get('listing'),key);
+ assert.doesNotMatch(u.href,/Friday|6590|GABLE|1%3A00/i);
+ assert.match(await a.ask('request a showing'),/What time in Arizona|Are you already working/);
+ assert.match(await a.ask('I did that'),/What time in Arizona|Are you already working/);
+ assert.equal(a.models.length,before);
+ assert.doesNotMatch(JSON.stringify(a.events.filter(x=>x.direction==='parent-chat')),/6590|CORAL|20261229000000000000000000/i);
+});
+test("ambiguous, absent, wrong street number or untrusted detail link never opens; clicked correct detail recheck works",async()=>{
+ const a=fake();await ready();const page=origin+'/homes?embed=ace&qa=1',entry={address:'6590 S Coral Gable Dr, Chandler',href:'/homes?embed=ace&qa=1&listing='+key},second={...entry,href:'/homes?embed=ace&qa=1&listing=20261229000000000000000001'};
+ for(const cards of [[entry,second],[],[{...entry,address:'6591 S Coral Gable Dr, Chandler'}],[{...entry,href:'https://evil.example/homes?embed=ace&qa=1&listing='+key}],[{...entry,href:'/homes?embed=ace&listing='+key}]]){
+  a.setCurrent(page,cards);const n=a.frames.length;
+  assert.match(await a.ask("6590 South Coral Gable Drive I'd like to see that on Friday"),/couldn’t uniquely match/);assert.equal(a.frames.length,n);
+  assert.match(await a.ask('I did that'),/couldn’t uniquely match/);assert.equal(a.frames.length,n);
+ }
+ a.setCurrent(page+'&listing='+key,[],'6590 S CORAL GABLE DR, Chandler AZ');
+ assert.match(await a.ask('I did that'),/opening the showing-request form/);assert.equal(a.models.length,0);
+});
+test("explicit address must match selected detail; no guessing different property",async()=>{
+ const a=fake();await ready();a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'6591 S Coral Gable Drive, Chandler AZ');
+ assert.match(await a.ask("6590 South Coral Gable Drive I'd like to see that on Friday"),/couldn’t uniquely match/);assert.equal(a.frames.length,0);assert.equal(a.models.length,0);
+});
+
+test('Eagle Lane conversational request fills verified form, asks remaining details and only submits after explicit review',async()=>{const a=fake();await ready();
+ vm.runInContext("state.idxPrepared=true;unifiedConversation.goal='buyer';buyerProfile.preferences={city:'Gilbert'}",a.c);
+ const page=origin+'/homes?city=Gilbert&embed=ace&qa=1';a.setCurrent(page,[{address:'1350 E Eagle Lane, Gilbert',href:'/homes?city=Gilbert&embed=ace&qa=1&listing='+key}]);
+ assert.match(await a.ask('the one on Eagle Lane'),/more information.*request a showing/);assert.equal(a.frames.length,0);
+ assert.match(await a.ask('I would like to schedule a showing'),/What day/);assert.equal(a.frames.length,1);
+ assert.match(await a.ask("no I'd like to see it at Friday at 1:00 p.m."),/Are you already working/);assert.equal(a.formFields.time.value,'13:00');assert.match(a.formFields.date.value,/^\d{4}-\d{2}-\d{2}$/);
+ await a.ask('no I want you to fill it out for me');assert.equal(a.formFields.time.value,'13:00');assert.equal(a.submitted,0);
+ assert.match(await a.ask('no'),/fictional test name/);assert.match(await a.ask('QA Buyer'),/contact you/);assert.match(await a.ask('email'),/Should I send the test request/);assert.equal(a.submitted,0);assert.equal(a.formFields.name.value,'QA Buyer');assert.equal(a.formFields.contact.value,'email');
+ assert.match(await a.ask('yes send the test request'),/previewed.*Nothing was sent or booked/);assert.equal(a.submitted,1);assert.equal(a.models.length,0);
+});
+test('street nickname matching multiple visible properties does not open a showing form',async()=>{const a=fake();await ready();vm.runInContext("state.idxPrepared=true;unifiedConversation.goal='buyer'",a.c);a.setCurrent(origin+'/homes?embed=ace&qa=1',[{address:'1350 E Eagle Lane, Gilbert',href:'/homes?embed=ace&qa=1&listing='+key},{address:'1352 E Eagle Lane, Gilbert',href:'/homes?embed=ace&qa=1&listing=20261229000000000000000001'}]);await a.ask('the one on Eagle Lane');assert.match(await a.ask('schedule a showing'),/couldn’t uniquely match/);assert.equal(a.frames.length,0);});

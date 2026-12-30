@@ -303,7 +303,7 @@
   }
   function ownerSearchConfirmation(text=''){
     const t=String(text||'').trim().replace(/^\s*(?:(?:uh|um|er|well)[,. ]+)+/i,'');
-    return /^(?:(?:yeah|yes|yep|okay|ok|sure)[,. ]+)?(?:that sounds good|that(?:'s|’s| is) (?:right|correct|good|fine|perfect)|that would be great|that works|looks good|correct|right|exactly|perfect)[.!?, ]*$/i.test(t)||/^(?:(?:yes|yeah|yep|sure|okay|ok|of course|absolutely|sounds good|go ahead|i(?:'d|’d| would) love to|show me|please do|please|why not|that works|that(?:'d|’d| would) be great)(?:[,.! ]+please)?|(?:yes|yeah|yep|sure|okay|ok)[,.! ]+(?:go ahead|show me|please do))[.!?, ]*$/i.test(t);
+    return /^(?:(?:yeah|yes|yep|okay|ok|sure)[,. ]+)?(?:that sounds good|that(?:'s|’s| is) (?:right|correct|good|fine|perfect)|that(?:'d|’d| would) be great|that works|looks good|correct|right|exactly|perfect)[.!?, ]*$/i.test(t)||/^(?:(?:yes|yeah|yep|sure|okay|ok|of course|absolutely|sounds good|go ahead|i(?:'d|’d| would) love to|show me|please do|please|why not|that works|that(?:'d|’d| would) be great)(?:[,.! ]+please)?|(?:yes|yeah|yep|sure|okay|ok)[,.! ]+(?:go ahead|show me|please do))[.!?, ]*$/i.test(t);
   }
   function contextualBrowse(text=''){
     return /\b(?:show|see|browse|list|pull up|look at)\s+(?:me\s+)?(?:those|them|these|the ones|matching ones|some options|what (?:you (?:have|have got|can find|have available)|is available|we can find)|what['’]s (?:available|out there)|what you['’]ve got)\b/i.test(text);

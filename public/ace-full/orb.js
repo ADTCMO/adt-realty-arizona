@@ -10,13 +10,13 @@ let pending=null,observer=null,attempt=0,greetingPlayed=false,greetingActive=fal
 try{greetingPlayed=localStorage.getItem(welcomeKey)==='1'}catch{}
 function rememberWelcome(){greetingPlayed=true;try{localStorage.setItem(welcomeKey,'1')}catch{}}
 function sendEvent(type,data={}){frame.contentWindow.postMessage({type,...data},location.origin)}
-function stopGreeting(){if(!greetingActive)return;greetingActive=false;greetingEpoch++;if(greetingAudio){greetingAudio.onended=null;greetingAudio.onerror=null;greetingAudio.pause();greetingAudio=null;}if(window.speechSynthesis)speechSynthesis.cancel();welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';sendEvent('ace-widget-greeting-end')}
+function stopGreeting(){if(!greetingActive)return;greetingActive=false;greetingEpoch++;if(greetingAudio){greetingAudio.onended=null;greetingAudio.onerror=null;greetingAudio.pause();greetingAudio=null,welcomePlayedThisPage=false;}if(window.speechSynthesis)speechSynthesis.cancel();welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';sendEvent('ace-widget-greeting-end')}
 function showChat(){welcome.hidden=true;workspace.hidden=false;$('reset').hidden=false;document.body.classList.add('active')}
 function begin(prompt='',voice=false){rememberWelcome();stopGreeting();showChat();if(ownerQa){attempt=0;if(voice)status.textContent='Opening microphone…';}pending={prompt,voice};forward()}
 function greetAndTalk(){
  if(greetingActive){stopGreeting();begin('',true);return}
- if(greetingPlayed){begin('',true);return}
- rememberWelcome();greetingActive=true;const epoch=++greetingEpoch;welcomeOrb.dataset.state='speaking';tap.textContent='ACE is speaking… Tap to skip';sendEvent('ace-widget-greeting-start');
+ if(greetingPlayed&&(!ownerGoogleVoice||welcomePlayedThisPage)){begin('',true);return}
+ const returning=ownerGoogleVoice&&greetingPlayed;welcomePlayedThisPage=true;rememberWelcome();greetingActive=true;const epoch=++greetingEpoch;welcomeOrb.dataset.state='speaking';tap.textContent='ACE is speaking… Tap to skip';sendEvent('ace-widget-greeting-start');
  let fallbackStarted=false;
  const finish=()=>{if(greetingActive&&epoch===greetingEpoch){stopGreeting();begin('',true)}};
  const fallback=()=>{
@@ -28,7 +28,7 @@ function greetAndTalk(){
  // The original, byte-identical cached Jeremy introduction from protected v57.
  // Loaded only when a visitor taps. No voice provider call, token or credits.
  try{
-  const a=new Audio(WELCOME_AUDIO);greetingAudio=a;a.preload='auto';a.onended=finish;a.onerror=fallback;
+  const a=new Audio(WELCOME_AUDIO+(returning?'?welcome=returning':''));greetingAudio=a;a.preload='auto';a.onended=finish;a.onerror=fallback;
   Promise.resolve(a.play()).catch(fallback);
  }catch{fallback()}
 }
@@ -80,7 +80,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&greetingAc
 function normalizeOwnerStreet(raw){
  if(typeof raw!=='string'||raw.length>180)return '';
  const s=raw.split(',')[0].trim().toLowerCase().replace(/\./g,'').replace(/\s+/g,' ');
- if(!/^[1-9]\d{0,7}\s+/.test(s)||!/^[a-z0-9#'’ -]+$/.test(s))return '';
+ if(!/^[a-z0-9#'’ -]+$/.test(s)||!/(?:street|st|drive|dr|road|rd|avenue|ave|lane|ln|court|ct|circle|cir|way|place|pl|trail|trl|boulevard|blvd|terrace|ter|parkway|pkwy)(?:\s+(?:n|s|e|w|north|south|east|west))?(?:\s+(?:unit|apt|#)\s*[a-z0-9-]+)?$/i.test(s))return '';
  const aliases={north:'n',south:'s',east:'e',west:'w',street:'st',drive:'dr',road:'rd',avenue:'ave',lane:'ln',court:'ct',circle:'cir',place:'pl',trail:'trl',boulevard:'blvd',terrace:'ter',parkway:'pkwy',apartment:'unit',apt:'unit'};
  return s.replace(/#\s*/g,'unit ').split(' ').map(x=>aliases[x]||x).join(' ');
 }
@@ -89,7 +89,16 @@ function ownerHomesLink(uri){
  const ids=uri.searchParams.getAll('listing');
  return ids.length===1&&/^\d{20,32}$/.test(ids[0])?ids[0]:null;
 }
-let ownerShowingLastReference="";
+function matchesOwnerStreet(address,requested){
+ const norm=normalizeOwnerStreet(address);if(!norm||!requested)return false;
+ if(/^[1-9]\d{0,7}\s/.test(requested))return norm===requested;
+ // Street-only references are permissible only if one displayed card matches
+ // exactly, after removing a house number and optional directional prefix.
+ const strip=x=>x.replace(/^\d+\s+/,'').replace(/^(?:n|s|e|w)\s+/,'').replace(/\s+(?:n|s|e|w)$/,'');
+ return strip(norm)===strip(requested);
+}
+let ownerShowingLastReference="",ownerShowingFormKey="";
+
 function ownerShowingOpen(nonce,reference){
  if(!ownerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9)return;
  if(reference!==undefined&&(typeof reference!=='string'||reference.length>120))return;
@@ -101,7 +110,7 @@ function ownerShowingOpen(nonce,reference){
    const one=(key,value)=>u.searchParams.getAll(key).length===1&&u.searchParams.get(key)===value;
    const ids=u.searchParams.getAll('listing');
    let selected=null,returnTo=null;
-   if(u.origin===location.origin&&u.pathname==='/ask-ace/showing'&&one('embed','ace')&&ids.length===1&&/^\d{20,32}$/.test(ids[0]))status=!requested||requested===ownerShowingLastReference?'already':'not_found';
+   if(u.origin===location.origin&&u.pathname==='/ask-ace/showing'&&one('embed','ace')&&ids.length===1&&/^\d{20,32}$/.test(ids[0])){status=!requested||requested===ownerShowingLastReference?'already':'not_found';if(status==='already')ownerShowingFormKey=ids[0];}
    else if(u.origin===location.origin&&u.pathname==='/homes'&&one('embed','ace')&&one('qa','1')){
     // Verify the actual live document is the expected same-origin URL. Read
     // ONLY card address/anchor (or selected detail address), never full DOM.
@@ -109,13 +118,13 @@ function ownerShowingOpen(nonce,reference){
     if(!doc||new URL(doc.URL).href!==u.href)throw Error('unverified frame');
     if(ownerHomesLink(u)){
      const detailAddress=doc.querySelector('article.detail #overview p.address')?.textContent;
-     if(!requested||normalizeOwnerStreet(detailAddress)===requested){selected=ids[0];returnTo=u.pathname+u.search;}
+     if(!requested||matchesOwnerStreet(detailAddress,requested)){selected=ids[0];returnTo=u.pathname+u.search;}
      else status='not_found';
     }else if(ids.length===0&&requested){
      const matches=[];
      for(const a of doc.querySelectorAll('article.card > a.propertyLink')){
       const href=a.getAttribute('href'),address=a.querySelector('p')?.textContent;
-      if(normalizeOwnerStreet(address)!==requested||!href)continue;
+      if(!matchesOwnerStreet(address,requested)||!href)continue;
       const url=new URL(href,u),key=ownerHomesLink(url);
       if(key)matches.push({key,path:url.pathname+url.search});
      }
@@ -124,7 +133,7 @@ function ownerShowingOpen(nonce,reference){
     }
     if(selected){
      f.src='/ask-ace/showing?listing='+encodeURIComponent(selected)+'&embed=ace&returnTo='+encodeURIComponent(returnTo);
-     ownerShowingLastReference=requested;status='opened';$('resultSummary').textContent='Private showing request · not confirmed';
+     ownerShowingLastReference=requested;ownerShowingFormKey=selected;status='opened';$('resultSummary').textContent='Private showing request · not confirmed';
      if(window.matchMedia('(max-width:720px)').matches)results.scrollIntoView({block:'start',behavior:'smooth'});
     }
    }
@@ -132,9 +141,34 @@ function ownerShowingOpen(nonce,reference){
  }
  sendEvent('ace-widget-owner-showing-result',{nonce,status});
 }
+// Local same-origin form bridge. Never send listing/contact details to the AI.
+// Only an explicit reviewed user request can submit; the existing server still
+// validates the signed ticket, consent, test contact and representation.
+function ownerShowingFill(nonce,fields,submit,attempt=0){
+ if(!ownerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9||!fields||typeof fields!=='object'||Array.isArray(fields)||Object.keys(fields).some(k=>!['date','time','representation','name','contact','phone'].includes(k)))return;
+ const valid={date:v=>/^\d{4}-\d{2}-\d{2}$/.test(v),time:v=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v),representation:v=>['unrepresented','unsure'].includes(v),name:v=>/^[\p{L}][\p{L}'’. -]{1,90}$/u.test(v),contact:v=>['email','call','text'].includes(v),phone:v=>/^20255501\d{2}$/.test(v)};
+ if(Object.entries(fields).some(([k,v])=>typeof v!=='string'||!valid[k](v)))return;
+ const reply=status=>sendEvent('ace-widget-owner-showing-fill-result',{nonce,status});
+ try{
+  const f=$('homesFrame'),u=new URL(f.contentWindow.location.href);
+  if(u.origin!==location.origin||u.pathname!=='/ask-ace/showing'||u.searchParams.get('embed')!=='ace'||u.searchParams.getAll('listing').length!==1||u.searchParams.get('listing')!==ownerShowingFormKey)throw Error('wrong form');
+  const doc=f.contentDocument,form=doc?.getElementById?.('showingForm');
+  if(!form||new URL(doc.URL).href!==u.href){if(attempt<25){setTimeout(()=>ownerShowingFill(nonce,fields,submit,attempt+1),180);return;}throw Error('form not ready');}
+  if(form.querySelector('[name=listing]')?.value!==ownerShowingFormKey)throw Error('wrong listing');
+  for(const [k,v] of Object.entries(fields)){const input=form.querySelector('[name='+k+']');if(!input)throw Error('field missing');input.value=v;input.dispatchEvent(new Event('change',{bubbles:true}));if(input.value!==v)throw Error('field rejected');}
+  if(!submit){reply('filled');return;}
+  const consent=form.querySelector('[name=consent]'),rep=form.querySelector('[name=representation]'),email=form.querySelector('[name=email]');
+  if(!consent||!rep||!['unrepresented','unsure'].includes(rep.value)||email?.value!=='nigeltest@example.invalid'||!fields.date||!fields.time||!fields.name||!fields.contact||!fields.representation)throw Error('not complete');
+  consent.checked=true;if(!form.checkValidity()){consent.checked=false;throw Error('invalid form');}
+  let sent=false;
+  const onload=()=>{if(sent)return;sent=true;try{const page=f.contentDocument;const header=page?.querySelector('h1')?.textContent?.trim();if(header==='Test showing request recorded')reply('recorded');else if(header==='Showing-request preview')reply('preview');else reply('not_confirmed');}catch{reply('not_confirmed');}};
+  f.addEventListener('load',onload,{once:true});form.requestSubmit();
+ }catch{reply('not_ready');}
+}
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
  if(e.data?.type==='ace-widget-owner-showing-open'){ownerShowingOpen(e.data.nonce,e.data.reference);return;}
+ if(e.data?.type==='ace-widget-owner-showing-fill'){ownerShowingFill(e.data.nonce,e.data.fields,e.data.submit===true);return;}
  if(e.data?.type==='ace-widget-cancel-greeting'){stopGreeting();return}
  if(e.data?.type!=='ace-widget-idx-link')return;
  const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;

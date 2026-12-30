@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import {apiResponse} from "../../../../../lib/ace-full/public-gates";
-import {allowedOwnerSpeech,ownerVoiceEnabled,takeOwnerSpeech,renderOwnerSpeech,WELCOME} from "../../../../../lib/ace-full/owner-voice";
+import {allowedOwnerSpeech,ownerVoiceEnabled,takeOwnerSpeech,renderOwnerSpeech,WELCOME,RETURN_WELCOME} from "../../../../../lib/ace-full/owner-voice";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export async function POST(req:NextRequest){
@@ -19,6 +19,7 @@ export async function POST(req:NextRequest){
 
 export async function GET(req:NextRequest){
  if(!ownerVoiceEnabled(req)||req.headers.get("sec-fetch-site")!=="same-origin")return apiResponse({error:"Private voice not available."},403);
- if(!takeOwnerSpeech(req,WELCOME))return apiResponse({error:"Voice test limit reached."},429);
- try{return await renderOwnerSpeech(WELCOME);}catch{return apiResponse({error:"Voice unavailable."},503)}
+ const welcome=req.nextUrl.searchParams.get("welcome")==="returning"?RETURN_WELCOME:WELCOME;
+ if(!takeOwnerSpeech(req,welcome))return apiResponse({error:"Voice test limit reached."},429);
+ try{return await renderOwnerSpeech(welcome);}catch{return apiResponse({error:"Voice unavailable."},503)}
 }

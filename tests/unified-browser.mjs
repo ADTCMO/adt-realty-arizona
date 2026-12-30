@@ -78,3 +78,9 @@ let courtesy2=await g.ask('Okay.');assert.match(courtesy2,/Of course/);assert.eq
 g.plans.push({reply:'Escrow starts and deadlines are tracked.',action:'answer',goal:'seller',pending:'none',cards:[]});await g.ask('I need to understand what happens after I accept an offer.');
 assert.equal(g.modelCalls.length,1);assert.equal(vm.runInContext('sellerLookup.stage',g.c),null);
 console.log('Actual RPR-offer refusal pattern and subsequent courtesy stay closed; new question reaches AI.');
+const coBorrowerBrowser=fake();await new Promise(r=>setImmediate(r));
+coBorrowerBrowser.plans.push({reply:'Add the other borrower privately.',action:'affordability',goal:'buyer',pending:'none',worksheetMode:'combined',cards:[]});
+const cbReply=await coBorrowerBrowser.ask('The calculator didn’t include my partner’s income or their car payment. Does that change what I should do?');
+assert.match(cbReply,/Add co-borrower and recalculate/);
+assert.doesNotMatch(JSON.stringify(coBorrowerBrowser.modelCalls),/coIncome|coDebt/);
+console.log('Owner-only combined worksheet button rendered; no co-borrower values sent.');

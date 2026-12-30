@@ -792,7 +792,7 @@ async function askUnified(t){
    if(routeBuyerPayment(t)||routeBuyerPayment('Estimate my payment')){rememberUnifiedTurn(t,'Opened the local payment calculator. Private calculation inputs are not shared.');return true;}
   }
   if(a.action==='affordability'){
-   sellerTurn(t);sellerReply(a.reply,{render:box=>localDtiCard(box,{housing:buyerProfile.monthly??null})});rememberUnifiedTurn(t,a.reply);return true;
+   sellerTurn(t);sellerReply(a.reply,{render:box=>localDtiCard(box,{housing:buyerProfile.monthly??null,mode:a.worksheetMode==='combined'?'combined':undefined})});rememberUnifiedTurn(t,a.reply);return true;
   }
   if(a.action==='showing'){
    if(buyerProfile.represented===true){sellerTurn(t);const reply='Since you already have an agent, ask them to arrange the showing. Nothing is booked here.';sellerReply(reply);rememberUnifiedTurn(t,reply);return true;}

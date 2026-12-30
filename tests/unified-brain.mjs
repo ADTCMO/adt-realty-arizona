@@ -37,3 +37,14 @@ const mixed=unifiedInput({prompt:'Please do, and keep it single story.',profile:
 const m=await unifiedConverse('mock',mixed,async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:"I can help with that.",action:'answer',goal:'buyer',pending:'none'})}}]})}));
 assert.equal(m.action,'search');assert.deepEqual(m.cards[0].criteria,{city:'Chandler',min:475000,max:525000,story:1});
 console.log('Confirmed mixed affirmative with new search criteria.');
+const wrongAction=async (prompt,reply,conversationState={goal:'general',pending:'none'})=>unifiedConverse('mock',unifiedInput({prompt,conversationState}),async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply,action:'answer',goal:'general',pending:'none'})}}]})}));
+const worth=await wrongAction("I'd like to know what my home might be worth.","Tell me your neighborhood.");
+assert.equal(worth.action,'valuation');assert.match(worth.reply,/address/);
+const sign=await wrongAction("I like a home, but why do I need to sign anything to see it?","Signing clarifies our working relationship.");
+assert.match(sign.reply,/written buyer agreement/);assert.match(sign.reply,/before touring|before.*tour/);assert.match(sign.reply,/open house/);
+const roof=await wrongAction('Could my roof upgrade change what my home is worth?','Condition and improvements can influence the value.');assert.equal(roof.action,'answer');
+const cmaObjection=await wrongAction('Why is what my home is worth different in your CMA?','Compare the recent sales.');assert.equal(cmaObjection.action,'answer');
+console.log('Four new valuation and verified showing disclosure guard tests passed.');
+const unsupported=await wrongAction('Show homes in Tucson.','Could you share your price range?',{goal:'buyer',pending:'none'});
+assert.equal(unsupported.action,'answer');assert.match(unsupported.reply,/not|supported|currently|available/i);assert.equal(unsupported.cards.length,0);
+console.log('Verified unsupported-city tool boundary even on generic model answer.');

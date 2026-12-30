@@ -1165,7 +1165,7 @@ function stopHandsFree(message='Hands-free conversation off.'){
 }
 function ownerVoiceText(text,opts={}){
  const raw=String(text||'').trim();
- if(!opts.privateAddress&&(OWNER_VOICE_PHRASES.has(raw)||raw==="Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"))return {text:raw};
+ if(!opts.privateAddress&&(OWNER_VOICE_PHRASES.has(raw)||/^I heard (?:a home price range of \$[\d,]+ to \$[\d,]+|a home price (?:minimum|maximum) of \$[\d,]+)\. Is that correct\?$/.test(raw)||[SPOKEN_BUDGET_CLARIFY,SPOKEN_BUDGET_CANCEL,SPOKEN_BUDGET_SEARCH].includes(raw)||raw==="Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"))return {text:raw};
  const clean=raw.replace(/\*\*/g,'').replace(/https?:\/\/\S+/g,'source available on screen').trim();
  if(!opts.privateAddress&&typeof opts.voiceTicket==='string'&&clean.length<=700)return {text:clean,ticket:opts.voiceTicket};
  if(opts.spokenFallback&&OWNER_VOICE_PHRASES.has(opts.spokenFallback))return {text:opts.spokenFallback};
@@ -1215,6 +1215,63 @@ async function speakAce(text,opts={}){
  speechSynthesis.speak(u);
  }catch{if(isCall)stopHandsFree('Voice playback unavailable. You can type instead.');}
 }
+// Spoken-only price confirmation. Never let a clipped transcript update a live
+// home search. No seller address, showing time, room count or payment is routed here.
+let spokenBudgetDraft=null,spokenBudgetRetry=false;
+const SPOKEN_BUDGET_CLARIFY="I didn’t catch the full price. Please say the complete range, including thousand or million.";
+const SPOKEN_BUDGET_CANCEL="No problem. I’ll leave your previous search unchanged.";
+const SPOKEN_BUDGET_SEARCH="Would you like me to show you matching homes now?";
+function spokenBudgetContext(text=''){
+ if(!unifiedMode||typeof buyerProfile==='undefined'||typeof unifiedConversation==='undefined'||sellerLookup.stage||state.paymentPlan?.active||state.showingDraft?.active)return false;
+ if(/\b(?:mortgage|payment|per month|monthly|down payment|income|salary|showing|tour|appointment|a\.?m\.?|p\.?m\.?|bedrooms?|bathrooms?|garage|sq\.?\s*ft|square feet|year built)\b/i.test(text)&&!/\b(?:budget|price range|between|from)\b/i.test(text))return false;
+ const prior=buyerProfile.preferences||{},last=dialogue.at(-1)?.content||'';
+ return Boolean(spokenBudgetDraft||spokenBudgetRetry||(['buyer','both'].includes(unifiedConversation.goal)&&(prior.city||prior.area||/\bbudget|price range\b/i.test(last)))||/\b(?:buy|homes?|houses?|listings?)\b/i.test(text)&&/\b(?:budget|price range|between|under|from)\b/i.test(text));
+}
+function spokenBudgetDecision(raw,prior={},previous='',awaiting=false){
+ const idx=globalThis.ACE_IDX_LINK,t=String(raw||'').trim();
+ if(!idx||!t)return null;
+ if(/\b(?:per month|monthly|down payment|mortgage|interest rate|showing|appointment|tour|a\.?m\.?|p\.?m\.?|year built|square feet|sq\.?\s*ft|income|salary)\b/i.test(t))return null;
+ const roomOnly=/\b(?:bedrooms?|beds?|bathrooms?|baths?|garage|story|stories|levels?)\b/i.test(t)&&!/\b(?:budget|price range|between|from|under|over)\b|\$/i.test(t);
+ if(roomOnly)return null;
+ const explicit=/\b(?:budget|price range|price cap|maximum price|minimum price)\b|\b(?:between|from|under|below|up to|at least|over)\s+(?:\$|\d)/i.test(t);
+ const numericOnly=/^(?:no[, ]+|actually[, ]+|yeah[, ]+|yes[, ]+)?(?:\$?\d[\d,.: ]*(?:(?:to|and|[-–])\s*\$?\d[\d,.: ]*)?(?:thousand|million|k|m)?|thousand|million)[.!? ]*$/i.test(t);
+ const priceQuestion=/\b(?:price range|budget|price point|how much.*(?:spend|pay))\b/i.test(previous)&&/\?/.test(previous);
+ if(!explicit&&!numericOnly&&!/\$[\d,]+/.test(t))return null;
+ if(!explicit&&!priceQuestion&&!awaiting&&!/\d{2,}\s*(?:to|and|[-–])|\$|\d{4,}|thousand|million/i.test(t))return null;
+ if(/[,.:]\s*$/.test(t)||/\b(?:to|and|from|between|dollars?)\s*$/i.test(t)||/^\s*(?:thousand|million)\s*$/i.test(t))return {issue:true};
+ const cooked=idx.ownerSearchPriceText(t,prior,priceQuestion?previous:'What price range are you comfortable with?');
+ const normalized=idx.contextualPriceText(cooked,prior,priceQuestion?previous:'What price range are you comfortable with?');
+ const a=idx.advancedExtract(normalized),p=idx.priceBounds(a.remaining);
+ if(p.issue||p.criteria.min===undefined&&p.criteria.max===undefined)return {issue:true};
+ if(p.criteria.min!==undefined&&p.criteria.max!==undefined&&p.criteria.min>p.criteria.max)return {issue:true};
+ const all=idx.mergeCriteria(prior,normalized,idx.extract(normalized));
+ if(all.min!==undefined&&all.max!==undefined&&all.min>all.max)return {issue:true};
+ const price=p.criteria,phrase=price.min!==undefined&&price.max!==undefined?'a home price range of '+money(price.min)+' to '+money(price.max):price.max!==undefined?'a home price maximum of '+money(price.max):'a home price minimum of '+money(price.min);
+ return {criteria:all,phrase:'I heard '+phrase+'. Is that correct?',direct:/\b(?:show me|show us|pull up|list homes|see homes|browse homes|find me)\b/i.test(t)};
+}
+function routeSpokenBudget(text){
+ if(!spokenBudgetContext(text)){spokenBudgetDraft=null;spokenBudgetRetry=false;return false;}
+ const idx=globalThis.ACE_IDX_LINK,prior=buyerProfile.preferences||{},prev=dialogue.at(-1)?.content||'';
+ if(spokenBudgetDraft&&(idx.ownerSearchConfirmation(text)||/^(?:(?:yeah|yes|yep|okay|ok|sure)[,. ]+)?(?:that sounds good|that(?:'s|’s| is) (?:right|correct|good|fine|perfect)|that would be great|that works|looks good|correct|right|exactly|perfect)[.!?, ]*$/i.test(text))){
+  const d=spokenBudgetDraft;spokenBudgetDraft=null;spokenBudgetRetry=false;sellerTurn(text);
+  buyerProfile.preferences=d.criteria;buyerProfile.pausedSearch=false;unifiedConversation={...unifiedConversation,goal:'buyer',pending:'none'};
+  if((state.idxPrepared||d.direct)&&d.criteria.city){sellerReply(idx.embeddedReply,{render:box=>renderIdxLink(box,d.criteria)});unifiedConversation.searchPrepared=true;return true;}
+  if(!d.criteria.city){sellerReply('What city are you thinking?');return true;}
+  state.idxPendingSearch={...d.criteria};unifiedConversation.pending='search';sellerReply(SPOKEN_BUDGET_SEARCH);return true;
+ }
+ if(spokenBudgetDraft&&/^(?:no|nope|not right|incorrect|wrong)[.!? ]*$/i.test(text)){spokenBudgetDraft=null;spokenBudgetRetry=true;sellerTurn(text);sellerReply(SPOKEN_BUDGET_CLARIFY);return true;}
+ if((spokenBudgetDraft||spokenBudgetRetry)&&/^(?:never mind|cancel|stop|forget it)[.!? ]*$/i.test(text)){spokenBudgetDraft=null;spokenBudgetRetry=false;sellerTurn(text);sellerReply(SPOKEN_BUDGET_CANCEL);return true;}
+ const d=spokenBudgetDecision(text,prior,prev,Boolean(spokenBudgetDraft||spokenBudgetRetry));
+ if(!d){spokenBudgetDraft=null;spokenBudgetRetry=false;return false;}
+ sellerTurn(text);state.idxPendingSearch=null;unifiedConversation.pending='none';
+ if(d.issue){spokenBudgetDraft=null;spokenBudgetRetry=true;sellerReply(SPOKEN_BUDGET_CLARIFY);return true;}
+ spokenBudgetDraft=d;spokenBudgetRetry=false;sellerReply(d.phrase);return true;
+}
+function spokenBudgetPause(text,base){
+ if(!unifiedMode)return base;
+ return spokenBudgetContext(text)&&(/\d|budget|price|thousand|million/i.test(text)||spokenBudgetDraft||spokenBudgetRetry)?Math.max(base,2800):base;
+}
+
 // Give detailed seller answers a longer silence window; recognize multiple final segments.
 // Mobile browsers may stop a recognition session on their own. Keep its partial turn,
 // reopen the microphone during the grace period, then submit just once after silence.
@@ -1231,6 +1288,7 @@ function finishHandsFreeTurn(epoch,text){
  text=String(text||'').trim();q('prompt').value='';
  if(!text){listenHandsFree(epoch);return;}
  if(/^(?:stop(?: listening| conversation)?|end voice|goodbye|bye)[.! ]*$/i.test(text)){stopHandsFree();return;}
+ if(routeSpokenBudget(text))return;
  ask(text);
 }
 function listenHandsFree(epoch){
@@ -1247,7 +1305,7 @@ function listenHandsFree(epoch){
   function scheduleFinish(){
    clearTimeout(hfSettleTimer);hfSettleTimer=null;
    if(!valid()||!total())return;
-   const left=Math.max(0,pause-(Date.now()-hfLastSpeechAt));
+   const left=Math.max(0,spokenBudgetPause(total(),pause)-(Date.now()-hfLastSpeechAt));
    hfSettleTimer=setTimeout(()=>{if(!valid())return;stopping=true;try{rec.stop();}catch{finishHandsFreeTurn(epoch,total());return;}
     // Some browsers never deliver onend after stop. Finalize only this recognition, once.
     hfSettleTimer=setTimeout(()=>{if(valid())finishHandsFreeTurn(epoch,total());},unifiedMode?500:1000);
@@ -1256,7 +1314,7 @@ function listenHandsFree(epoch){
   function completeOrResume(){
    if(!valid())return;const t=total();ended=true;hfRec=null;clearTimeout(hfTimer);clearTimeout(hfSettleTimer);hfSettleTimer=null;
    if(t){hfCarry=t;if(!hfLastSpeechAt)hfLastSpeechAt=Date.now();
-    if(stopping||Date.now()-hfLastSpeechAt>=pause){finishHandsFreeTurn(epoch,t);return;}
+    if(stopping||Date.now()-hfLastSpeechAt>=spokenBudgetPause(t,pause)){finishHandsFreeTurn(epoch,t);return;}
     q('prompt').value=t;q('voiceStatus').textContent='Still listening… take your time.';
     setTimeout(()=>{if(handsFree&&epoch===hfEpoch&&!hfRec)listenHandsFree(epoch);},40);return;
    }

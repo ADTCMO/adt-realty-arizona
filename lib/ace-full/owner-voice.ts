@@ -4,7 +4,7 @@ import { authorizedAceCookie,PRIVATE_ACE_COOKIE,type PrivateEnv } from "../idx-s
 import { modelStatus,privateText } from "./public-gates";
 import phrases from "./owner-voice-phrases.json";
 export const VOICE="en-US-Wavenet-J";
-export const WELCOME="Hi, I’m ACE with A D T Realty Arizona. Ask me anything about real estate. Looking to buy? You can search for homes here. Thinking of selling? We can help you understand your home’s value. Or just ask your real estate question, and I’ll do my best to answer.";
+export const WELCOME="Hi, I’m ACE with ADT Realty Arizona. Ask me anything about real estate. Looking to buy? You can search for homes here. Thinking of selling? We can help you understand your home’s value. Or just ask your real estate question, and I’ll do my best to answer.";
 const PROJECT="brave-drive-519322-e0";
 const SERVICE="ace-private-tts@"+PROJECT+".iam.gserviceaccount.com";
 const PROVIDER="iam.googleapis.com/projects/415062955031/locations/global/workloadIdentityPools/ace-vercel/providers/ace-production";
@@ -15,6 +15,14 @@ export function ownerVoiceSelected(){return process.env.ACE_OWNER_GOOGLE_VOICE_E
 
 const FIXED=new Set([...phrases,WELCOME,"Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"]);
 const MAX=700, TTL=120_000;
+const AMOUNT="\\$[1-9]\\d{0,2}(?:,\\d{3}){1,2}";
+const budgetSpeech=new RegExp("^I heard "+ "(?:a home price range of "+AMOUNT+" to "+AMOUNT+"|a home price maximum of "+AMOUNT+"|a home price minimum of "+AMOUNT+")\\. Is that correct\\?$");
+const isBudgetSpeech=(text:string)=>budgetSpeech.test(text)&&[...text.matchAll(/\$[\d,]+/g)].every(m=>{const v=Number(m[0].replace(/[$,]/g,""));return Number.isInteger(v)&&v>=50000&&v<=25000000;});
+export function pronunciation(text:string){
+ const escaped=text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
+ return "<speak>"+escaped.replace(/\b(?:ADT|A D T|Ay Dee Tee)\b/gi,'<sub alias="Ay Dee Tee">ADT</sub>')+"</speak>";
+}
+
 const sessions=new Map<string,{count:number,chars:number,until:number}>();
 export function ownerVoiceEnabled(req:NextRequest){
  return modelStatus(req)&&process.env.ACE_UNIFIED_OWNER_QA_ENABLED==="1"&&ownerVoiceSelected()&&Date.now()<Math.min(Date.parse(process.env.ACE_OWNER_GOOGLE_VOICE_EXPIRES_AT||""),Date.parse("2027-03-31T00:00:00Z"))&&authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
@@ -34,7 +42,7 @@ export function allowedOwnerSpeech(req:NextRequest,body:unknown){
  if(!ownerVoiceEnabled(req)||!body||typeof body!=="object")return null;
  const {text,ticket}=body as {text?:unknown,ticket?:unknown};
  if(typeof text!=="string"||text.length>MAX||!text.trim())return null;
- if(FIXED.has(text))return text;
+ if(FIXED.has(text)||isBudgetSpeech(text))return text;
  if(!safeModelReply(text)||typeof ticket!=="string")return null;
  const [exp,sig,...extra]=ticket.split(".");
  const n=Number(exp);if(extra.length||!/^\d{13}$/.test(exp)||n<=Date.now()||n>Date.now()+TTL||!sig)return null;
@@ -75,7 +83,7 @@ export async function renderOwnerSpeech(text:string,base:typeof fetch=fetch,iden
  const token=await accessToken(base,identity);
  const result=await base("https://texttospeech.googleapis.com/v1/text:synthesize",{
   method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,"x-goog-user-project":PROJECT},
-  body:JSON.stringify({input:{text:text.replace(/\bADT\b/g,"A D T")},voice:{languageCode:"en-US",name:VOICE},audioConfig:{audioEncoding:"MP3",speakingRate:1.05}}),
+  body:JSON.stringify({input:{ssml:pronunciation(text)},voice:{languageCode:"en-US",name:VOICE},audioConfig:{audioEncoding:"MP3",speakingRate:0.99,pitch:-0.2}}),
   cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)
  });
  if(!result.ok)throw Error("Voice unavailable");

@@ -4,7 +4,7 @@ import {submitCma,validateCma} from "../../../../../lib/ace-cma-qa";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const res=(b:Record<string,unknown>,status=200)=>Response.json(b,{status,headers:{"Cache-Control":"private, no-store, max-age=0","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex,nofollow,noarchive","Referrer-Policy":"no-referrer"}});
-function auth(r:NextRequest){return authorizedAceCookie(r.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",r.nextUrl.origin,r.headers.get("host")||"",process.env,Date.now());}
+function auth(r:NextRequest){return authorizedAceCookie(r.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",r.nextUrl.origin,r.headers.get("host")||"",{VERCEL_ENV:process.env.VERCEL_ENV,IDX_LIVE_ENABLED:process.env.IDX_LIVE_ENABLED,IDX_HOSTING_CONFIRMED:process.env.IDX_HOSTING_CONFIRMED,IDX_PRIVATE_PREVIEW_ENABLED:process.env.IDX_PRIVATE_PREVIEW_ENABLED,IDX_PREVIEW_PASSWORD:process.env.IDX_PREVIEW_PASSWORD,IDX_PRIVATE_EXPIRES_AT:process.env.IDX_PRIVATE_EXPIRES_AT},Date.now());}
 function enabled(){return process.env.ACE_CMA_QA_DELIVERY==="1"&&typeof process.env.ACE_QA_CMA_BRIDGE_SECRET==="string"&&process.env.ACE_QA_CMA_BRIDGE_SECRET.length>=32;}
 export async function GET(req:NextRequest){
  if(!auth(req))return res({enabled:false},404);

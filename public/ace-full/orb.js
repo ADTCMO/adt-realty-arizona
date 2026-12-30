@@ -66,14 +66,35 @@ $('mobileExpandChat').addEventListener('change',()=>{
 });
 
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&greetingActive)stopGreeting()});
+function ownerShowingOpen(nonce){
+ if(!ownerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9)return;
+ let status='select';
+ // Read only the actual current URL (not the static src attribute and never DOM).
+ if(!results.hidden){
+  try{
+   const f=$('homesFrame'),u=new URL(f.contentWindow.location.href);
+   const one=(key,value)=>u.searchParams.getAll(key).length===1&&u.searchParams.get(key)===value;
+   const ids=u.searchParams.getAll('listing');
+   if(u.origin===location.origin&&u.pathname==='/ask-ace/showing'&&one('embed','ace')&&ids.length===1&&/^\d{20,32}$/.test(ids[0]))status='already';
+   else if(u.origin===location.origin&&u.pathname==='/homes'&&one('embed','ace')&&one('qa','1')&&ids.length===1&&/^\d{20,32}$/.test(ids[0])){
+    const path='/ask-ace/showing?listing='+encodeURIComponent(ids[0])+'&embed=ace&returnTo='+encodeURIComponent(u.pathname+u.search);
+    f.src=path;status='opened';
+    $('resultSummary').textContent='Private showing request · not confirmed';
+    if(window.matchMedia('(max-width:720px)').matches)results.scrollIntoView({block:'start',behavior:'smooth'});
+   }
+  }catch{/* Opaque, navigating, or foreign frame: no selection verified. */}
+ }
+ sendEvent('ace-widget-owner-showing-result',{nonce,status});
+}
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
+ if(e.data?.type==='ace-widget-owner-showing-open'){ownerShowingOpen(e.data.nonce);return;}
  if(e.data?.type==='ace-widget-cancel-greeting'){stopGreeting();return}
  if(e.data?.type!=='ace-widget-idx-link')return;
  const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
  const u=new URL(r.url);if(u.origin!==location.origin||u.pathname!=='/homes')return;
  u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');$('homesFrame').src=u.pathname+u.search;
- // Never read the listings iframe. Sandbox gives it an opaque origin.
+ // Public listings iframe stays opaque; private selection reads only its URL.
  $('resultSummary').textContent='Live ARMLS results on ADT Realty Arizona';const first=results.hidden;results.hidden=false;workspace.classList.add('has-results');document.body.classList.add('results-active');if(first&&!window.matchMedia('(max-width:720px)').matches)results.scrollIntoView({block:'start',behavior:'smooth'});
 });
 
@@ -103,3 +124,4 @@ window.addEventListener('message',async e=>{
  try{const r=await fetch('/api/leads',{method:'POST',body,credentials:'same-origin',redirect:'error'});const j=await r.json().catch(()=>null);reply(r.status,r.ok&&j?.ok===true);}
  catch{reply(503)}finally{idxInquiryInFlight=false}
 });
+

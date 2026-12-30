@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import fs from 'node:fs';
+const read=n=>{for(const dir of ['../public/ace-full/','../../ace-buyer-clock-candidate/public/ace-full/','../../ace-full-brokerage-candidate/public/ace-full/']){const p=new URL(dir+n,import.meta.url);if(fs.existsSync(p))return fs.readFileSync(p,'utf8')}throw Error(n)};
+const origin='https://www.adtrealtyaz.com',key='20261229000000000000000000';
+function fake({owner=true}={}){
+ const models=[],plans=[],events=[],frames=[],chatListeners=[],parentListeners=[],timers=[];
+ function el(tag='div'){
+  return {tagName:tag.toUpperCase(),textContent:'',value:'',children:[],style:{},dataset:{},hidden:false,classList:{add(){},remove(){},contains(){return false}},append(...v){this.children.push(...v)},replaceChildren(...v){this.children=v},querySelector(){return el('button')},setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},scrollTo(){},scrollIntoView(){},matches(){},showModal(){},close(){},getBoundingClientRect(){return {top:0,bottom:0,height:0}},get lastElementChild(){return this.children.at(-1)}};
+ }
+ function doc(){const nodes=new Map();const node=id=>{if(!nodes.has(id))nodes.set(id,el());return nodes.get(id)};return {body:el('body'),getElementById:node,createElement:el,querySelectorAll:()=>[],addEventListener(){},hidden:false}}
+ const parentDoc=doc(),chatDoc=doc(),homesFrame=parentDoc.getElementById('homesFrame'),aceFrame=parentDoc.getElementById('aceFrame');
+ parentDoc.body.dataset.ownerQa=owner?'1':'0';parentDoc.getElementById('results').hidden=true;
+ const homesWindow={location:{href:'about:blank'}};
+ homesFrame.contentWindow=homesWindow;Object.defineProperty(homesFrame,'src',{get(){return homesWindow.location.href},set(v){frames.push(v);homesWindow.location.href=new URL(v,origin).href}});
+ const parent={postMessage(data,target){events.push({direction:'chat-parent',data,target});for(const cb of parentListeners)cb({origin,source:aceWindow,data})}};
+ const aceWindow={postMessage(data,target){events.push({direction:'parent-chat',data,target});for(const cb of chatListeners)cb({origin,source:parent,data})}};
+ aceFrame.contentWindow=aceWindow;aceFrame.contentDocument=chatDoc;
+ const c={document:chatDoc,location:{origin,search:'?widget=1'},window:null,parent,globalThis:null,URL,URLSearchParams,Intl,Number,Date,Math,performance:{now:()=>0},crypto:{randomUUID:()=> 'test-uuid'},fetch:async (url,opts)=>{if(opts?.method==='POST'){let body=JSON.parse(opts.body);models.push({url,...body});if(url!='/ask-ace/full/api/chat')throw Error('Unexpected mutation '+url);const plan=plans.shift();if(!plan)throw Error('Unexpected model request '+url);return {ok:true,json:async()=>plan}}return {ok:true,json:async()=>({enabled:url.includes('cma-demo')?owner:true,unified:true})}},requestAnimationFrame(){},setTimeout(fn){timers.push(fn);return 1},clearTimeout(){},scrollTo(){},navigator:{},console};
+ c.window=c;c.globalThis=c;c.addEventListener=(type,f)=>{if(type==='message')chatListeners.push(f)};vm.createContext(c);
+ for(const f of ['seller-valuation.js','seller-brain.js','buyer-payment.js','day2-playbook.js','day3-playbook.js','combined-move.js','idx-link.js','public-answers.js','ace.js'])vm.runInContext(read(f),c,{filename:f});
+ const o={document:parentDoc,location:{origin,hash:'',pathname:'/ask-ace',search:''},window:null,globalThis:null,URL,URLSearchParams,setTimeout(){},clearTimeout(){},matchMedia:()=>({matches:false}),history:{replaceState(){}},console,fetch(){throw Error('no parent network')},addEventListener:(type,f)=>{if(type==='message')parentListeners.push(f)}};
+ o.window=o;o.globalThis=o;vm.createContext(o);vm.runInContext(read('idx-link.js'),o);vm.runInContext(read('orb.js'),o,{filename:'orb.js'});
+ const allText=n=>[n.textContent,...n.children.flatMap(allText)].filter(Boolean);
+ return{models,plans,events,frames,c,o,homesWindow,homesFrame,ask:async t=>{await vm.runInContext('ask('+JSON.stringify(t)+')',c);return allText(chatDoc.getElementById('conversation')).join(' ')},setCurrent(uri){homesWindow.location.href=uri;parentDoc.getElementById('results').hidden=false},parentListeners,aceWindow,timers};
+}
+const ready=()=>new Promise(r=>setImmediate(r));
+test('Mike exact conversation, results list stays in ACE, local showing details/requests no model leakage',async()=>{
+ const a=fake();await ready();
+ a.plans.push({reply:'Would you like to see homes?',action:'answer',goal:'buyer',pending:'search',cards:[]});
+ await a.ask("I'm looking for a home in Chandler under $500,000");
+ a.plans.push({reply:'Here are matching homes.',action:'search',goal:'buyer',pending:'none',cards:[{type:'idx-link',criteria:{city:'Chandler',max:500000}}]});
+ await a.ask('no just show me the homes');
+ const calls=a.models.length;
+ a.setCurrent(origin+'/homes?city=Chandler&embed=ace&qa=1');
+ assert.match(await a.ask('the one on 94th Street can you show me that on Friday'),/Tap the property you want/);
+ assert.match(await a.ask('what details do I need to'),/preferred Arizona date and time/);
+ assert.match(await a.ask('no I want you to schedule the appointment'),/No appointment or request has been made/);
+ a.setCurrent(origin+'/homes?city=Chandler&embed=ace&qa=1&listing='+key);
+ assert.match(await a.ask('show me how to book the appointment'),/I’m opening the showing-request form right here/);
+ const requested=new URL(a.frames.at(-1),origin);assert.equal(requested.pathname,'/ask-ace/showing');assert.equal(requested.searchParams.get('listing'),key);assert.equal(requested.searchParams.get('embed'),'ace');assert.equal(new URL(requested.searchParams.get('returnTo'),origin).searchParams.get('city'),'Chandler');
+ assert.match(await a.ask('request a showing'),/already open beside ACE/);
+ assert.equal(a.models.length,calls);
+ assert.doesNotMatch(JSON.stringify(a.models),/94th|Friday|20261229000000000000000000/);
+ assert.doesNotMatch(JSON.stringify(a.events.filter(x=>x.data.type.includes('owner-showing'))),/94th|Friday|20261229000000000000000000/);
+});
+test('owner verified URL only; malformed, public, foreign, wrong path, duplicate param or wrong origin/source rejected',async()=>{
+ const a=fake();await ready();
+ for(const uri of [origin+'/homes?embed=ace&listing='+key,origin+'/homes?embed=ace&qa=1&listing=abc',origin+'/homes?embed=ace&qa=1&listing='+key+'&listing='+key,origin+'/fake?embed=ace&qa=1&listing='+key,'https://other.example/homes?embed=ace&qa=1&listing='+key]){
+  a.setCurrent(uri);const x=a.frames.length;await a.ask('request a showing');assert.equal(a.frames.length,x);
+ }
+ a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key);
+ const x=a.frames.length;
+ for(const cb of a.parentListeners){cb({origin:'https://evil.example',source:a.aceWindow,data:{type:'ace-widget-owner-showing-open',nonce:999}});cb({origin,source:{},data:{type:'ace-widget-owner-showing-open',nonce:999}})}
+ assert.equal(a.frames.length,x);
+});
+test('represented or decline no message; public owner gate does not navigate',async()=>{
+ const a=fake();await ready();a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key);vm.runInContext('buyerProfile.represented=true',a.c);
+ assert.match(await a.ask('request a showing'),/your.*agent|already have an agent/);assert.equal(a.frames.length,0);
+ const b=fake();await ready();b.setCurrent(origin+'/homes?embed=ace&qa=1');
+ await b.ask('schedule a showing');const count=b.frames.length;await b.ask("don't book a showing");assert.equal(b.frames.length,count);
+ const c=fake({owner:false});await ready();c.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key);
+ for(const cb of c.parentListeners)cb({origin,source:c.aceWindow,data:{type:'ace-widget-owner-showing-open',nonce:1}});assert.equal(c.frames.length,0);
+});

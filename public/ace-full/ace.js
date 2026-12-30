@@ -139,6 +139,46 @@ function rememberBuyerRepresentation(t){
  if(/\b(?:i|we)\s+(?:already\s+|currently\s+)?(?:have|work with)\s+(?:an?|my|our|a buyer['’]s)\s+(?:real estate )?(?:agent|realtor)\b|\b(?:i(?:['’]m| am)|we(?:['’]re| are))\s+(?:already\s+|currently\s+)?(?:working with|represented by)\s+(?:an?|my|our)\s+(?:agent|realtor)\b|\b(?:i|we)(?:['’]ve| have)?\s+(?:already\s+)?signed\s+(?:a|the|my|our)\s+buyer[- ]broker\s+agreement\b/i.test(t))buyerProfile.represented=true;
 }
 
+// Owner QA only: keep showing intent and any mentioned street out of generic AI history.
+let ownerShowingActive=false,ownerShowingNonce=0,ownerShowingPending=null;
+function ownerShowingIntent(t){
+ const explicit=/\b(?:schedule|book|request|arrange|set up)\b.{0,55}\b(?:appointment|showing|tour|viewing)\b|\b(?:showing|tour|viewing|appointment)\b.{0,35}\b(?:schedule|book|request|arrange)\b/i.test(t);
+ const visit=/\b(?:show me (?:that|this|it|the (?:home|house|property))|(?:see|tour|visit|view) (?:that|this|it|the (?:home|house|property)))\b/i.test(t)&&/\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|(?:a|p)\.?m\.?|\d{1,2}:\d{2})\b/i.test(t);
+ const questionDetails=ownerShowingActive&&/\b(?:what|which|how)\b.{0,65}\b(?:details?|information|need|provide|send|book|schedule|request)\b/i.test(t);
+ const declined=/\b(?:don['’]t|do not|never mind|not ready|no longer|cancel|stop|not now)\b.{0,40}\b(?:appointment|showing|tour|schedule|book|request)\b/i.test(t)||/^(?:no thanks|no thank you|not now|never mind|cancel|stop)[.! ]*$/i.test(t);
+ const education=/\b(?:buyer[- ]broker|agreement|commission|fee|compensation|open house|without signing)\b/i.test(t);
+ if(declined&&(ownerShowingActive||explicit||visit))return 'decline';
+ if(education&&!visit)return '';
+ if(ownerShowingActive&&questionDetails&&!explicit)return 'details';
+ if(explicit||visit)return 'open';
+ return '';
+}
+function ownerShowingReply(text){sellerReply(text);}
+function routeOwnerShowing(t){
+ if(!widgetMode||!unifiedMode||!sellerCmaQaEnabled)return false;
+ const intent=ownerShowingIntent(t);
+ if(intent||ownerShowingActive)rememberBuyerRepresentation(t);
+ if(!intent){if(ownerShowingActive&&buyerProfile.represented===true){ownerShowingActive=false;sellerTurn(t);ownerShowingReply('Since you already have an agent, please ask them to arrange the showing. No appointment or request was made here.');return true;}if(ownerShowingActive)ownerShowingActive=false;return false;}
+ sellerTurn(t); // local only; no raw street, listing key, date or contact detail in model
+ unifiedConversation.pending='none';
+ if(intent==='decline'){ownerShowingActive=false;ownerShowingPending=null;ownerShowingReply('No problem. I won’t send a showing request from this conversation. You can keep browsing.');return true;}
+ if(buyerProfile.represented===true){ownerShowingActive=false;ownerShowingPending=null;ownerShowingReply('Since you already have an agent, please ask them to arrange the showing. You can keep browsing here without obligation.');return true;}
+ ownerShowingActive=true;
+ if(intent==='details'){ownerShowingReply('Choose the home first. In the private showing-request form, enter your preferred Arizona date and time, whether you already have an agent, your test name and contact preference, and explicitly authorize the request. No appointment is booked until an agent checks availability.');return true;}
+ const nonce=++ownerShowingNonce;ownerShowingPending=nonce;
+ window.parent.postMessage({type:'ace-widget-owner-showing-open',nonce},location.origin);
+ // No success until authenticated parent reports that it navigated the pane.
+ setTimeout(()=>{if(ownerShowingPending!==nonce)return;ownerShowingPending=null;ownerShowingReply('Tap the home you want in your search results, then say “request a showing.” Nothing has been requested or booked.');},1800);
+ return true;
+}
+function handleOwnerShowingResult(e){
+ if(e.data?.type!=='ace-widget-owner-showing-result'||!sellerCmaQaEnabled||ownerShowingPending===null||e.data.nonce!==ownerShowingPending)return false;
+ ownerShowingPending=null;
+ if(e.data.status==='opened')ownerShowingReply('I’m opening the showing-request form right here beside ACE. Verify the property shown, choose your preferred Arizona date and time, and provide the requested test contact details. You decide whether to send it. Nothing is booked or confirmed.');
+ else if(e.data.status==='already')ownerShowingReply('The showing-request form is already open beside ACE. Review the property and your preferred date, time and contact method there. No appointment is booked or confirmed.');
+ else ownerShowingReply('Tap the property you want in the live results first, then say “request a showing.” I can open the form right here. No appointment or request has been made.');
+ return true;
+}
 function routeBuyerShowing(t){
  if(!/\b(?:schedule|book|request|arrange|set up|would like|want to|can i)\b.{0,65}\b(?:showing|tour|view it|see it|see (?:that|this|the) (?:home|house|property))\b/i.test(t)||/\b(?:what|how|why|if|would i)\b.{0,50}\b(?:showing|tour)\b/i.test(t))return false;
  sellerTurn(t);
@@ -813,6 +853,7 @@ async function askUnified(t){
 }
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  const t=String(raw||'').trim();if(!t||busy)return;
+ if(routeOwnerShowing(t))return;
  if(await askUnified(t))return;
  if(widgetMode)rememberBuyerRepresentation(t);
  // Only a direct reply to ACE's immediately preceding search offer can confirm it.
@@ -1119,6 +1160,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&handsFree)
 if(widgetMode){q('intro').querySelector('h1').textContent='Welcome to ADT Realty';q('intro').querySelector('.lead').textContent='Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?';q('intro').querySelector('.name-line').textContent='Talk with ACE or type your answer.';q('prompt').placeholder='Speak or type here…';q('humanBtn').textContent='Talk with an ADT agent';}
 window.addEventListener('message',e=>{
  if(!widgetMode||e.origin!==location.origin||e.source!==window.parent)return;
+ if(handleOwnerShowingResult(e))return;
  if(e.data?.type==='ace-widget-greeting-start'){widgetGreetingActive=true;widgetWelcomePlayed=true;q('voiceStatus').textContent='ACE is welcoming you…';if(!dialogue.length)dialogue.push({role:'assistant',content:'Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?'});}
  if(e.data?.type==='ace-widget-greeting-end'){widgetGreetingActive=false;if(handsFree)listenHandsFree(hfEpoch);else q('voiceStatus').textContent='Talk with ACE or type your answer.';}
  if(e.data?.type==='ace-widget-start-voice'){if(e.data.skipGreeting===true)widgetWelcomePlayed=true;++widgetVoiceRequestNonce;startHandsFree();}

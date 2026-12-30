@@ -758,7 +758,11 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  if(idxMode&&state.idxPrepared&&globalThis.ACE_IDX_LINK.refineIntent(t,state.filters)&&!sellerConsentHold(t)){
   buyerProfile.pausedSearch=false;if(state.paymentPlan)state.paymentPlan={...state.paymentPlan,active:false};sellerTurn(t);search(t);return;
  }
- if(widgetMode&&await routeDay2Education(t))return;
+ // Day 2 contains seller-side concession guidance. Do not send a buyer's
+ // question about their own monthly payment through the seller-only route.
+ const buyerFinanceQuestion=/\b(?:mortgage|interest rate|monthly payment|my payment|buy[ -]?down|discount points)\b/i.test(t)&&/\b(?:seller|lender|negotia\w*|closing costs?|buy[ -]?down|points|lower|reduc\w*|afford\w*)\b/i.test(t)
+   &&!/\b(?:my buyer|the buyer wants|buyer is asking|my listing|i am selling|i'm selling|we are selling)\b/i.test(t);
+ if(widgetMode&&(!buyerFinanceQuestion||sellerLookup.stage)&&await routeDay2Education(t))return;
  // A direct rate or DTI educational question interrupts a stale buyer
  // showing, while leaving genuine private seller intake and approvals alone.
  if(widgetMode&&!sellerLookup.stage&&!state.paymentPlan?.active&&standaloneRateQuestion(t)){

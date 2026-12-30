@@ -93,3 +93,11 @@ for(const [prompt,history,pattern] of [
  let seen=false;await unifiedConverse('mock',unifiedInput({prompt,history}),async(url,opts)=>{seen=true;assert.match(JSON.parse(opts.body).messages[0].content,pattern);return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:'Synthetic guidance retrieval check',action:'answer',goal:'general',pending:'none'})}}]})}});assert.ok(seen);
 }
 console.log('Three live-interview guidance corrections retrieved on actual question wording.');
+for(const [prompt,history,pattern] of [
+ ['I’m six months away. Why should I talk to you now instead of waiting until I’m ready?',[],/Do not assume they are a buyer/],
+ ['What will my ADT agent personally do, and how often will I hear from them?',[],/do not invent an urgent escalation channel/],
+ ['Another agent promised a much higher price. Why shouldn’t I go with them?',[],/Do not imply the other agent has an improper motive/],
+]){
+ await unifiedConverse('mock',unifiedInput({prompt,history}),async(url,opts)=>{assert.match(JSON.parse(opts.body).messages[0].content,pattern);return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:'Synthetic guidance retrieval check',action:'answer',goal:'general',pending:'none'})}}]})}});
+}
+console.log('Three planning, agent communication and pricing guidance checks passed.');

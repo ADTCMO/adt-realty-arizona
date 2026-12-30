@@ -54,3 +54,19 @@ test('All possible wrong tool actions suppressed after a form education question
   assert.equal(result.action,'answer',action);assert.equal(result.pending,'none');assert.equal(result.cards.length,0);
  }
 });
+test('Exact live contracted BBA comparison is education, not form-copy request',async()=>{
+ const p="What's the difference between the Buyer-Broker Agreement to Show Property and the Buyer-Broker Exclusive Employment Agreement?";
+ const {result,system}=await run(p,{model:{...defaultReply,reply:'These are both contracts.'}});
+ assert.doesNotMatch(system,/They are requesting a form copy/);
+ assert.match(result.reply,/limited showing services/);assert.match(result.reply,/broader exclusive representation/);assert.match(result.reply,/negotiable/);assert.doesNotMatch(result.reply,/can’t provide a blank/);
+});
+test('Smart-apostrophe and straightforward comparison remain education',async()=>{
+ for(const p of ["What’s the difference between the Buyer-Broker Agreement to Show Property and the Buyer-Broker Exclusive Employment Agreement?",'Compare the Buyer-Broker Agreement to Show Property and the exclusive employment agreement.','Explain the Buyer-Broker Agreement to Show Property.']){
+  const {result,system}=await run(p);assert.doesNotMatch(system,/They are requesting a form copy/);assert.doesNotMatch(result.reply,/blank protected form/);
+ }
+});
+test('Explicit copy clauses still require protected-form boundary, including mixed questions',async()=>{
+ for(const p of ['Can you show me the Buyer-Broker Agreement to Show Property?','Please send a blank BBA form','Could I download the BINSR?','Can you explain BINSR and also send me a copy of the blank form?','What’s the difference between the two agreements, and can you show me a blank form?','Copy the exact clause in the purchase contract','What is the exact wording of the BBA?']){
+  const {result,system}=await run(p);assert.match(system,/They are requesting a form copy/,p);assert.match(result.reply,/blank protected form/,p);assert.equal(result.action,'answer');assert.equal(result.cards.length,0);
+ }
+});

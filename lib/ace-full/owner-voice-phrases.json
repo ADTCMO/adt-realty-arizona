@@ -147,5 +147,7 @@
   "Your search is ready. You can keep talking while you browse.",
   "Your test CMA request is already recorded, and email delivery hasn’t been confirmed. I won’t send a duplicate or request an agent review.",
   "Your test showing request is recorded. No appointment is booked or confirmed.",
-  "Your test showing request was previewed. Nothing was sent or booked."
+  "Your test showing request was previewed. Nothing was sent or booked.",
+  "Please confirm the address shown, or tell me what needs correcting.",
+  "I have the address shown in chat. Is that correct?"
 ]

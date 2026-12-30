@@ -175,6 +175,7 @@ function ownerShowingFill(nonce,fields,submit,attempt=0){
   if(!form||new URL(doc.URL).href!==u.href){if(attempt<25){setTimeout(()=>ownerShowingFill(nonce,fields,submit,attempt+1),180);return;}throw Error('form not ready');}
   if(form.querySelector('[name=listing]')?.value!==ownerShowingFormKey)throw Error('wrong listing');
   for(const [k,v] of Object.entries(fields)){const input=form.querySelector('[name='+k+']');if(!input)throw Error('field missing');input.value=v;input.dispatchEvent(new Event('change',{bubbles:true}));if(input.value!==v)throw Error('field rejected');}
+  if(fields.contact==='email'){const phone=form.querySelector('[name=phone]');if(phone){phone.value='';phone.dispatchEvent(new Event('change',{bubbles:true}));}}
   if(!submit){
    // At complete review, show the actual confirmation control, not the top of an already-filled form.
    if(fields.date&&fields.time&&fields.name&&fields.contact&&fields.representation&&(fields.contact==='email'||fields.phone)){

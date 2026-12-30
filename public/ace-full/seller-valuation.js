@@ -25,7 +25,11 @@ function looksLikeAddressContinuation(raw){
  return /^[A-Za-z][A-Za-z .,'-]{0,65}(?:\s+\d{5}(?:-\d{4})?)?$/.test(text)||/^(?:zip(?: code)?\s*)?\d{5}(?:-\d{4})?$/i.test(text)||/^(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)(?:[ ,]+(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)){4}$/i.test(text);
 }
 function cleanSellerAddress(raw){
- let t=String(raw||'').trim();const streetStart=credibleStreetStart(t);if(streetStart>=0)t=t.slice(streetStart);
+ let t=String(raw||'').trim();
+ // ASR commonly spells a street number one digit at a time. Only combine
+ // consecutive digit words when followed by a credible street phrase.
+ t=t.replace(/\b((?:zero|oh|one|two|three|four|five|six|seven|eight|nine)(?:[ ,-]+(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)){1,7})\s+(?=[A-Za-z][A-Za-z .'-]{0,100}\b(?:Street|St|Avenue|Ave|Road|Rd|Drive|Dr|Circle|Cir|Court|Ct|Lane|Ln|Way|Boulevard|Blvd|Place|Pl|Trail|Trl|Parkway|Pkwy|Terrace|Ter|Loop)\b)/ig,(_,words)=>words.toLowerCase().split(/[ ,-]+/).map(w=>digitWords[w]).join('')+' ');
+ const streetStart=credibleStreetStart(t);if(streetStart>=0)t=t.slice(streetStart);
  // Strip conversational suffixes without changing the address itself.
  return t.replace(/\s+located\s+in\s+(?=[A-Za-z])/ig,', ').replace(/\s+(?:it(?:['’]s| is)|that(?:['’]s| is))\s+in\s+(?=[A-Za-z])/ig,', ').replace(/\s*[,;.!?]?\s+(?:i (?:need|want|would like|am looking|would love)|can you|could you|please (?:get|find|tell|give|estimate)|what(?:'s| is| would be)|how much|tell me)\b.*$/i,'').replace(/\s+(?:(?:is|would be|might be|could be)\s+)?(?:worth|valued at|estimated at)\s*[.!?]*$/i,'').replace(/\s+in\s+(?=[A-Za-z])/ig,', ').trim();
 }
@@ -230,7 +234,7 @@ function extractCmaContact(raw){
 }
 function cmaConditionFacts(raw,state={}){
  const contact=extractCmaContact(raw),t=contact.details.trim(),next={...state};
- const paired=/\b(?:both (?:are|were|still are|of them are)|they(?:'re| are) both)\s+(?:original|new|about|approximately|\d|one|two|three|four|five|six|seven|eight|nine|ten)\b/i.test(t);
+ const paired=/\b(?:both(?: (?:are|were|still are|of them are))?|they(?:'re| are) both)\s+(?:original|new|about|approximately|\d|one|two|three|four|five|six|seven|eight|nine|ten)\b/i.test(t);
  const append=(prior,value,max)=>[prior,value].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i).join('; ').slice(0,max);
  const unknown=/^(?:not sure|skip|i don.t know|unknown|no idea)[.! ]*$/i.test(t);
  const roof=/\b(?:roof|roofing|shingles)\b/i.test(t);

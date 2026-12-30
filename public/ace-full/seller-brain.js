@@ -20,7 +20,7 @@ function sellerBrainPrivateTurn(raw,p){
  if(stage==='details'){
   if(/^(?:skip|not sure|unknown|no idea|just (?:give|show) me (?:the |an )?estimate)\b/i.test(t))return true;
   const n=collectSellerFacts(t,p.facts||{},p.detailKey);
-  if(JSON.stringify(n)!==JSON.stringify(p.facts||{})&&!/\?|\b(?:what|why|how|can|could|would|actually|instead|walk away|proceeds)\b/i.test(t))return true;
+  if(JSON.stringify(n)!==JSON.stringify(p.facts||{})&&!/\?|\b(?:what|why|how|can|could|would|instead|walk away|proceeds)\b/i.test(t))return true;
  }
  if(['cmaSystems','cmaUpgrades','cmaTimeline'].includes(stage)){
   if(!/\?|\b(?:what|why|how (?:much|does|do|would)|instead|walk away|proceeds|don.t (?:email|contact)|stop|cancel|buy(?:ing)? (?:a|another|my|the) home)\b/i.test(t))return true;

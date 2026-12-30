@@ -43,7 +43,7 @@ export function allowedOwnerSpeech(req:NextRequest,body:unknown){
  if(!ownerVoiceEnabled(req)||!body||typeof body!=="object")return null;
  const {text,ticket}=body as {text?:unknown,ticket?:unknown};
  if(typeof text!=="string"||text.length>MAX||!text.trim())return null;
- if(FIXED.has(text)||isBudgetSpeech(text)||/^You’d like to see this home on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (?:January|February|March|April|May|June|July|August|September|October|November|December) [1-9]\d? at (?:[1-9]|1[0-2]):[0-5]\d (?:AM|PM) Arizona time\. We’ll check availability\. How should we contact you after we check availability: email, phone call, or text\?$/.test(text))return text;
+ if(FIXED.has(text)||/^Did you mean (?:[1-9]|1[0-2])(?::[0-5]\d)? AM or PM Arizona time\?$/.test(text)||isBudgetSpeech(text)||/^You’d like to see this home on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (?:January|February|March|April|May|June|July|August|September|October|November|December) [1-9]\d? at (?:[1-9]|1[0-2]):[0-5]\d (?:AM|PM) Arizona time\. We’ll check availability\. How should we contact you after we check availability: email, phone call, or text\?$/.test(text))return text;
  if(!safeModelReply(text)||typeof ticket!=="string")return null;
  const [exp,sig,...extra]=ticket.split(".");
  const n=Number(exp);if(extra.length||!/^\d{13}$/.test(exp)||n<=Date.now()||n>Date.now()+TTL||!sig)return null;

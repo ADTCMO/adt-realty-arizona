@@ -762,7 +762,9 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  // question about their own monthly payment through the seller-only route.
  const buyerFinanceQuestion=/\b(?:mortgage|interest rates?|monthly payments?|my payment|buy[ -]?down|discount points)\b/i.test(t)&&/\b(?:seller|lender|negotia\w*|closing costs?|buy[ -]?down|points|lower|reduc\w*|afford\w*|high|expensive)\b/i.test(t)
    &&!/\b(?:my buyer|the buyer wants|buyer is asking|my listing|i am selling|i'm selling|we are selling)\b/i.test(t);
- if(widgetMode&&(!buyerFinanceQuestion||sellerLookup.stage)&&await routeDay2Education(t))return;
+ const buyerFinanceEducation=buyerFinanceQuestion&&!/\b(?:calculate|compute|estimate|run (?:the |my )?(?:numbers|payment)|work (?:out|up) (?:the |my )?(?:numbers|payment)|what (?:would|will) (?:my|the) (?:monthly |mortgage )?payment|how much (?:would|will) (?:my|the) (?:monthly |mortgage )?payment|payment (?:on|for) (?:a |the )?\$?\d)\b/i.test(t)
+   &&/\b(?:why|what|how|can|could|would|does|should|negotiat\w*|lower|reduc\w*|afford\w*|high|expensive|help)\b/i.test(t);
+ if(widgetMode&&(!buyerFinanceEducation||sellerLookup.stage)&&await routeDay2Education(t))return;
  // A direct rate or DTI educational question interrupts a stale buyer
  // showing, while leaving genuine private seller intake and approvals alone.
  if(widgetMode&&!sellerLookup.stage&&!state.paymentPlan?.active&&standaloneRateQuestion(t)){
@@ -791,7 +793,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
    sellerReply(advice.reply,opts);return;
   }
  }
- if(!sellerLookup.stage&&widgetMode&&routeBuyerShowing(t))return;const remembered=rememberSellerContext(t,sellerLookup);sellerLookup.intent=remembered.intent;sellerLookup.timeline=remembered.timeline;if((sellerLookup.intent==='considering'||sellerLookup.intent==='curious')&&sellerLookup.brainGoal!=='buyer')sellerLookup.known=true;if(sellerLookup.known&&!sellerLookup.address&&(!sellerLookup.stage||sellerLookup.stage==='address'))sellerLookup.facts=collectSellerFacts(t,sellerLookup.facts||{});const routed=buyerFinanceQuestion&&!sellerLookup.stage?'generic':await routeSellerBrain(t);if(routed==='handled')return;if(routed!=='generic'&&handleSellerEstimate(t))return;rememberBuyer(t);if(widgetMode&&routeBuyerPayment(t))return;
+ if(!sellerLookup.stage&&widgetMode&&routeBuyerShowing(t))return;const remembered=rememberSellerContext(t,sellerLookup);sellerLookup.intent=remembered.intent;sellerLookup.timeline=remembered.timeline;if((sellerLookup.intent==='considering'||sellerLookup.intent==='curious')&&sellerLookup.brainGoal!=='buyer')sellerLookup.known=true;if(sellerLookup.known&&!sellerLookup.address&&(!sellerLookup.stage||sellerLookup.stage==='address'))sellerLookup.facts=collectSellerFacts(t,sellerLookup.facts||{});const routed=buyerFinanceEducation&&!sellerLookup.stage?'generic':await routeSellerBrain(t);if(routed==='handled')return;if(routed!=='generic'&&handleSellerEstimate(t))return;rememberBuyer(t);if(widgetMode&&!buyerFinanceEducation&&routeBuyerPayment(t))return;
  if(/(?:not ready|not looking|don.t want|no longer|stop|rather not).*?(?:home|house|listing|look)/i.test(t)){state.mode=null;buyerProfile.pausedSearch=true;}
  else if(wantsResults(t))buyerProfile.pausedSearch=false;
   // A city-only statement of intent is discovery, not permission to dump

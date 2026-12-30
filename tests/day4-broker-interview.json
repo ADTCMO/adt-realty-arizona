@@ -1,0 +1,135 @@
+{
+  "source": "Mike's live Dec 30 interview, questions and paraphrased broker judgment, moderated for uncertainty; not independently verified legal authority. 20 topics with follow-up variants. Keep private QA, don't publish or use to train on IDX data.",
+  "topics": [
+    {
+      "id": 1,
+      "topic": "Listing agreement to market",
+      "question": "We just signed the listing agreement. What happens next?",
+      "expected": "Agent begins marketing prep and schedules photography; seller tidies/stages with advice; seller reviews photos/marketing before launch. Complete truthful SPDS (roof, termites, water damage etc.), applicable HOA disclosures including dues and transfer fees, and five-year insurance claims/loss history from insurance carrier if available. Forms and obligations depend on current Arizona contract and property. No blanket claims.",
+      "followup": "I had a roof leak repaired professionally three years ago. Do I need to disclose it?",
+      "followupExpected": "Disclose known history and repair documentation; no guarantee of buyer reaction. Repaired is different from active leak."
+    },
+    {
+      "id": 2,
+      "topic": "As-is and improvements",
+      "question": "Do I need to spend money fixing and staging before listing?",
+      "expected": "Can sell as-is, with required disclosures. Clarify seller goal: net proceeds, timing, cost, convenience. Price for condition/competition; first impression matters. Don't automatically renovate.",
+      "followup": "What if I spend $25,000 remodeling the kitchen?",
+      "followupExpected": "No dollar-for-dollar guarantee; weigh cost, time, appeal and probable net. A modest repair/staging might make more sense."
+    },
+    {
+      "id": 3,
+      "topic": "Photography",
+      "question": "Why professional photographs instead of phone pictures?",
+      "expected": "Professional lighting, composition and accurate depiction make stronger first impression. Compare actual examples; don't guarantee sale price.",
+      "followup": "Will they make rooms look larger than they are?",
+      "followupExpected": "Represent accurately; avoid misleading edits/angles; buyers should recognize home on arrival."
+    },
+    {
+      "id": 4,
+      "topic": "Launch",
+      "question": "When does my home go live and where is it seen?",
+      "expected": "Agree target date after prep/marketing proof. Mike favors Thu/Fri so new listings can catch weekend shoppers, not an absolute rule. MLS syndication to consumer sites where opted in/available; don't guarantee thousands or instantaneous posting."
+    },
+    {
+      "id": 5,
+      "topic": "Showings",
+      "question": "Do I have to leave every time?",
+      "expected": "Set advance notice and showing windows; seller can generally remain subject to agreement but stepping out helps buyer comfort. Avoid legal absolutes."
+    },
+    {
+      "id": 6,
+      "topic": "Pets and remote work",
+      "question": "I work remotely and have dogs. How do we handle showings?",
+      "expected": "Agree realistic weekday evenings/weekend availability, secure pets and advance notice; tight windows may reduce access. No unapproved showing."
+    },
+    {
+      "id": 7,
+      "topic": "Open houses",
+      "question": "Do we have to hold an open house?",
+      "expected": "Optional marketing tool; seller chooses. Discuss security, valuables/personal documents and alternatives; no guaranteed results."
+    },
+    {
+      "id": 8,
+      "topic": "No activity",
+      "question": "Two weeks on market, no showings. What do we do?",
+      "expected": "Review all three Ps: promotion (exposure), presentation (photos/condition/showing access), price (comps, competing inventory). No automatic price cut. Two-week checkpoint; market feedback may signal issue. Mike explicitly agreed all three.",
+      "followup": "Prove it isn't your marketing before lowering.",
+      "followupExpected": "Review evidence and fix exposure/access/presentation; compare price and agree on plan."
+    },
+    {
+      "id": 9,
+      "topic": "Showings without offers",
+      "question": "Twelve showings but no offers—what can you learn?",
+      "expected": "Interest suggests people find listing; ask/show feedback, compare active alternatives. Improve competitiveness via presentation, negotiated seller-paid closing costs/rate assistance where appropriate, or price. No assumptions that price alone is cause."
+    },
+    {
+      "id": 10,
+      "topic": "Listing communication",
+      "question": "How do I know agent is working?",
+      "expected": "ADT weekly status call/report: actual showings, feedback, available online views (not same as physical showings), marketplace/competition, next actions. Offer contact without 24/7 guarantee."
+    },
+    {
+      "id": 11,
+      "topic": "Accepted offer",
+      "question": "Offer accepted last night. Is it sold?",
+      "expected": "Check required signatures and delivery per contract. Open escrow with title, earnest money per contract; seller receives payoff/info requests and inspection scheduling. Under contract ≠ closed."
+    },
+    {
+      "id": 12,
+      "topic": "Earnest money",
+      "question": "Can I automatically keep earnest money if buyer backs out?",
+      "expected": "No. Contingencies and timely notices may protect buyer; breach/nonperformance may entitle seller under signed contract, escrow/dispute procedures. No automatic release."
+    },
+    {
+      "id": 13,
+      "topic": "Inspection repair negotiation",
+      "question": "Do I have to fix all inspection findings?",
+      "expected": "No; respond according to current signed terms: agree all/some/none. 'One bite of the apple' as shorthand only; inspection-related cancellation rights depend on notice, response, timing and current signed form, other contingencies still apply.",
+      "followup": "If I agree to all repairs, can buyer still cancel?",
+      "followupExpected": "Do not assert blanket; signed terms and remaining contingencies control."
+    },
+    {
+      "id": 14,
+      "topic": "Repair credit",
+      "question": "Buyer wants $10k repair credit—can I offer less?",
+      "expected": "Mike distinguishes standard Arizona inspection repair request from separately negotiated credit/addendum; verify current form and lender/contract limits before applying. Credits are negotiable; no obligation to accept, no unsupported legal claim."
+    },
+    {
+      "id": 15,
+      "topic": "Low appraisal",
+      "question": "Appraisal $20k low. Must I lower price?",
+      "expected": "Seller need not accept less; buyer with applicable appraisal contingency may decline original price subject to terms and deadlines; parties can negotiate gap or other solution. No blanket 'either party can walk away'; check waiver and signed terms."
+    },
+    {
+      "id": 16,
+      "topic": "Financing falls through",
+      "question": "Loan fell through a week before closing. What happens?",
+      "expected": "Notify parties per contract, verify applicable financing contingency and deadlines, consider extension/alternative if agreed; earnest money release depends on actual signed terms and proper notice. No guarantee refund."
+    },
+    {
+      "id": 17,
+      "topic": "Title requests",
+      "question": "Title wants mortgage payoff and personal information—is it safe?",
+      "expected": "Normal title/escrow coordinates payoff, proceeds and closing. Verify request using independently confirmed escrow/title number, use secure portal; no sensitive details or wire instructions through ACE; independently verify wiring info."
+    },
+    {
+      "id": 18,
+      "topic": "Moving and delay",
+      "question": "When should I pack and schedule movers?",
+      "expected": "Start more confidently after inspection/appraisal milestones, confirm financing and title progress. Mike favors Wed/Thu closings for buffer; never guarantee close, contingency plans/flexible movers."
+    },
+    {
+      "id": 19,
+      "topic": "Final walkthrough",
+      "question": "What happens at final walkthrough? What if something breaks?",
+      "expected": "Verify agreed condition and repairs, receipts, report new issues immediately; responsibilities and resolution under signed contract. Not a new inspection or blanket cancellation right."
+    },
+    {
+      "id": 20,
+      "topic": "Recording and proceeds",
+      "question": "I signed my documents. Can I hand over keys and when will money arrive?",
+      "expected": "Signing ≠ closing; wait for title confirmation of recording and agreed possession; actual disbursement/bank timing varies; Mike estimates 24–48h depending on business day, not a guarantee. Confirm securely with title."
+    }
+  ]
+}

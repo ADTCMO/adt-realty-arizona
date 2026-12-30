@@ -68,3 +68,18 @@ for(const prompt of ['Show me homes in Gilbert','Find me homes in Gilbert','I wa
 const complete=await fakeSearch('I need to find a home in Gilbert between 450 and 550 thousand');assert.equal(complete.action,'answer');assert.equal(complete.pending,'search');
 const alreadyActive=await fakeSearch('I need to find a home in Gilbert', {goal:'buyer',pending:'none',searchPrepared:true}, {city:'Gilbert',min:450000,max:550000});assert.equal(alreadyActive.action,'search');
 console.log('Ten opening-discovery versus explicit-display checks passed, including existing search.');
+// Explicit acquisition and educational intent must remain different even if
+// the model recommends a CMA tool on the wrong turn, including a stale offer.
+for(const pending of ['none','cma'])for(const prompt of [
+ 'I want to understand why my CMA is lower than the other one.',
+ 'I need to understand what is included in a CMA.',
+ 'I want to know how you calculate a CMA.',
+ 'I need information about a CMA.',
+ 'I would like to understand a market analysis.',
+ 'How do you prepare a CMA?',
+ 'Can you explain why your CMA is lower?',
+]){const r=await cmaPlan(prompt,{goal:'seller',pending});assert.equal(r.action,'answer',prompt);assert.equal(r.pending,'none');assert.match(r.reply,/analysis|comparable/);assert.doesNotMatch(r.reply,/address|email address/);}
+for(const prompt of ['I want you to prepare a CMA for me.','I want a CMA emailed to me.','Please prepare a CMA for me.']){const r=await cmaPlan(prompt,{goal:'seller',pending:'none'});assert.equal(r.action,'cma',prompt);}
+console.log('17 CMA educational versus explicit request checks passed.');
+for(const prompt of ['Please send a CMA so I understand how you got your estimate.', 'Can you prepare a CMA and explain how you chose the comps?']) {const r=await cmaPlan(prompt,{goal:'seller',pending:'none'});assert.equal(r.action,'cma',prompt);}
+console.log('Two mixed education and explicit delivery requests preserve consent.');

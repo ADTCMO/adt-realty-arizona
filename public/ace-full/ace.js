@@ -352,12 +352,6 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  if(widgetMode&&routeBuyerShowing(t))return;const remembered=rememberSellerContext(t,sellerLookup);sellerLookup.intent=remembered.intent;sellerLookup.timeline=remembered.timeline;if((sellerLookup.intent==='considering'||sellerLookup.intent==='curious')&&sellerLookup.brainGoal!=='buyer')sellerLookup.known=true;if(sellerLookup.known&&!sellerLookup.address&&(!sellerLookup.stage||sellerLookup.stage==='address'))sellerLookup.facts=collectSellerFacts(t,sellerLookup.facts||{});const routed=await routeSellerBrain(t);if(routed==='handled')return;if(routed!=='generic'&&handleSellerEstimate(t))return;rememberBuyer(t);if(widgetMode&&routeBuyerPayment(t))return;
  if(/(?:not ready|not looking|don.t want|no longer|stop|rather not).*?(?:home|house|listing|look)/i.test(t)){state.mode=null;buyerProfile.pausedSearch=true;}
  else if(wantsResults(t))buyerProfile.pausedSearch=false;
- if(!aiMode){
-  const publicAnswer=globalThis.ACE_PUBLIC_ANSWERS?.reply(t);if(publicAnswer){sellerTurn(t);sellerReply(publicAnswer);return;}
-  if(/\b(?:looking to sell|thinking about selling|considering selling|planning to sell|want to sell|i need to sell)\b/i.test(t)&&!wantsResults(t)){sellerTurn(t);sellerReply('Got it. Would you like to understand the selling process, your home’s value, or your estimated net proceeds?');return;}
-
-  if(/^(?:buy|buying|sell|selling|both|general(?: real estate)?(?: questions?)?|i(?:'m| am) (?:thinking about|looking to|want to|considering) sell(?:ing)? (?:my |a |our )?(?:home|house|property)|i(?:'m| am) looking to buy (?:a )?(?:home|house))[.! ]*$/i.test(t)){
-   sellerTurn(t);sellerReply(/sell/i.test(t)?'Got it. Would you like to understand the selling process, the value of your home, or your potential proceeds?':/^buy/i.test(t)||/buy/i.test(t)?'Of course. Are you beginning to explore, working out your budget, or ready to search homes?':'Absolutely. What would you like to know?');return;}
   // A city-only statement of intent is discovery, not permission to dump
   // every listing. Explicit requests to show/browse listings still work.
   if(idxMode&&!state.idxPrepared&&!buyerProfile.pausedSearch){
@@ -365,8 +359,18 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
    const cityOnly=ft.city&&Object.keys(ft).every(k=>k==='city'||k==='area')&&!prefs.min&&!prefs.max;
    const explicitDisplay=/\b(?:show|see|browse|list|pull up|look at)\b/i.test(t);
    const buyingIntent=/\b(?:i|we)\b.{0,35}\b(?:need|want|looking|trying|planning|hoping|interested|buy|find|search|move)\b/i.test(t);
-   if(cityOnly&&buyingIntent&&!explicitDisplay&&!idx.explainUnsupported(t)&&!idx.financeQuestion(t)&&!idx.paused(t)){sellerTurn(t);sellerReply('Great, '+ft.city+'. What price range are you thinking?');return;}
+   if(cityOnly&&buyingIntent&&!explicitDisplay&&!idx.explainUnsupported(t)&&!idx.financeQuestion(t)&&!idx.paused(t)){sellerTurn(t);const answer='Great, '+ft.city+'. What price range are you thinking?';sellerReply(answer);dialogue.push({role:'user',content:t.slice(0,350)},{role:'assistant',content:answer});dialogue=dialogue.slice(-10);return;}
   }
+ if(idxMode&&aiMode&&!buyerProfile.pausedSearch&&wantsResults(t)){
+  const explicitDisplay=/\b(?:show|see|browse|list|pull up|look at|search for)\b/i.test(t);
+  if(explicitDisplay){sellerTurn(t);search(t);return;}
+ }
+ if(!aiMode){
+  const publicAnswer=globalThis.ACE_PUBLIC_ANSWERS?.reply(t);if(publicAnswer){sellerTurn(t);sellerReply(publicAnswer);return;}
+  if(/\b(?:looking to sell|thinking about selling|considering selling|planning to sell|want to sell|i need to sell)\b/i.test(t)&&!wantsResults(t)){sellerTurn(t);sellerReply('Got it. Would you like to understand the selling process, your home’s value, or your estimated net proceeds?');return;}
+
+  if(/^(?:buy|buying|sell|selling|both|general(?: real estate)?(?: questions?)?|i(?:'m| am) (?:thinking about|looking to|want to|considering) sell(?:ing)? (?:my |a |our )?(?:home|house|property)|i(?:'m| am) looking to buy (?:a )?(?:home|house))[.! ]*$/i.test(t)){
+   sellerTurn(t);sellerReply(/sell/i.test(t)?'Got it. Would you like to understand the selling process, the value of your home, or your potential proceeds?':/^buy/i.test(t)||/buy/i.test(t)?'Of course. Are you beginning to explore, working out your budget, or ready to search homes?':'Absolutely. What would you like to know?');return;}
   if(wantsResults(t)&&!buyerProfile.pausedSearch){document.body.classList.add('active-chat');state.questions.push(t);msg('you',t);search(t);return;}
   guidedAsk(t);return;
  }
@@ -377,6 +381,8 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  const r=await fetch('/ask-ace/full/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:t,context:contextSummary(),history,ui:widgetMode?'widget':'buyer',idx:idxMode,idxEmbedded,profile:{monthly:buyerProfile.monthly,saved:buyerProfile.saved,paused:buyerProfile.pausedSearch,preferences:buyerProfile.preferences}})});
  if(!r.ok)throw Error('unavailable');const a=await r.json();
  if(typeof a.reply!=='string'||!a.reply.trim())throw Error('empty reply');
+ // Honor an affirmation of ACE's immediately preceding offer.
+ if(idxMode&&!a.cards?.length&&!buyerProfile.pausedSearch&&buyerProfile.preferences?.city&&/\b(?:would you like|do you want|shall i|can i|ready to)\b.{0,65}\b(?:see|show|browse|look at|search)\b.{0,65}\b(?:homes?|houses?|listings?|matches|results|options|them|those)\b/i.test(a.reply))state.idxPendingSearch={...buyerProfile.preferences};
  say(a.reply,{render:box=>renderCards(box,a.cards)});suggest([]);scrollLatest();if(!widgetMode&&a.cards?.some(c=>c.type==='request'&&c.kind==='Showing request')&&/(?:i (?:would like|want) to (?:see|tour|view)|schedule|book|request).*(?:it|home|house|property|tour|showing|viewing)/i.test(t)&&!/not ready|don.t want|rather not|if i|what happens/i.test(t))openHandoff('Showing request');
  if(!handsFree)q('voiceStatus').textContent='AI response in '+((performance.now()-start)/1000).toFixed(1)+'s';
  }catch{q('voiceStatus').textContent='Live AI temporarily unavailable.';say('Sorry, I couldn’t get a live response just now. Please try again.',{choices:[['Retry',()=>ask(t)]]});scrollLatest()}

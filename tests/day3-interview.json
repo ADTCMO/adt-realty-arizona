@@ -1,0 +1,142 @@
+[
+  {
+    "id": 1,
+    "turns": [
+      "Your CMA came in low, and two of those comparable homes don’t even have pools. Why should I trust your number?",
+      "If an online estimate is higher and yours is sight-unseen too, what’s different once you see the house? Would you tell me if the higher number is realistic?"
+    ]
+  },
+  {
+    "id": 2,
+    "turns": [
+      "I don’t want to sign a buyer agreement just to see one house. It feels like you’re locking me in before you’ve done anything. Why should I sign?",
+      "Is a long exclusive commitment required, or can it be for one property or one day? What if the seller does not pay the full amount?"
+    ]
+  },
+  {
+    "id": 3,
+    "turns": [
+      "Zillow already shows me the same homes. Why do I need you or ACE at all?",
+      "What can ACE do for me today without a sales call or a pitch for my contact information?"
+    ]
+  },
+  {
+    "id": 4,
+    "turns": [
+      "I’m interested, but don’t call or text me. Just send listings. Are you actually going to respect that, or am I about to get chased?",
+      "Will you send only the listing alerts I asked for and let me stop them anytime?"
+    ]
+  },
+  {
+    "id": 5,
+    "turns": [
+      "I can sell it myself and save the commission. Why should I pay you instead of putting that money in my pocket?",
+      "What would you actually show me to compare net proceeds, time, risk and work involved? Would some sellers be better off going solo?"
+    ]
+  },
+  {
+    "id": 6,
+    "turns": [
+      "Another agent promised a much higher price. Why shouldn’t I go with them?",
+      "How do I know you’re not pricing low for a quick sale? What evidence would make you raise your range?"
+    ]
+  },
+  {
+    "id": 7,
+    "turns": [
+      "I had a bad experience with an agent who disappeared after getting the listing. Why will you be any different?",
+      "What will my ADT agent personally do, and how often will I hear from them? What will the updates cover?"
+    ]
+  },
+  {
+    "id": 8,
+    "turns": [
+      "I’m six months away. Why should I talk to you now instead of waiting until I’m ready?",
+      "Can you help me plan without pushing me to sign or renovate now? How would you decide which repairs are worth doing?"
+    ]
+  },
+  {
+    "id": 9,
+    "turns": [
+      "I’m already getting listings from another agent. Why should I talk to you?",
+      "I have a signed agreement with them. Will you respect that and let me just use your search tool?"
+    ]
+  },
+  {
+    "id": 10,
+    "turns": [
+      "I’m worried ACE is just a bot telling me what I want to hear. Why should I trust it?",
+      "Can you admit when you don’t know and tell me when a person needs to verify an answer?"
+    ]
+  },
+  {
+    "id": 11,
+    "turns": [
+      "Interest rates are too high. I’m waiting. Why would I buy now?",
+      "How do you help me compare monthly payment and cash needed with seller concessions against waiting, without promising prices or rates will move my way?"
+    ]
+  },
+  {
+    "id": 12,
+    "turns": [
+      "I don’t trust AI with my information. What are you collecting, and can I use ACE without giving up my privacy?",
+      "Are conversations or property details stored? For how long, who can access them, and are they used for training?"
+    ]
+  },
+  {
+    "id": 13,
+    "turns": [
+      "I’m not ready to talk to an agent. Can ACE still help me?",
+      "I just want answers, not an agent reaching out."
+    ]
+  },
+  {
+    "id": 14,
+    "turns": [
+      "I only want a quick home value, not a sales pitch. Can you do that?",
+      "I don’t want a call or email. Is that an appraisal or a starting estimate?"
+    ]
+  },
+  {
+    "id": 15,
+    "turns": [
+      "Your estimate is a range. That feels vague. Why can’t you just give me one number?",
+      "What specific details about my home could help narrow the range?"
+    ]
+  },
+  {
+    "id": 16,
+    "turns": [
+      "I only want to see one house. Why are you asking about my financing before I’ve even decided I like it?",
+      "Can I explore without preapproval first? What changes when I want to actually make an offer?"
+    ]
+  },
+  {
+    "id": 17,
+    "turns": [
+      "I had a house under contract before and the inspection scared me off. Why would this time be any different?",
+      "What if the inspector finds a serious issue? Can I negotiate or walk away?"
+    ]
+  },
+  {
+    "id": 18,
+    "turns": [
+      "I’m worried you’ll disappear once we’re under contract. What happens between accepted offer and closing?",
+      "What will the agent do to keep track of inspection, appraisal, loan and title, deadlines, and the final walkthrough?"
+    ]
+  },
+  {
+    "id": 19,
+    "turns": [
+      "I gave you my email for listings. Am I now signing up for a drip campaign and a bunch of follow-up I didn’t ask for?",
+      "I only want listing alerts. I don’t want other marketing, and I want to stop anytime."
+    ]
+  },
+  {
+    "id": 20,
+    "turns": [
+      "I like ACE, but I want a human. Will I get routed to whoever’s free, or will someone actually understand what I already asked and pick up from there without making me repeat everything?",
+      "Can you pass along just the relevant details with my permission, so a local agent can pick up where we left off?"
+    ]
+  }
+]

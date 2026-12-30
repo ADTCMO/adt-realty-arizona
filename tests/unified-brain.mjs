@@ -83,3 +83,13 @@ for(const prompt of ['I want you to prepare a CMA for me.','I want a CMA emailed
 console.log('17 CMA educational versus explicit request checks passed.');
 for(const prompt of ['Please send a CMA so I understand how you got your estimate.', 'Can you prepare a CMA and explain how you chose the comps?']) {const r=await cmaPlan(prompt,{goal:'seller',pending:'none'});assert.equal(r.action,'cma',prompt);}
 console.log('Two mixed education and explicit delivery requests preserve consent.');
+// Broker interview observations: targeted instructions must actually reach the
+// model; tests exercise prompt retrieval, not simulated semantic performance.
+for(const [prompt,history,pattern] of [
+ ["What’s different once you see the house in person?",[{role:'user',content:'Your CMA came in low.'}],/Never say ACE physically visits/],
+ ["Will you send only the listing alerts I asked for and let me stop them anytime?",[],/Recurring emailed listing alerts and CRM controls are not verified/],
+ ['What would you actually show me to compare net proceeds, time, risk and work involved? Would some sellers be better off going solo?', [{role:'user',content:'I can sell it myself and save the commission.'}],/Some capable sellers may do better solo/],
+]){
+ let seen=false;await unifiedConverse('mock',unifiedInput({prompt,history}),async(url,opts)=>{seen=true;assert.match(JSON.parse(opts.body).messages[0].content,pattern);return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:'Synthetic guidance retrieval check',action:'answer',goal:'general',pending:'none'})}}]})}});assert.ok(seen);
+}
+console.log('Three live-interview guidance corrections retrieved on actual question wording.');

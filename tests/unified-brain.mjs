@@ -101,3 +101,8 @@ for(const [prompt,history,pattern] of [
  await unifiedConverse('mock',unifiedInput({prompt,history}),async(url,opts)=>{assert.match(JSON.parse(opts.body).messages[0].content,pattern);return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:'Synthetic guidance retrieval check',action:'answer',goal:'general',pending:'none'})}}]})}});
 }
 console.log('Three planning, agent communication and pricing guidance checks passed.');
+// Actual interview Q11: model merged permanent discount points and temporary
+// payment subsidy into one; do not present that financial distinction wrong.
+const badFinance=await unifiedConverse('mock',unifiedInput({prompt:'Interest rates are too high. I’m waiting. Why would I buy now?'}),async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:'You might negotiate the seller to fund discount points or a rate buydown, which lowers your initial payments even if the note rate stays the same.',action:'answer',goal:'buyer',pending:'none'})}}]})}));
+assert.match(badFinance.reply,/permanent discount points.*actual loan rate/);assert.match(badFinance.reply,/temporary buydown.*initial payments.*full amount/);assert.match(badFinance.reply,/neither future prices nor rates are guaranteed/);
+console.log('Actual Q11 rate buydown conflation guarded.');

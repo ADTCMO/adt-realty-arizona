@@ -6,11 +6,11 @@ const ownerQa=document.body.dataset.ownerQa==='1';
 const ownerGoogleVoice=ownerQa&&document.body.dataset.ownerGoogleVoice==='1';
 const WELCOME_AUDIO=ownerGoogleVoice?'/ask-ace/full/api/voice':'/ace-full/ace-full-welcome-v51-cache.mp3';
 const WELCOME_FALLBACK='Hi, I’m ACE with Ay Dee Tee Realty Arizona. Ask me anything about real estate. Looking to buy? You can search for homes here. Thinking of selling? We can help you understand your home’s value. Or just ask your real estate question, and I’ll do my best to answer.';
-let pending=null,observer=null,attempt=0,greetingPlayed=false,greetingActive=false,greetingEpoch=0,greetingAudio=null,frameReady=true;
+let pending=null,observer=null,attempt=0,greetingPlayed=false,greetingActive=false,greetingEpoch=0,greetingAudio=null,frameReady=true,welcomePlayedThisPage=false;
 try{greetingPlayed=localStorage.getItem(welcomeKey)==='1'}catch{}
 function rememberWelcome(){greetingPlayed=true;try{localStorage.setItem(welcomeKey,'1')}catch{}}
 function sendEvent(type,data={}){frame.contentWindow.postMessage({type,...data},location.origin)}
-function stopGreeting(){if(!greetingActive)return;greetingActive=false;greetingEpoch++;if(greetingAudio){greetingAudio.onended=null;greetingAudio.onerror=null;greetingAudio.pause();greetingAudio=null,welcomePlayedThisPage=false;}if(window.speechSynthesis)speechSynthesis.cancel();welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';sendEvent('ace-widget-greeting-end')}
+function stopGreeting(){if(!greetingActive)return;greetingActive=false;greetingEpoch++;if(greetingAudio){greetingAudio.onended=null;greetingAudio.onerror=null;greetingAudio.pause();greetingAudio=null;}if(window.speechSynthesis)speechSynthesis.cancel();welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';sendEvent('ace-widget-greeting-end')}
 function showChat(){welcome.hidden=true;workspace.hidden=false;$('reset').hidden=false;document.body.classList.add('active')}
 function begin(prompt='',voice=false){rememberWelcome();stopGreeting();showChat();if(ownerQa){attempt=0;if(voice)status.textContent='Opening microphone…';}pending={prompt,voice};forward()}
 function greetAndTalk(){

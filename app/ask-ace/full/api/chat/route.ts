@@ -1,16 +1,24 @@
 import type { NextRequest } from "next/server";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { unifiedInput,unifiedConverse,boundedUnifiedGateway } from "../../../../../lib/ace-full/unified-brain.js";
+import {authorizedAceCookie,PRIVATE_ACE_COOKIE,type PrivateEnv} from "../../../../../lib/idx-showing-auth";
 import { sanitize,converse } from "../../../../../lib/ace-full/chat.js";
 import { apiResponse,boundedFetcher,modelStatus,privateText,readModelRequest } from "../../../../../lib/ace-full/public-gates";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
-export async function GET(req:NextRequest){return apiResponse({enabled:modelStatus(req),unified:modelStatus(req)&&process.env.ACE_UNIFIED_ENABLED==="1"})}
+// Owner-only trial. The public site remains on its existing engine even
+// after this candidate is deployed, unless a future explicitly reviewed
+// release changes these gates. Never accept a client-side flag as authority.
+function ownerUnified(req:NextRequest){
+ return modelStatus(req)&&process.env.ACE_UNIFIED_OWNER_QA_ENABLED==="1"&&authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
+}
+export async function GET(req:NextRequest){return apiResponse({enabled:modelStatus(req),unified:ownerUnified(req)})}
 export async function POST(req:NextRequest){
  const input=await readModelRequest(req);if("response" in input)return input.response;
  try{
   const request=input.body as {unified?:unknown;prompt?:unknown;context?:unknown;history?:Array<{content?:unknown}>};
-  if(process.env.ACE_UNIFIED_ENABLED==="1"&&request?.unified===true){
+  if(request?.unified===true){
+   if(!ownerUnified(req))return apiResponse({error:"The private unified ACE test is not enabled for this session."},403);
    // The unified path is separately gated. It receives only safe public context
    // and has no authority to submit or access private data or services.
    if(privateText(request.prompt))return apiResponse({error:"Please keep contact and property specifics in the local tool."},400);

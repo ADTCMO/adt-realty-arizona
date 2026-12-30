@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const code=fs.readFileSync(new URL('../app/ask-ace/full/api/chat/route.ts',import.meta.url),'utf8');
+const start=code.indexOf('function ownerUnified');
+const end=code.indexOf('export async function GET',start);
+const source=code.slice(start,end).replace('req:NextRequest','req').replace('process.env as PrivateEnv','process.env');
+const ctx=vm.createContext({process:{env:{}},Date,PRIVATE_ACE_COOKIE:'adt_ace_idx_private',modelStatus:(r)=>r.modelEnabled,authorizedAceCookie:(cookie,origin,host)=>cookie==='synthetic-valid-owner-cookie'&&origin==='https://www.adtrealtyaz.com'&&host==='www.adtrealtyaz.com'});
+vm.runInContext(source,ctx);
+const request=(o={})=>({modelEnabled:o.modelEnabled??true,cookies:{get:()=>({value:o.cookie??''})},headers:{get:()=>o.host??'www.adtrealtyaz.com'},nextUrl:{origin:o.origin??'https://www.adtrealtyaz.com'}});
+assert.equal(ctx.ownerUnified(request({cookie:'synthetic-valid-owner-cookie'})),false);
+ctx.process.env.ACE_UNIFIED_OWNER_QA_ENABLED='1';
+assert.equal(ctx.ownerUnified(request()),false);
+assert.equal(ctx.ownerUnified(request({cookie:'synthetic-valid-owner-cookie',modelEnabled:false})),false);
+assert.equal(ctx.ownerUnified(request({cookie:'synthetic-valid-owner-cookie',host:'preview.vercel.app',origin:'https://preview.vercel.app'})),false);
+assert.equal(ctx.ownerUnified(request({cookie:'synthetic-valid-owner-cookie'})),true);
+assert.match(code,/if\(!ownerUnified\(req\)\)return apiResponse\(\{error:/);
+console.log('6 owner-only feature gate checks passed with mocked authorization (no real cookie or activation).');

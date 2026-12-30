@@ -48,3 +48,8 @@ console.log('Four new valuation and verified showing disclosure guard tests pass
 const unsupported=await wrongAction('Show homes in Tucson.','Could you share your price range?',{goal:'buyer',pending:'none'});
 assert.equal(unsupported.action,'answer');assert.match(unsupported.reply,/not|supported|currently|available/i);assert.equal(unsupported.cards.length,0);
 console.log('Verified unsupported-city tool boundary even on generic model answer.');
+async function cmaPlan(prompt,prior,pending='cma'){return unifiedConverse('mock',unifiedInput({prompt,conversationState:prior}),async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:'Would you like a CMA?',action:'cma',goal:'seller',pending})}}]})}));}
+const decline=await cmaPlan('no thanks',{goal:'seller',pending:'cma'});assert.equal(decline.action,'pause');assert.equal(decline.pending,'none');
+const courtesy=await cmaPlan('okay',{goal:'seller',pending:'none'});assert.equal(courtesy.action,'answer');assert.equal(courtesy.pending,'none');
+const renewed=await cmaPlan('Please prepare a CMA for me',{goal:'seller',pending:'none'});assert.equal(renewed.action,'cma');
+console.log('Server refuses unconsented CMA on courtesy after decline but permits a fresh explicit request.');

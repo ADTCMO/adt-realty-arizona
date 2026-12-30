@@ -740,7 +740,11 @@ async function askUnified(t){
   if(sellerLookup.agentReview?.status==='offered')sellerLookup.agentReview.status='declined';
   unifiedConversation.pending='none';
  }
- if(unifiedLocalTurn(t))return false;
+ if(unifiedLocalTurn(t)){
+  // A private adapter owns this turn and consumes any model invitation.
+  // A local decline must not leave stale consent for a later courtesy reply.
+  unifiedConversation.pending='none';return false;
+ }
  // Reconcile a buyer/seller goal switch without discarding known property data.
  if(sellerBuyerPivot(t)&&sellerLookup.stage){sellerBrainPause('buyer');sellerLookup.cma=null;}
  rememberBuyerRepresentation(t);rememberBuyer(t);
@@ -766,13 +770,14 @@ async function askUnified(t){
   if(a.action==='cma'){
    // The model recommends; actual consent and submission remain independent.
    const accepted=prior.pending==='cma'&&(sellerCmaOfferDecision(t)==='accept'||/\b(?:send|email|prepare|make)\b.{0,30}\b(?:me|one|it|that|cma|analysis|report)\b/i.test(t)&&!/\b(?:no|not|don.t|do not|cancel|never mind)\b/i.test(t));
-   if(accepted||wantsCmaRequest(t)){
+   const contextualRequest=/\b(?:cma|market analysis|comparable market analysis)\b/i.test(history.at(-1)?.content||'')&&/\b(?:send|email|prepare|make)\b.{0,30}\b(?:me|one|it|that|report|analysis)\b/i.test(t)&&!/\b(?:no|not|don.t|do not|cancel|never mind)\b/i.test(t);
+   if(accepted||contextualRequest||wantsCmaRequest(t)){
     sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerLookup.cmaDisposition='requested';sellerLookup.cma=null;sellerTurn(t);
     if(!sellerLookup.address){sellerLookup.stage='cmaAddress';sellerReply('What is the property’s street address, city and state?');}
     else askCmaSystems();
     rememberUnifiedTurn(t,'The visitor requested the local market-analysis intake. No report or email has been sent.');return true;
    }
-   sellerLookup.stage='cmaOffer';unifiedConversation.pending='cma';sellerTurn(t);const reply='Would you like us to prepare a market analysis for you?';sellerReply(reply);rememberUnifiedTurn(t,reply);return true;
+   unifiedConversation.pending='none';sellerTurn(t);const reply='Of course. We can keep talking here if you have other questions.';sellerReply(reply);rememberUnifiedTurn(t,reply);return true;
   }
   if(a.action==='payment'){
    if(routeBuyerPayment(t)||routeBuyerPayment('Estimate my payment')){rememberUnifiedTurn(t,'Opened the local payment calculator. Private calculation inputs are not shared.');return true;}

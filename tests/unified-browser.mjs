@@ -55,3 +55,16 @@ d.plans.push({reply:'After acceptance escrow opens and deadlines begin.',action:
 let out=await d.ask('I just want to know the process after I accept an offer');assert.match(out,/escrow opens/);assert.equal(d.modelCalls.length,2);
 assert.equal(vm.runInContext('sellerLookup.stage',d.c),'address');
 console.log('General education interruption bypasses active private intake without exposing data.');
+// Model and local offer states may coexist after an RPR/local prompt. Consume
+// both on a local reply, and verify that a courtesy okay can't reopen CMA.
+const e=fake();await new Promise(r=>setImmediate(r));
+e.plans.push({reply:'Would you like a market analysis?',action:'answer',goal:'seller',pending:'cma',cards:[]});await e.ask('What is a CMA?');
+vm.runInContext("sellerLookup.stage='cmaOffer'; sellerLookup.known=true; sellerLookup.brainGoal='seller'",e.c);
+await e.ask('no thanks');assert.equal(vm.runInContext('sellerLookup.stage',e.c),null);assert.equal(vm.runInContext('unifiedConversation.pending',e.c),'none');
+e.plans.push({reply:'Of course.',action:'answer',goal:'seller',pending:'none',cards:[]});await e.ask('okay');assert.equal(e.modelCalls.at(-1)?.conversationState.pending,'none');assert.equal(vm.runInContext('sellerLookup.stage',e.c),null);
+e.plans.push({reply:'I can help start a market analysis.',action:'cma',goal:'seller',pending:'none',cards:[]});await e.ask('Please prepare a new CMA for me.');assert.equal(vm.runInContext('sellerLookup.stage',e.c),'cmaAddress');
+const f=fake();await new Promise(r=>setImmediate(r));
+f.plans.push({reply:'Would you like a market analysis?',action:'answer',goal:'seller',pending:'cma',cards:[]});await f.ask('What is a CMA?');
+vm.runInContext("sellerLookup.stage='cmaOffer'; sellerLookup.known=true; sellerLookup.brainGoal='seller'",f.c);
+await f.ask('okay');assert.equal(vm.runInContext('unifiedConversation.pending',f.c),'none');assert.equal(vm.runInContext('sellerLookup.stage',f.c),'cmaAddress');
+console.log('Local CMA offer accept, decline then courtesy, and fresh explicit request keep consent synchronized.');

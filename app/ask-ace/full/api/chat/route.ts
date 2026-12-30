@@ -14,7 +14,7 @@ function ownerUnified(req:NextRequest){
 }
 export async function GET(req:NextRequest){return apiResponse({enabled:modelStatus(req),unified:ownerUnified(req)})}
 export async function POST(req:NextRequest){
- const input=await readModelRequest(req);if("response" in input)return input.response;
+ const input=await readModelRequest(req,ownerUnified(req));if("response" in input)return input.response;
  try{
   const request=input.body as {unified?:unknown;prompt?:unknown;context?:unknown;history?:Array<{content?:unknown}>};
   if(request?.unified===true){
@@ -37,6 +37,6 @@ export async function POST(req:NextRequest){
   const token=await getVercelOidcToken();if(!token)return apiResponse({error:"AI temporarily unavailable."},503);
   const result=await converse(token,data,boundedFetcher());
   return apiResponse(result);
- }catch{return apiResponse({error:"AI temporarily unavailable. Local search and tools remain available."},503)}
+ }catch(e){const busy=e instanceof Error&&e.message==="Model unavailable 429";return apiResponse({error:busy?"AI conversation limit reached. Try again later.":"AI temporarily unavailable. Local search and tools remain available."},busy?429:503)}
 }
 

@@ -15,11 +15,12 @@ export function apiResponse(value:unknown,status=200){return Response.json(value
 // Best-effort per-instance limiter; verified external Gateway spend cap remains mandatory.
 // Never store raw IP; only a short-lived keyed hash and signed random session IDs.
 function take(key:string,limit:number){const now=Date.now();for(const [k,b] of buckets)if(b.until<=now)buckets.delete(k);if(buckets.size>2000&&!buckets.has(key))return false;const b=buckets.get(key)||{count:0,until:now+PERIOD};if(b.count>=limit)return false;b.count++;buckets.set(key,b);return true}
-export async function readModelRequest(req:NextRequest):Promise<{body:unknown}|{response:Response}> {
+export async function readModelRequest(req:NextRequest,ownerQA=false):Promise<{body:unknown}|{response:Response}> {
  if(!modelStatus(req))return {response:apiResponse({error:"AI conversation is not enabled. Local search and tools remain available."},503)};
  if(req.headers.get("origin")!==BROKER||req.headers.get("sec-fetch-site")!=="same-origin"||!(req.headers.get("content-type")||"").toLowerCase().includes("application/json"))return {response:apiResponse({error:"Use the same-site conversation."},403)};
  const ip=(req.headers.get("x-vercel-forwarded-for")||req.headers.get("x-forwarded-for")||"unknown").slice(0,120);
- if(!take("session:"+session(req),12)||!take("ip:"+mac(ip),30))return {response:apiResponse({error:"AI conversation limit reached. Try again later or use the local tools."},429)};
+ const bucket=ownerQA?"verified-owner-qa:":"";
+ if(!take(bucket+"session:"+session(req),ownerQA?40:12)||!take(bucket+"ip:"+mac(ip),ownerQA?60:30))return {response:apiResponse({error:"AI conversation limit reached. Try again later or use the local tools."},429)};
  if(Number(req.headers.get("content-length")||0)>maxBody)return {response:apiResponse({error:"Question too large."},413)};
  try{
   const reader=req.body?.getReader();if(!reader)return {response:apiResponse({error:"Invalid question."},400)};
@@ -41,3 +42,4 @@ export function boundedFetcher(base:typeof fetch=fetch,max=2):typeof fetch{
   return base(input,{...init,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8500)});
  };
 }
+

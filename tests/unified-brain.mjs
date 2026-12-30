@@ -53,3 +53,6 @@ const decline=await cmaPlan('no thanks',{goal:'seller',pending:'cma'});assert.eq
 const courtesy=await cmaPlan('okay',{goal:'seller',pending:'none'});assert.equal(courtesy.action,'answer');assert.equal(courtesy.pending,'none');
 const renewed=await cmaPlan('Please prepare a CMA for me',{goal:'seller',pending:'none'});assert.equal(renewed.action,'cma');
 console.log('Server refuses unconsented CMA on courtesy after decline but permits a fresh explicit request.');
+const unwantedVal=await unifiedConverse('mock',unifiedInput({prompt:'No thanks, I’m not ready to talk to an agent.',conversationState:{goal:'seller',pending:'none'}}),async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({reply:'What is your property address?',action:'valuation',goal:'seller',pending:'none'})}}]})}));
+assert.equal(unwantedVal.action,'answer');assert.doesNotMatch(unwantedVal.reply,/address/);
+console.log('Server also rejects an unwanted valuation hallucination after refusal.');

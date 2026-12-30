@@ -733,13 +733,21 @@ async function askUnified(t){
  }
  // A refusal followed by a real-estate question cancels the unfinished
  // contact/report intake, but must not swallow the education question.
- const refusalWithQuestion=sellerLookup.stage&&sellerConsentHold(t)&&/\b(?:what|why|how|explain|tell me|just want to know)\b/i.test(t)&&!publicPrivateInput(t)&&!parseSellerAddress(t)&&!partialSellerAddress(t);
+ const refusalWithQuestion=sellerLookup.stage&&(sellerConsentHold(t)||sellerLookup.stage==='cmaOffer'&&sellerCmaOfferDecision(t)==='decline')&&/\b(?:what|why|how|explain|tell me|just want to know)\b/i.test(t)&&!publicPrivateInput(t)&&!parseSellerAddress(t)&&!partialSellerAddress(t);
  if(refusalWithQuestion){
   const saved=sellerLookup.cmaDisposition==='saved';
   sellerBrainPause('seller');sellerLookup.cma=null;if(!saved)sellerLookup.cmaDisposition='held';
   if(sellerLookup.agentReview?.status==='offered')sellerLookup.agentReview.status='declined';
   unifiedConversation.pending='none';
  }
+ const followupQuestion=/\b(?:what|why|how|explain|tell me|want to know|need to know|wondering)\b/i.test(t)||/[?]$/.test(t);
+ // The visible RPR result may have offered a CMA itself, without creating any
+ // model pending state. A composite decline still closes that local offer.
+ if(sellerLookup.stage==='cmaOffer'&&!followupQuestion&&!sellerBuyerPivot(t)&&(sellerCmaOfferDecision(t)==='decline'||/\b(?:not ready to (?:talk|speak|meet)(?: to| with)?|just curious|only curious|no agent|no follow.up)\b/i.test(t))){
+  sellerTurn(t);sellerBrainPause('seller');sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';unifiedConversation.pending='none';sellerReply('No problem. You can keep the estimate and come back anytime.');return true;
+ }
+ const completedCourtesy=sellerCompletedAcknowledgement(t,sellerLookup);
+ if(completedCourtesy){unifiedConversation.pending='none';sellerTurn(t);sellerReply(completedCourtesy);return true;}
  if(unifiedLocalTurn(t)){
   // A private adapter owns this turn and consumes any model invitation.
   // A local decline must not leave stale consent for a later courtesy reply.
@@ -754,6 +762,7 @@ async function askUnified(t){
  try{
   const history=dialogue.slice(-20);
   const r=await fetch('/ask-ace/full/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unified:true,prompt:t,context:contextSummary(),history,conversationState:unifiedConversation,ui:'widget',idx:true,idxEmbedded,profile:{monthly:buyerProfile.monthly,saved:buyerProfile.saved,paused:buyerProfile.pausedSearch,preferences:buyerProfile.preferences}})});
+  if(r.status===429){sellerTurn(t);sellerReply('I’ve reached the current conversation limit. Give me a little time, then ask again. Your private tools remain available.');return true;}
   if(!r.ok)throw Error('unavailable');const a=await r.json();
   if(typeof a.reply!=='string'||!a.reply.trim()||!['answer','search','rates','valuation','cma','payment','affordability','showing','human','pause'].includes(a.action))throw Error('invalid unified plan');
   const prior=unifiedConversation;unifiedConversation={goal:a.goal,pending:a.pending||'none',searchPrepared:prior.searchPrepared||a.action==='search'};

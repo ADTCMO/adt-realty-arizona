@@ -61,10 +61,20 @@ const e=fake();await new Promise(r=>setImmediate(r));
 e.plans.push({reply:'Would you like a market analysis?',action:'answer',goal:'seller',pending:'cma',cards:[]});await e.ask('What is a CMA?');
 vm.runInContext("sellerLookup.stage='cmaOffer'; sellerLookup.known=true; sellerLookup.brainGoal='seller'",e.c);
 await e.ask('no thanks');assert.equal(vm.runInContext('sellerLookup.stage',e.c),null);assert.equal(vm.runInContext('unifiedConversation.pending',e.c),'none');
-e.plans.push({reply:'Of course.',action:'answer',goal:'seller',pending:'none',cards:[]});await e.ask('okay');assert.equal(e.modelCalls.at(-1)?.conversationState.pending,'none');assert.equal(vm.runInContext('sellerLookup.stage',e.c),null);
+const beforeCourtesy=e.modelCalls.length;await e.ask('okay');assert.equal(e.modelCalls.length,beforeCourtesy);assert.equal(vm.runInContext('unifiedConversation.pending',e.c),'none');assert.equal(vm.runInContext('sellerLookup.stage',e.c),null);
 e.plans.push({reply:'I can help start a market analysis.',action:'cma',goal:'seller',pending:'none',cards:[]});await e.ask('Please prepare a new CMA for me.');assert.equal(vm.runInContext('sellerLookup.stage',e.c),'cmaAddress');
 const f=fake();await new Promise(r=>setImmediate(r));
 f.plans.push({reply:'Would you like a market analysis?',action:'answer',goal:'seller',pending:'cma',cards:[]});await f.ask('What is a CMA?');
 vm.runInContext("sellerLookup.stage='cmaOffer'; sellerLookup.known=true; sellerLookup.brainGoal='seller'",f.c);
 await f.ask('okay');assert.equal(vm.runInContext('unifiedConversation.pending',f.c),'none');assert.equal(vm.runInContext('sellerLookup.stage',f.c),'cmaAddress');
 console.log('Local CMA offer accept, decline then courtesy, and fresh explicit request keep consent synchronized.');
+// The actual RPR result can create a local-only CMA offer. A mixed refusal and
+// subsequent courtesy must resolve it without a new valuation, address, or AI call.
+const g=fake();await new Promise(r=>setImmediate(r));
+vm.runInContext("sellerLookup.stage='cmaOffer'; sellerLookup.known=true; sellerLookup.brainGoal='seller'; sellerLookup.status='success'; unifiedConversation.pending='none'",g.c);
+let refused=await g.ask('No thanks, I’m not ready to talk to an agent.');
+assert.match(refused,/No problem/);assert.equal(g.modelCalls.length,0);assert.equal(vm.runInContext('sellerLookup.stage',g.c),null);assert.equal(vm.runInContext('sellerLookup.status',g.c),'success');
+let courtesy2=await g.ask('Okay.');assert.match(courtesy2,/Of course/);assert.equal(g.modelCalls.length,0);assert.equal(vm.runInContext('sellerLookup.stage',g.c),null);
+g.plans.push({reply:'Escrow starts and deadlines are tracked.',action:'answer',goal:'seller',pending:'none',cards:[]});await g.ask('I need to understand what happens after I accept an offer.');
+assert.equal(g.modelCalls.length,1);assert.equal(vm.runInContext('sellerLookup.stage',g.c),null);
+console.log('Actual RPR-offer refusal pattern and subsequent courtesy stay closed; new question reaches AI.');

@@ -310,7 +310,12 @@
   }
   function ownerSearchConfirmation(text=''){
     const t=String(text||'').trim().replace(/^\s*(?:(?:uh|um|er|well)[,. ]+)+/i,'');
-    return /^(?:(?:yeah|yes|yep|okay|ok|sure)[,. ]+)?(?:that sounds good|that(?:'s|’s| is) (?:right|correct|good|fine|perfect)|that(?:'d|’d| would) be great|that works|looks good|correct|right|exactly|perfect)[.!?, ]*$/i.test(t)||/^(?:(?:yes|yeah|yep|sure|okay|ok|of course|absolutely|sounds good|go ahead|i(?:'d|’d| would) love to|show me|please do|please|why not|that works|that(?:'d|’d| would) be great)(?:[,.! ]+please)?|(?:yes|yeah|yep|sure|okay|ok)[,.! ]+(?:go ahead|show me|please do))[.!?, ]*$/i.test(t);
+    if(/^(?:(?:yeah|yes|yep|okay|ok|sure)[,. ]+)?(?:that(?:'d|’d| would) be great|sounds good|that sounds good|go ahead)[,. ]+(?:please )?show me (?:the |matching )?(?:homes|houses|listings)[.!?, ]*$/i.test(t))return true;
+    return /^(?:(?:yeah|yes|yep|okay|ok|sure)[,. ]+)?(?:sounds good|you got it|that sounds good|that(?:'s|’s| is) (?:right|correct|good|fine|perfect)|that(?:'d|’d| would) be great|that works|looks good|correct|right|exactly|perfect)[.!?, ]*$/i.test(t)||/^(?:(?:yes|yeah|yep|sure|okay|ok|of course|absolutely|sounds good|go ahead|i(?:'d|’d| would) love to|show me|please do|please|why not|that works|that(?:'d|’d| would) be great)(?:[,.! ]+please)?|(?:yes|yeah|yep|sure|okay|ok)[,.! ]+(?:go ahead|show me|please do))[.!?, ]*$/i.test(t);
+  }
+  function ownerSearchDecline(text=''){
+    const t=String(text||'').trim().replace(/^\s*(?:(?:uh|um|er|well)[,. ]+)+/i,'');
+    return /^(?:(?:no|nope|nah)[,. ]*(?:thanks|thank you|not (?:right )?now|not today|not yet|maybe later|i changed my mind|just browsing)?|not (?:right )?now|not today|not yet|maybe later|rather not|i(?:'m|’m| am) just browsing|just browsing|no thanks maybe later)[.!?, ]*$/i.test(t);
   }
   function contextualBrowse(text=''){
     return /\b(?:show|see|browse|list|pull up|look at)\s+(?:me\s+)?(?:those|them|these|the ones|matching ones|some options|what (?:you (?:have|have got|can find|have available)|is available|we can find)|what['’]s (?:available|out there)|what you['’]ve got)\b/i.test(text);
@@ -472,5 +477,5 @@
     for(const key of clearedFilters(text))delete f[key];
     return f;
   }
-  root.ACE_IDX_LINK={link,cities,reply,embeddedReply,contextualPriceText,ownerSearchPriceText,ownerPoolIntent,ownerRefinementText,ownerRefinementIssue,ownerSearchConfirmation,contextualBrowse,unsupported,explainUnsupported,marketTimeFilter,fractionalBath,resolveBathChoice,unsupportedCity,priceBounds,extract,advancedExtract,advancedKeys,features,clearedFilters,resetSearch,financeQuestion,paused,refineIntent,mergeCriteria};
+  root.ACE_IDX_LINK={link,cities,reply,embeddedReply,contextualPriceText,ownerSearchPriceText,ownerPoolIntent,ownerRefinementText,ownerRefinementIssue,ownerSearchConfirmation,ownerSearchDecline,contextualBrowse,unsupported,explainUnsupported,marketTimeFilter,fractionalBath,resolveBathChoice,unsupportedCity,priceBounds,extract,advancedExtract,advancedKeys,features,clearedFilters,resetSearch,financeQuestion,paused,refineIntent,mergeCriteria};
 })(globalThis);

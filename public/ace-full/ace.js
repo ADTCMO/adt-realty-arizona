@@ -262,6 +262,10 @@ function routeOwnerShowing(t){
  if(continuation&&!intent){
   const d=ownerShowingDraft;
   if(d.stage==='sending'){sellerTurn(t);ownerShowingReply('The request is still processing. I can check its status when it finishes.');return true;}
+  // At the actual send review, a conversational refusal cancels the draft
+  // before date words like "not today" can be mistaken for a reschedule.
+  // At representation, "no" still means no existing agent, not cancellation.
+  if(d.stage==='review'&&(globalThis.ACE_IDX_LINK.ownerSearchDecline(t)||/\b(?:don['’]t|do not|rather not|not ready to|hold off on)\b.{0,30}\b(?:send|submit|request|book|schedule)\b/i.test(t)||/\bmy (?:own |buyer.s )?(?:agent|realtor) (?:is |will be |will |can )?(?:arrang(?:ing|e)|schedul(?:ing|e)|book(?:ing)?|set(?:ting)? up)\b/i.test(t))){resetOwnerShowing();unifiedConversation.pending='none';sellerTurn(t);ownerShowingReply('No problem. Nothing was sent.');return true;}
   if(/\b(?:change (?:the )?search|look at homes|buy in|sell my|value of my|different home|new search)\b/i.test(t)){resetOwnerShowing();return false;}
   if(dt.past){sellerTurn(t);ownerShowingReply('That time has already passed. What future date and time should I request?');return true;}
   if(dt.ambiguousTime&&!dt.time){sellerTurn(t);Object.assign(d,dt);delete d.time;d.stage='time';ownerShowingReply('Did you mean '+dt.ambiguousTime.replace(/:00$/,'')+' AM or PM Arizona time?');return true;}
@@ -952,7 +956,7 @@ async function routeDay2Education(t){
 // The single conversational engine is the front door, unless the visitor is
 // actively entering private tool data. Those values must never enter AI chat.
 function ownerSellerBuyerPivot(t){
- return sellerBuyerPivot(t)||Boolean(unifiedMode&&sellerCmaQaEnabled&&!explicitOwnerValuation(t)&&!/\b(?:before (?:I|we) sell|buy before selling|sell before buying|buy and sell|sell and buy)\b/i.test(t)&&(/\b(?:now|actually|instead|want|would like|looking|can we|can you|let.s)\b.{0,60}\b(?:look(?:ing)? (?:at|for)\s+(?:homes?|houses?|listings?)|buy(?:ing)?\s+(?:in|around|near)\s+(?:Chandler|Gilbert|Mesa|Tempe|Scottsdale|Queen Creek|San Tan Valley|Phoenix|the East Valley))\b/i.test(t)));
+ return sellerBuyerPivot(t)||Boolean(unifiedMode&&sellerCmaQaEnabled&&!explicitOwnerValuation(t)&&!/\b(?:before (?:I|we) sell|buy before selling|sell before buying|buy and sell|sell and buy)\b/i.test(t)&&(/\b(?:change|switch|update|resume|return to|go back to|back to)\b.{0,35}\b(?:(?:my|our|the)\s+)?(?:buyer|home|house|property) search\b/i.test(t)||/\b(?:go back to|back to|return to|resume)\b.{0,15}\b(?:homes|houses|listings) (?:we|i) (?:were|was) (?:looking at|browsing)\b/i.test(t)||/\b(?:now|actually|instead|want|would like|looking|can we|can you|let.s)\b.{0,60}\b(?:look(?:ing)? (?:at|for)\s+(?:homes?|houses?|listings?)|buy(?:ing)?\s+(?:in|around|near)\s+(?:Chandler|Gilbert|Mesa|Tempe|Scottsdale|Queen Creek|San Tan Valley|Phoenix|the East Valley))\b/i.test(t)));
 }
 function unifiedLocalTurn(t){
  const stage=sellerLookup.stage;
@@ -1107,7 +1111,7 @@ function resumeKnownSeller(t){
  if(!unifiedMode||!widgetMode||(!sellerLookup.address&&!sellerLookup.pausedAddressCandidate)||sellerConsentHold(t)||sellerBuyerPivot(t)||parseSellerAddress(t)||partialSellerAddress(t))return false;
  if(/\b(?:different|another|new|wrong)\s+(?:home|house|property|address)\b|\b(?:change|correct|update)\s+(?:the |my |our )?address\b|\b(?:haven.t|didn.t|did not|never) (?:give|given|tell|say|provide)\b/i.test(t))return false;
  const addressReminder=/\b(?:already|before|earlier|previously)\b/i.test(t)&&/\b(?:gave|given|told|provided|said|entered|have)\b/i.test(t)&&(/\baddress\b/i.test(t)||sellerLookup.stage==='address'||sellerLookup.stage==='details'||sellerLookup.brainGoal==='buyer');
- const valuationReturn=(sellerLookup.brainGoal==='buyer'||sellerLookup.stage==='address'||!sellerLookup.stage)&&(explicitOwnerValuation(t)||/\b(?:go back|return|resume|back)\b.{0,45}\b(?:value|valuation|estimate)\b.{0,25}\b(?:my|our)\s+(?:home|house|property)\b/i.test(t))&&!wantsCmaRequest(t);
+ const valuationReturn=(sellerLookup.brainGoal==='buyer'||unifiedConversation.goal==='buyer'||sellerLookup.stage==='address'||!sellerLookup.stage||/\b(?:go back|return|resume|back)\b/i.test(t))&&(explicitOwnerValuation(t)||/\b(?:go back|return|resume|back)\b.{0,45}\b(?:value|valuation|estimate)\b.{0,25}\b(?:my|our)\s+(?:home|house|property)\b/i.test(t))&&!wantsCmaRequest(t);
  if(!addressReminder&&!valuationReturn)return false;
  if(/\b(?:repeat|read back|what address|which address)\b/i.test(t))return false;
  resetOwnerShowing();spokenBudgetDraft=null;spokenBudgetRetry=false;state.idxPendingSearch=null;unifiedConversation={...unifiedConversation,goal:'seller',pending:'none'};
@@ -1179,7 +1183,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  // hesitation while taking a name must never advance to the review stage.
  if(unifiedMode&&sellerCmaQaEnabled&&/^cma/.test(sellerLookup.stage||'')){
   const withdrawal=/^(?:no thanks|no thank you|cancel(?: the request)?|(?:actually[, ]+)?i changed my mind|no[, ]+i just want the estimate|i don.t want (?:a|the) cma)[.! ]*$/i.test(t);
-  if(withdrawal){const uncertain=sellerLookup.cma?.reconcileOnly===true;
+  if(withdrawal||sellerLookup.stage==='cmaReview'&&globalThis.ACE_IDX_LINK.ownerSearchDecline(t)){const uncertain=sellerLookup.cma?.reconcileOnly===true;
    sellerTurn(t);sellerBrainPause('seller');sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';unifiedConversation.pending='none';
    sellerReply(uncertain?'I won’t retry it. The earlier request status is not confirmed.':'No problem. Nothing was sent.');return;}
   if(sellerLookup.stage==='cmaName'&&/^(?:uh+|um+|hold on|hang on|wait(?: a second)?|one second|let me think|give me a minute|okay|yeah|sure)[.! ]*$/i.test(t)){
@@ -1620,6 +1624,9 @@ function voiceHesitationOnly(text){
 }
 function spokenBudgetPause(text,base){
  if(!unifiedMode)return base;
+ // A short affirmative at a send-review is often followed by a correction
+ // ("sure ... but don't email it"). Give that consent-sensitive turn more time.
+ if(sellerLookup.stage==='cmaReview'||typeof ownerShowingDraft!=='undefined'&&ownerShowingDraft.stage==='review')return Math.max(base,4500);
  if(/^(?:actually|well|um|uh|ah|hang on|hold on|wait|so|yeah|no)[.!?, ]*$/i.test(text)&&!/^(?:yeah|no)[.!?, ]*$/i.test(text)||/\b(?:actually|well|um|uh|and|with|between|from|to|or|but|like|looking for|looking to|looking at|thinking about|the one on|the home on|can|could|i want to)\s*$/i.test(text))return Math.max(base,4000);
  if(/\b(?:the one on|the home on|the house on|the property on)\b/i.test(text)&&!/\b(?:showing|schedule|tour|see it|visit|view it)\b/i.test(text))return Math.max(base,3200);
  if(typeof ownerShowingActive!=='undefined'&&ownerShowingActive)return Math.max(base,2800);

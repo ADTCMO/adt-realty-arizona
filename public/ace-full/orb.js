@@ -242,10 +242,17 @@ function ownerVisibleListingFacts(doc,keys){
  }
  return facts;
 }
-let ownerReadbackSequence=0;
-function ownerListingReadback(nonce,keys,reference=''){
+let ownerReadbackSequence=0,propertyStatusTarget=null;
+function ownerListingReadback(nonce,keys,reference='',awaited=false){
  if(!testerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9||!Array.isArray(keys)||!keys.length||keys.length>4||keys.some(k=>!Object.hasOwn(OWNER_READBACK_FIELDS,k))||typeof reference!=='string'||reference.length>120)return;
  const sequence=++ownerReadbackSequence;
+ // A voice question can arrive while the selected property detail is loading.
+ // Await the exact target once; never read an old frame as the new property.
+ if(propertyStatusTarget&&!awaited){
+  const target=propertyStatusTarget,f=$('homesFrame');let ready=false;
+  try{ready=new URL(f.contentWindow.location.href).href===target&&new URL(f.contentDocument.URL).href===target&&!!f.contentDocument.querySelector('article.detail #overview p.address');}catch{}
+  if(!ready&&new URL(f.src,location.origin).href===target){f.addEventListener('load',()=>{if(sequence===ownerReadbackSequence&&propertyStatusTarget===target)ownerListingReadback(nonce,keys,reference,true);},{once:true});return;}
+ }
  const reply=(status,facts=[],detail=null)=>{if(sequence!==ownerReadbackSequence)return;const key=detail&&ownerHomesLink(detail);const listingUrl=key?location.origin+'/homes?listing='+encodeURIComponent(key):undefined;sendEvent('ace-widget-owner-listing-facts-result',{nonce,status,facts,...(listingUrl?{listingUrl}:{})});};
  if(results.hidden){reply('select');return;}
  try{
@@ -360,7 +367,7 @@ window.addEventListener('message',e=>{
  }
  if(e.data?.type==='ace-widget-property-status-link'&&testerQa&&typeof e.data.key==='string'&&/^\d{20,32}$/.test(e.data.key)){
   ++ownerReadbackSequence;++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;
-  const u=new URL('/homes',location.origin);u.searchParams.set('listing',e.data.key);u.searchParams.set('embed','ace');u.searchParams.set('qa','1');$('homesFrame').src=u.pathname+u.search;
+  const u=new URL('/homes',location.origin);u.searchParams.set('listing',e.data.key);u.searchParams.set('embed','ace');u.searchParams.set('qa','1');propertyStatusTarget=u.href;$('homesFrame').src=u.pathname+u.search;
   $('resultTitle').textContent='Property you asked about';$('resultSummary').textContent='Live ARMLS listing on ADT Realty Arizona';ownerShowingPanel(true);frame.contentDocument?.body?.classList.add('owner-mobile-results');return;
  }
  if(e.data?.type==='ace-widget-owner-listing-facts'){ownerListingReadback(e.data.nonce,e.data.keys,e.data.reference);return;}
@@ -370,7 +377,7 @@ window.addEventListener('message',e=>{
  if(e.data?.type==='ace-widget-owner-showing-fill'){ownerShowingFill(e.data.nonce,e.data.fields,e.data.submit===true);return;}
  if(e.data?.type==='ace-widget-cancel-greeting'){stopGreeting();return}
  if(e.data?.type!=='ace-widget-idx-link')return;
- ++ownerReadbackSequence;++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
+ ++ownerReadbackSequence;++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;propertyStatusTarget=null;const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
  const u=new URL(r.url);if(u.origin!==location.origin||u.pathname!=='/homes')return;
  u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');$('homesFrame').src=u.pathname+u.search;
  // Public listings iframe stays opaque; private selection reads only its URL.

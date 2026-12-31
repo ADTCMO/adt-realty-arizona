@@ -238,5 +238,7 @@
   "I’ll use the address you already gave me. Does it have a private pool?",
   "I’ll use the address you already gave me. How many garage spaces does it have?",
   "Your automated estimate for that property is already shown in the conversation.",
-  "Which property would you like me to check? Open the home or tell me its address."
+  "Which property would you like me to check? Open the home or tell me its address.",
+  "Do you mean the property we just discussed, or your own home at a different address?",
+  "I couldn’t verify an active listing for that property, so I can’t confirm its listing details."
 ]

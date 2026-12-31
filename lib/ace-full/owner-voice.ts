@@ -22,7 +22,7 @@ const isBudgetSpeech=(text:string)=>budgetSpeech.test(text)&&[...text.matchAll(/
 export const BROKER_PRONUNCIATION_SAMPLE="I work for ADT Realty Arizona.";
 export type BrokerPronunciationVariant="ipa"|"letters"|"spaced";
 export function brokerPronunciationVariant(value:unknown):BrokerPronunciationVariant|null{return value==="ipa"||value==="letters"||value==="spaced"?value:null;}
-export function pronunciation(text:string,variant:BrokerPronunciationVariant="ipa"){
+export function pronunciation(text:string,variant:BrokerPronunciationVariant="letters"){
  const escaped=text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
  const letters=variant==="letters"?'<say-as interpret-as="characters">A</say-as><break time="100ms"/><say-as interpret-as="characters">D</say-as><break time="100ms"/><say-as interpret-as="characters">T</say-as>':variant==="spaced"?'A, D, T':'<phoneme alphabet="ipa" ph="ˈeɪ">A</phoneme> <break time="60ms"/> <phoneme alphabet="ipa" ph="ˈdiː">D</phoneme> <break time="60ms"/> <phoneme alphabet="ipa" ph="ˈtiː">T</phoneme>';
  return "<speak>"+escaped.replace(/\b(?:ADT|A D T|Ay Dee Tee)\b/gi,letters)+"</speak>";
@@ -84,7 +84,7 @@ async function accessToken(base:typeof fetch,identity:()=>Promise<string>):Promi
  })();
  try{return await tokenInFlight;}finally{tokenInFlight=null;}
 }
-export async function renderOwnerSpeech(text:string,base:typeof fetch=fetch,identity:()=>Promise<string>=oidcToken,variant:BrokerPronunciationVariant="ipa"){
+export async function renderOwnerSpeech(text:string,base:typeof fetch=fetch,identity:()=>Promise<string>=oidcToken,variant:BrokerPronunciationVariant="letters"){
  const token=await accessToken(base,identity);
  const result=await base("https://texttospeech.googleapis.com/v1/text:synthesize",{
   method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,"x-goog-user-project":PROJECT},

@@ -1267,7 +1267,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }catch{q('voiceStatus').textContent='Live AI temporarily unavailable.';say('Sorry, I couldn’t get a live response just now. Please try again.',{choices:[['Retry',()=>ask(t)]]});scrollLatest()}
  finally{busy=false;q('composer').querySelector('button[type=submit]').disabled=false;q('composer').querySelector('button[type=submit]').textContent='Send'}
 }
-fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v14':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
+fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v15':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
 q('composer').onsubmit=e=>{e.preventDefault();submitComposerTurn();};
 q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposerTurn();}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));
@@ -1327,7 +1327,12 @@ function interruptAceSpeech(prefix=''){
  q('handsFree').textContent='End voice';
  const epoch=hfEpoch;setTimeout(()=>{if(handsFree&&epoch===hfEpoch&&!hfRec&&!hfSpeech)listenHandsFree(epoch)},120);return true;
 }
+function privateAndroidHalfDuplex(){return unifiedMode&&/Android/i.test(globalThis.navigator?.userAgent||'');}
 function startVoiceBarge(epoch,spoken,cueOnly=false){
+ // Android browser speech recognition can capture ACE's speaker output and
+ // steal playback audio focus. Keep the mic closed during assistant speech.
+ // The visible Interrupt button still cancels audio immediately.
+ if(privateAndroidHalfDuplex())return;
  if(!unifiedMode||!handsFree||epoch!==hfEpoch||!hfSpeech||bargeRec||document.hidden)return;
  const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Rec)return;
  try{
@@ -1344,13 +1349,16 @@ function startVoiceBarge(epoch,spoken,cueOnly=false){
   rec.start();
  }catch{bargeRec=null;/* Tap-to-interrupt is still available if device disallows concurrent recognition. */}
 }
-function resumeAfterSpeech(epoch){
+function resumeAfterSpeech(epoch,spoken=""){
  if(!handsFree||epoch!==hfEpoch)return;
  q('handsFree').textContent='End voice';
  const rec=bargeRec,started=bargeStarted,offset=bargeResultCount,echo=bargeSpoken;
  clearTimeout(bargeRetry);bargeRetry=null;bargeRec=null;bargeStarted=false;bargeResultCount=0;bargeSpoken="";
  if(rec){listenHandsFree(epoch,rec,offset,started,echo);return;}
- q('voiceStatus').textContent='Opening microphone…';listenHandsFree(epoch);
+ q('voiceStatus').textContent='Opening microphone…';
+ if(privateAndroidHalfDuplex()){
+  setTimeout(()=>{if(handsFree&&epoch===hfEpoch&&!document.hidden&&!hfRec&&!hfSpeech&&!hfVoiceAbort)listenHandsFree(epoch,null,0,false,spoken);},300);
+ }else listenHandsFree(epoch);
 }
 // Only the verified owner test can use the capped, server-gated WaveNet J provider.
 function cancelAceSpeech(){
@@ -1427,21 +1435,14 @@ function ownerVoiceText(text,opts={}){
 async function speakOwnerVoice(text,opts,isCall,epoch){
  cancelAceSpeech();const speech=ownerVoiceText(text,opts);
  if(voiceChars+speech.text.length>VOICE_SESSION_LIMIT){if(isCall)stopHandsFree('ACE’s private voice test limit is reached. Continue by typing.');return;}
- const ac=new AbortController();hfVoiceAbort=ac;const pending={};let audio=null,failedStatus=0,playbackRetried=false;hfSpeech=pending;voiceChars+=speech.text.length;
+ const ac=new AbortController();hfVoiceAbort=ac;const pending={};let audio=null,failedStatus=0;hfSpeech=pending;voiceChars+=speech.text.length;
  if(isCall)q('voiceStatus').textContent='ACE is preparing voice…';
  const current=()=>hfVoiceAbort===ac&&hfSpeech===pending&&(!isCall||handsFree&&epoch===hfEpoch);
- const resume=()=>{if(isCall&&handsFree&&epoch===hfEpoch)resumeAfterSpeech(epoch);};
+ const resume=()=>{if(isCall&&handsFree&&epoch===hfEpoch)resumeAfterSpeech(epoch,speech.text);};
  // Android can leave an audio element in "playing" forever (no end or error).
  // Bound network startup and incomplete playback; a stalled reply must not
  // strand the microphone. Never restart a stopped or hidden session.
  const recover=()=>{if(!(current()||audio&&hfSpeech===audio))return;
-  // Android's speech recognizer may take audio focus from the player.
-  // Retry the already-downloaded clip once with concurrent recognition off;
-  // the manual Interrupt control stays available, and no new TTS call is made.
-  if(audio&&hfSpeech===audio&&isCall&&handsFree&&epoch===hfEpoch&&!document.hidden&&!playbackRetried&&/Android/i.test(globalThis.navigator?.userAgent||'')&&bargeRec){
-   playbackRetried=true;stopVoiceBarge();watch(5000);
-   try{audio.pause();Promise.resolve(audio.play()).catch(()=>{if(hfSpeech===audio)recover();});return;}catch{/* Fall through to listening recovery. */}
-  }
   cancelAceSpeech();
   if(isCall&&handsFree&&epoch===hfEpoch){if(document.hidden){stopHandsFree('Voice paused when you left this tab.');return;}q('voiceStatus').textContent='Voice playback timed out. Reopening microphone…';q('handsFree').textContent='End voice';listenHandsFree(epoch);}
   else q('voiceStatus').textContent='Voice playback timed out. Continue by typing.';
@@ -1463,7 +1464,7 @@ async function speakOwnerVoice(text,opts,isCall,epoch){
   let lastPosition=-1;
   a.ontimeupdate=()=>{if(hfSpeech!==a)return;if(a.ended){finish();return;}if(Number.isFinite(a.currentTime)&&a.currentTime>lastPosition+0.05){lastPosition=a.currentTime;watch(8000);}};
   watch(8000);
-  a.onplay=()=>{if(hfSpeech!==a)return;if(isCall){q('voiceStatus').textContent='ACE is speaking…';q('handsFree').textContent='Interrupt';if(!playbackRetried)startVoiceBarge(epoch,speech.text,Boolean(opts.privateAddress||sellerLookup.stage||state.paymentPlan?.active||state.ownerShowingHelp||/\d|\$/i.test(speech.text)));}};
+  a.onplay=()=>{if(hfSpeech!==a)return;if(isCall){q('voiceStatus').textContent='ACE is speaking…';q('handsFree').textContent='Interrupt';startVoiceBarge(epoch,speech.text,Boolean(opts.privateAddress||sellerLookup.stage||state.paymentPlan?.active||state.ownerShowingHelp||/\d|\$/i.test(speech.text)));}};
   a.onended=finish;a.onerror=()=>{if(hfSpeech!==a)return;cancelAceSpeech();if(isCall)stopHandsFree('Voice playback unavailable: audio could not play. Continue by typing or tap Talk with ACE to retry.');};
   await a.play();
   }catch(error){if(ac.signal.aborted||hfSpeech!==pending&&(!audio||hfSpeech!==audio))return;cancelAceSpeech();
@@ -1555,17 +1556,19 @@ function voiceTurnPauseMs(stage){
  return ['cmaSystems','cmaUpgrades','showingPhone'].includes(stage)?4000:['address','cmaAddress','cmaTimeline','cmaEmail','cmaName','details','showingEmail','showingName'].includes(stage)?3000:unifiedMode?2100:2100;
 }
 function stripPromotedEcho(part,spoken){
- const text=String(part||''),tokens=[...text.matchAll(/[a-z0-9]+/gi)],source=(String(spoken||'').toLowerCase().match(/[a-z0-9]+/g)||[]);
- let max=0;for(let n=Math.min(tokens.length,source.length);n>=4;n--){const p=tokens.slice(0,n).map(x=>x[0].toLowerCase()).join(' ');for(let j=0;j+n<=source.length;j++)if(source.slice(j,j+n).join(' ')===p){max=n;break;}if(max)break;}
+ const text=String(part||'');
+ const tokensFor=value=>[...String(value||'').matchAll(/\b(?:a\s*d\s*t|ay\s+dee\s+tee)\b|[a-z0-9]+/gi)].map(m=>({word:m[0].toLowerCase().replace(/\s+/g,'').replace(/^aydeetee$/,'adt'),end:m.index+m[0].length}));
+ const tokens=tokensFor(text),source=tokensFor(spoken).map(x=>x.word);
+ let max=0;for(let n=Math.min(tokens.length,source.length);n>=4;n--){const p=tokens.slice(0,n).map(x=>x.word).join(' ');for(let j=0;j+n<=source.length;j++)if(source.slice(j,j+n).join(' ')===p){max=n;break;}if(max)break;}
  // A short confirmation question is the repeated echo recorded in Mike's
  // natural speech traces. Strip it only at the tail of ACE's just-finished
  // reply, with an independently meaningful yes/no start or no remainder.
  if(!max&&tokens.length>=3&&source.length>=3){
-  const first=tokens.slice(0,3).map(x=>x[0].toLowerCase()).join(' '),tail=source.slice(-3).join(' ');
-  const after=text.slice(tokens[2].index+tokens[2][0].length).replace(/^[\s,.;:!?-]+/,'');
+  const first=tokens.slice(0,3).map(x=>x.word).join(' '),tail=source.slice(-3).join(' ');
+  const after=text.slice(tokens[2].end).replace(/^[\s,.;:!?-]+/,'');
   if(first===tail&&/^(?:is that correct|is that right|is it correct)$/.test(tail)&&(!after||/^(?:yes|yeah|yep|no|nope|correct|right|sure|that(?:'s|’s| is) (?:correct|right)|it(?:'s|’s| is) (?:correct|right))\b/i.test(after)))max=3;
  }
- if(!max)return text;const end=tokens[max-1].index+tokens[max-1][0].length;return text.slice(end).replace(/^[\s,.;:!?-]+/,'');
+ if(!max)return text;const end=tokens[max-1].end;return text.slice(end).replace(/^[\s,.;:!?-]+/,'');
 }
 function voiceTurnText(prefix,segments){
  return [prefix,...segments].map(v=>String(v||'').trim()).filter(Boolean).join(' ').replace(/\s+/g,' ').trim();
@@ -1615,7 +1618,7 @@ function listenHandsFree(epoch,reuse=null,offset=0,alreadyStarted=false,echo='')
   rec.onspeechend=()=>{if(!valid()||stopping)return;if(total()){hfLastSpeechAt=Date.now();scheduleFinish();}};
   rec.onresult=e=>{
    if(!valid())return;const finals=[],all=[];
-   for(let i=offset;i<e.results.length;i++){let part=(e.results[i][0]?.transcript||'').trim();if(!part)continue;if(reuse&&i===offset&&Date.now()-promotedAt<3500)part=stripPromotedEcho(part,echo);if(!part)continue;all.push(part);if(e.results[i].isFinal)finals.push(part);}
+   for(let i=offset;i<e.results.length;i++){let part=(e.results[i][0]?.transcript||'').trim();if(!part)continue;if(echo&&i===offset&&Date.now()-promotedAt<8000)part=stripPromotedEcho(part,echo);if(!part)continue;all.push(part);if(e.results[i].isFinal)finals.push(part);}
    const next=voiceTurnText('',all);finalText=voiceTurnText('',finals);
    if(next!==shown){shown=next;hfLastSpeechAt=Date.now();hfIdleSince=hfLastSpeechAt;}
    q('prompt').value=total();q('voiceStatus').textContent='Listening now — take your time.';resetIdle();

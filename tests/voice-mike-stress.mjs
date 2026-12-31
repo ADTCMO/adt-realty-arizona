@@ -99,10 +99,20 @@ test('normal time updates extend watchdog, end clears it; explicit stop never re
 test('recognizer which never starts releases the call instead of showing opening microphone indefinitely',()=>{
  const f=fake();f.c.SpeechRecognition.prototype.start=function(){};f.run('startHandsFree()');f.tick(8000);assert.equal(f.run('handsFree'),false);assert.match(f.q('voiceStatus').textContent,/Microphone did not start/);
 });
-test('Android audio-focus stall retries same clip once without concurrent recognizer then resumes',async()=>{
- const {f,players}=googleFake();f.c.navigator.userAgent='Android Chrome';let requests=0;
- f.c.fetch=async()=>{requests++;return {ok:true,blob:async()=>new Blob(['audio'],{type:'audio/mpeg'})}};
- await f.run('speakAce("Would you like me to show you matching homes now?")');const a=players[0];const barge=f.recs.at(-1);f.tick(8000);
- assert.equal(barge.aborted,true);assert.equal(requests,1);assert.equal(f.run('bargeRec'),null);assert.equal(f.run('handsFree'),true);
- a.currentTime=2;a.ontimeupdate();a.onended();assert.match(f.q('voiceStatus').textContent,/Listening now/);assert.equal(requests,1);
+test('Android does not listen to its own output, then reopens mic and rejects exact reported misheard ADT echo',async()=>{
+ const {f,players}=googleFake();f.c.navigator.userAgent='Android Chrome';
+ const phrase='I work for ADT Realty Arizona. I’m here to answer your questions about buying and selling real estate, without obligation.';
+ f.c.ACE_BROKER_REPLY=phrase;
+ await f.run('speakAce('+JSON.stringify(phrase)+')');const a=players[0];
+ assert.equal(f.run('bargeRec'),null);assert.equal(f.run('hfRec'),null);
+ a.onended();assert.equal(f.run('hfRec'),null);f.tick(300);assert.match(f.q('voiceStatus').textContent,/Listening now/);
+ const rec=f.recs.at(-1);rec.result("I work for a DT Realty Arizona I'm here to answer your questions about buying and selling real estate without obligation",true);
+ assert.equal(f.q('prompt').value,'');assert.deepEqual(f.asks,[]);
+ rec.result("I work for a DT Realty Arizona I'm here to answer your questions about buying and selling real estate without obligation yeah that's great",true);
+ assert.equal(f.q('prompt').value,"yeah that's great");
+ f.run('finishHandsFreeTurn(hfEpoch,q("prompt").value)');assert.deepEqual(f.asks,["yeah that's great"]);
+});
+test('Android tap interrupt still stops audio and opens microphone immediately; user is in control',async()=>{
+ const {f,players}=googleFake();f.c.navigator.userAgent='Android Chrome';await f.run('speakAce("Would you like me to show you matching homes now?")');
+ f.q('handsFree').onclick();assert.equal(players[0].paused,true);assert.equal(f.run('handsFree'),true);f.tick(120);assert.match(f.q('voiceStatus').textContent,/Listening now/);
 });

@@ -31,3 +31,21 @@ test('volunteered-fact and pending-lookup replies keep the private J voice path'
   'No problem. I’ve paused the home-value lookup.'
  ]) {assert.equal(mod.allowedOwnerSpeech(req(),{text:phrase}),phrase);assert.equal(mod.allowedOwnerSpeech(req('no'),{text:phrase}),null);}
 });
+test('calculator narration remains fixed and does not share private figures',()=>{
+ for(const phrase of [
+ 'Did you mean a percentage down or a dollar amount?',
+ 'Is that your target monthly housing payment, or would you like to calculate the payment on a specific purchase price?',
+ 'I’ve put your estimated monthly principal and interest payment in the conversation. Taxes, insurance and other housing costs are separate.',
+ 'Please confirm the purchase price shown in our conversation.',
+ 'What purchase price are you considering?',
+ 'How much were you thinking of putting down?',
+ 'Would you like me to illustrate zero down for an eligible VA loan?',
+ 'Are you familiar with current mortgage rates?',
+ 'Would you like to use the national example shown, or your own quoted rate?',
+ 'What interest rate should we use for the example?',
+ 'Shall we use a 30-year fixed term?',
+ 'Got it. That’s your monthly housing target, not a purchase price. Would you like to explore affordability?',
+ 'Possibly. ADT can help negotiate a seller credit toward closing costs, subject to the seller agreeing and your lender’s program limits. Would you like to explore those costs?'
+ ]){assert.equal(mod.allowedOwnerSpeech(req(),{text:phrase}),phrase);assert.equal(mod.allowedOwnerSpeech(req('no'),{text:phrase}),null);}
+ assert.equal(mod.allowedOwnerSpeech(req(),{text:'Your personal down payment is $29,000.'}),null);
+});

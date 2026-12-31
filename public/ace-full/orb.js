@@ -165,6 +165,67 @@ function ownerShowingOpen(nonce,reference){
  }
  if(status==='near_match'&&typeof nearAddress==='string'&&nearAddress.length<=180){ownerShowingNear=normalizeOwnerStreet(nearAddress);sendEvent('ace-widget-owner-showing-result',{nonce,status,address:nearAddress});}else sendEvent('ace-widget-owner-showing-result',{nonce,status});
 }
+// Owner-only local readback of specific visible, licensed IDX facts.
+// No raw MLS record, DOM dump, property ID or fact enters the model or cloud TTS.
+const OWNER_READBACK_FIELDS={
+ dom:{label:'Days on market',valid:/^(?:\d{1,5}|\d{1,2},\d{3})$/},
+ price:{label:'List price',selector:'article.detail #overview h1.price',valid:/^\$[\d,]{1,14}$/},
+ beds:{label:'Bedrooms',quick:'beds',valid:/^\d{1,3}$/},
+ baths:{label:'Bathrooms',quick:'baths',valid:/^\d{1,3}(?:\.\d{1,2})?$/},
+ sqft:{label:'Living area',quick:'sq ft',valid:/^[\d,]{1,12}(?: sq ft)?$/},
+ year:{label:'Year built',valid:/^\d{4}$/},
+ pool:{label:'Private pool',valid:/^(?:Yes|No)$/},
+ garage:{label:'Garage spaces',valid:/^\d{1,3}(?:\.\d{1,2})?$/},
+ hoa:{label:'HOA fee',valid:/^\$[\d,]{1,12}(?:\.\d{1,2})?$/},
+ taxes:{label:'Annual property taxes',valid:/^\$[\d,]{1,12}(?:\.\d{1,2})?$/}
+};
+function ownerVisibleListingFacts(doc,keys){
+ const facts=[];
+ for(const key of keys){
+  const spec=OWNER_READBACK_FIELDS[key];if(!spec)continue;
+  let values=[];
+  if(spec.selector){const v=doc.querySelector(spec.selector)?.textContent?.trim();if(v)values.push(v);}
+  if(spec.quick){for(const row of doc.querySelectorAll('article.detail #overview .quickFact'))if(row.querySelector('span')?.textContent?.trim()===spec.quick){const v=row.querySelector('strong')?.textContent?.trim();if(v)values.push(v);}}
+  if(!values.length)for(const row of doc.querySelectorAll('article.detail #facts .infoRow'))if(row.querySelector('dt')?.textContent?.trim()===spec.label){const v=row.querySelector('dd')?.textContent?.trim();if(v)values.push(v);}
+  values=[...new Set(values)];if(values.length!==1||!spec.valid.test(values[0]))continue;
+  facts.push({key,value:values[0]});
+ }
+ return facts;
+}
+let ownerReadbackSequence=0;
+function ownerListingReadback(nonce,keys,reference=''){
+ if(!ownerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9||!Array.isArray(keys)||!keys.length||keys.length>4||keys.some(k=>!Object.hasOwn(OWNER_READBACK_FIELDS,k))||typeof reference!=='string'||reference.length>120)return;
+ const sequence=++ownerReadbackSequence;
+ const reply=(status,facts=[])=>{if(sequence===ownerReadbackSequence)sendEvent('ace-widget-owner-listing-facts-result',{nonce,status,facts});};
+ if(results.hidden){reply('select');return;}
+ try{
+  const f=$('homesFrame'),u=new URL(f.contentWindow.location.href),doc=f.contentDocument;
+  if(u.origin!==location.origin||u.pathname!=='/homes'||u.searchParams.getAll('embed').length!==1||u.searchParams.get('embed')!=='ace'||u.searchParams.getAll('qa').length!==1||u.searchParams.get('qa')!=='1'||!doc||new URL(doc.URL).href!==u.href){reply('select');return;}
+  const requested=reference?normalizeOwnerStreet(reference):'';
+  if(reference&&!requested){reply('select');return;}
+  if(ownerHomesLink(u)){
+   const address=doc.querySelector('article.detail #overview p.address')?.textContent;
+   if(requested&&!matchesOwnerStreet(address,requested)){reply('not_found');return;}
+   const facts=ownerVisibleListingFacts(doc,keys);reply(facts.length?'ok':'missing',facts);return;
+  }
+  if(u.searchParams.has('listing')||!requested){reply('select');return;}
+  // A spoken street reference must uniquely match a displayed card. Never
+  // choose a nearby listing or infer a listing from arbitrary search results.
+  const matches=[];
+  for(const a of doc.querySelectorAll('article.card > a.propertyLink')){
+   const href=a.getAttribute('href'),address=a.querySelector('p')?.textContent;
+   if(!href)continue;const url=new URL(href,u);if(ownerHomesLink(url)&&matchesOwnerStreet(address,requested))matches.push(url);
+  }
+  if(matches.length!==1){reply('not_found');return;}
+  const target=matches[0];
+  f.addEventListener('load',()=>{if(sequence!==ownerReadbackSequence)return;try{
+   const next=new URL(f.contentWindow.location.href),view=f.contentDocument;
+   if(next.href!==target.href||!view||new URL(view.URL).href!==next.href||!matchesOwnerStreet(view.querySelector('article.detail #overview p.address')?.textContent,requested)){reply('not_found');return;}
+   const facts=ownerVisibleListingFacts(view,keys);reply(facts.length?'ok':'missing',facts);
+  }catch{reply('missing');}},{once:true});
+  f.src=target.pathname+target.search;
+ }catch{reply('missing');}
+}
 // Local same-origin form bridge. Never send listing/contact details to the AI.
 // Only an explicit reviewed user request can submit; the existing server still
 // validates the signed ticket, consent, test contact and representation.
@@ -200,12 +261,13 @@ function ownerShowingFill(nonce,fields,submit,attempt=0){
 }
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
+ if(e.data?.type==='ace-widget-owner-listing-facts'){ownerListingReadback(e.data.nonce,e.data.keys,e.data.reference);return;}
  if(e.data?.type==='ace-widget-owner-showing-open'){ownerShowingOpen(e.data.nonce,e.data.reference);return;}
  if(e.data?.type==='ace-widget-owner-showing-confirm-near'){ownerShowingConfirmNear(e.data.nonce);return;}
  if(e.data?.type==='ace-widget-owner-showing-fill'){ownerShowingFill(e.data.nonce,e.data.fields,e.data.submit===true);return;}
  if(e.data?.type==='ace-widget-cancel-greeting'){stopGreeting();return}
  if(e.data?.type!=='ace-widget-idx-link')return;
- ownerShowingNear=null;const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
+ ++ownerReadbackSequence;ownerShowingNear=null;const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
  const u=new URL(r.url);if(u.origin!==location.origin||u.pathname!=='/homes')return;
  u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');$('homesFrame').src=u.pathname+u.search;
  // Public listings iframe stays opaque; private selection reads only its URL.

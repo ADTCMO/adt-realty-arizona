@@ -149,5 +149,9 @@
   "Your test showing request is recorded. No appointment is booked or confirmed.",
   "Your test showing request was previewed. Nothing was sent or booked.",
   "Please confirm the address shown, or tell me what needs correcting.",
-  "I have the address shown in chat. Is that correct?"
+  "I have the address shown in chat. Is that correct?",
+  "I’ve put the listing information in our conversation.",
+  "Open the home you mean, then I can read the information shown on that listing.",
+  "That information is not shown on the selected listing, so I don’t want to guess.",
+  "Days on market isn’t shown on this listing. I don’t want to guess."
 ]

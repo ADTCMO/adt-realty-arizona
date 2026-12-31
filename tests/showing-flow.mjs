@@ -117,3 +117,34 @@ test('Barwick versus Berwick transcription: one exact house number and one spell
 test('wrong house number and ambiguous near matches never select property',async()=>{const a=fake();await ready();vm.runInContext("state.idxPrepared=true;unifiedConversation.goal='buyer'",a.c);const page=origin+'/homes?embed=ace&qa=1';a.setCurrent(page,[{address:'15526 E Barwick Drive, Scottsdale',href:'/homes?embed=ace&qa=1&listing='+key}]);assert.match(await a.ask("15525 East Berwick Drive I'd like to set up a showing"),/couldn’t uniquely match/);assert.equal(a.frames.length,0);});
 
 test('Page Court natural one-turn showing request keeps Friday 1 PM, fills fictional test phone and scrolls to approval',async()=>{const a=fake();await ready();vm.runInContext("state.idxPrepared=true;unifiedConversation.goal='buyer';buyerProfile.preferences={city:'Gilbert'}",a.c);const page=origin+'/homes?city=Gilbert&embed=ace&qa=1';a.setCurrent(page,[{address:'3545 E Page Court, Gilbert',href:'/homes?city=Gilbert&embed=ace&qa=1&listing='+key}]);assert.match(await a.ask("okay there's one on 3545 East page court that I'd like to see at Friday at 1:00 p.m."),/How should we contact you/);assert.equal(a.formFields.time.value,'13:00');assert.match(await a.ask('yeah you can send me a text'),/reserved fictional phone number/);assert.equal(a.formFields.phone.value,'2025550100');assert.match(await a.ask('ACE Buyer Test'),/Are you already working/);assert.match(await a.ask('no'),/Should I send the test request/);assert.equal(a.scrolled,1);assert.equal(a.submitted,0);assert.equal(a.formFields.consent.checked,false);});
+
+test('selected listing days on market, exact local readback; no model or search filter',async()=>{
+ const a=fake();await ready();a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'123 E 94th Street, Chandler');
+ vm.runInContext("state.idxPrepared=true;unifiedConversation.goal='buyer'",a.c);
+ const doc=a.homesFrame.contentDocument,old=doc.querySelectorAll.bind(doc);let val='37';
+ doc.querySelectorAll=s=>s==='article.detail #facts .infoRow'?[{querySelector:k=>({textContent:k==='dt'?'Days on market':val})}]:old(s);
+ const calls=a.models.length,frames=a.frames.length;
+ assert.match(await a.ask('how many days on market'),/The listing shows 37 days on market/);
+ assert.equal(a.models.length,calls);assert.equal(a.frames.length,frames);
+ val='0';assert.match(await a.ask('how long has this been on the market'),/0 days on market/);
+ val='1';assert.match(await a.ask('how many days on market'),/1 day on market/);
+ val='not provided';assert.match(await a.ask('how many days on market'),/Days on market isn’t shown on this listing/);
+ assert.equal(a.models.length,calls);assert.doesNotMatch(JSON.stringify(a.models),/37 days|94th Street/);
+});
+test('unselected listing, malformed DOM, wrong specific street and search requests stay separate',async()=>{
+ const a=fake();await ready();vm.runInContext("state.idxPrepared=true;unifiedConversation.goal='buyer'",a.c);
+ a.setCurrent(origin+'/homes?embed=ace&qa=1',[]);const before=a.models.length;
+ assert.match(await a.ask('how many days on market'),/Open the home you mean/);
+ a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'123 E 94th Street, Chandler');
+ assert.match(await a.ask('how many days on market for 124 East 94th Street'),/Open the home you mean/);
+ assert.equal(a.models.length,before);
+ const classify=s=>JSON.parse(vm.runInContext('JSON.stringify(requestedListingFacts('+JSON.stringify(s)+'))',a.c));
+ for(const s of ['show me homes on the market for 30 days','find homes with 4 bedrooms','how many days on market for my home','show homes on market more than 30 days'])assert.deepEqual(classify(s),[]);
+ for(const s of ['how many days on market','how long has it been on the market','what is the days on market'])assert.deepEqual(classify(s),['dom']);
+ assert.deepEqual(classify('how many bedrooms and bathrooms does this home have?'),['beds','baths']);
+});
+test('visible listing facts read only approved labels, no arbitrary text, no conflicting duplicates',async()=>{
+ const a=fake();await ready();const c=a.o;
+ c.fakeDoc={querySelector:()=>null,querySelectorAll:s=>s.endsWith('.infoRow')?[{querySelector:k=>({textContent:k==='dt'?'Days on market':'19'})},{querySelector:k=>({textContent:k==='dt'?'Private remarks':'Never share me'})},{querySelector:k=>({textContent:k==='dt'?'Days on market':'20'})}]:[]};
+ assert.equal(vm.runInContext('ownerVisibleListingFacts(fakeDoc,["dom"]).length',c),0);
+});

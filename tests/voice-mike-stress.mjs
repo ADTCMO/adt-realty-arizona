@@ -116,3 +116,17 @@ test('Android tap interrupt still stops audio and opens microphone immediately; 
  const {f,players}=googleFake();f.c.navigator.userAgent='Android Chrome';await f.run('speakAce("Would you like me to show you matching homes now?")');
  f.q('handsFree').onclick();assert.equal(players[0].paused,true);assert.equal(f.run('handsFree'),true);f.tick(120);assert.match(f.q('voiceStatus').textContent,/Listening now/);
 });
+test('visible numerical listing readback uses installed local speech and never transmits MLS fact to Google',async()=>{
+ const {f}=googleFake();let calls=0;f.c.fetch=async()=>{calls++;throw Error('listing data must remain on device')};
+ await f.run('speakAce("The listing shows 37 days on market. Source: the displayed ARMLS listing.",{localListingFact:true,spokenFallback:"I’ve put the listing information in our conversation."})');
+ assert.equal(calls,0);assert.equal(f.utts.at(-1).voice.localService,true);assert.match(f.utts.at(-1).text,/37 days/);assert.equal(f.run('bargeRec'),null);
+ f.utts.at(-1).onend();f.tick(300);assert.match(f.q('voiceStatus').textContent,/Listening now/);
+});
+test('if device has no offline speech, Google J receives only fixed generic fallback and no listing fact',async()=>{
+ const {f}=googleFake();f.c.speechSynthesis.getVoices=()=>[];let voiceBody;
+ f.c.ACE_BROKER_REPLY='I work for ADT Realty Arizona.';f.c.SHOW_DATE='What day would you like to request the showing?';
+ for(const k of ['SHOW_TIME','SHOW_REP','SHOW_NAME','SHOW_QA_PHONE_NAME','SHOW_CONTACT','SHOW_PHONE','SHOW_REVIEW','SHOW_WAIT','SHOW_FILLED','SHOW_NEAR'])f.c[k]='safe';
+ f.c.fetch=async(_url,o)=>{voiceBody=JSON.parse(o.body);return {ok:true,blob:async()=>new Blob(['audio'],{type:'audio/mpeg'})}};
+ await f.run('speakAce("The listing shows 37 days on market. Source: the displayed ARMLS listing.",{localListingFact:true,spokenFallback:"I’ve put the listing information in our conversation."})');
+ assert.deepEqual(voiceBody,{text:'I’ve put the listing information in our conversation.'});
+});

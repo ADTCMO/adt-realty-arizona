@@ -197,7 +197,7 @@ let ownerReadbackSequence=0;
 function ownerListingReadback(nonce,keys,reference=''){
  if(!ownerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9||!Array.isArray(keys)||!keys.length||keys.length>4||keys.some(k=>!Object.hasOwn(OWNER_READBACK_FIELDS,k))||typeof reference!=='string'||reference.length>120)return;
  const sequence=++ownerReadbackSequence;
- const reply=(status,facts=[])=>{if(sequence===ownerReadbackSequence)sendEvent('ace-widget-owner-listing-facts-result',{nonce,status,facts});};
+ const reply=(status,facts=[],detail=null)=>{if(sequence!==ownerReadbackSequence)return;const key=detail&&ownerHomesLink(detail);const listingUrl=key?location.origin+'/homes?listing='+encodeURIComponent(key):undefined;sendEvent('ace-widget-owner-listing-facts-result',{nonce,status,facts,...(listingUrl?{listingUrl}:{})});};
  if(results.hidden){reply('select');return;}
  try{
   const f=$('homesFrame'),u=new URL(f.contentWindow.location.href),doc=f.contentDocument;
@@ -207,7 +207,7 @@ function ownerListingReadback(nonce,keys,reference=''){
   if(ownerHomesLink(u)){
    const address=doc.querySelector('article.detail #overview p.address')?.textContent;
    if(requested&&!matchesOwnerStreet(address,requested)){reply('not_found');return;}
-   const facts=ownerVisibleListingFacts(doc,keys);reply(facts.length?'ok':'missing',facts);return;
+   const facts=ownerVisibleListingFacts(doc,keys);reply(facts.length?'ok':'missing',facts,u);return;
   }
   if(u.searchParams.has('listing')||!requested){reply('select');return;}
   // A spoken street reference must uniquely match a displayed card. Never
@@ -222,7 +222,7 @@ function ownerListingReadback(nonce,keys,reference=''){
   f.addEventListener('load',()=>{if(sequence!==ownerReadbackSequence)return;try{
    const next=new URL(f.contentWindow.location.href),view=f.contentDocument;
    if(next.href!==target.href||!view||new URL(view.URL).href!==next.href||!matchesOwnerStreet(view.querySelector('article.detail #overview p.address')?.textContent,requested)){reply('not_found');return;}
-   const facts=ownerVisibleListingFacts(view,keys);reply(facts.length?'ok':'missing',facts);
+   const facts=ownerVisibleListingFacts(view,keys);reply(facts.length?'ok':'missing',facts,next);
   }catch{reply('missing');}},{once:true});
   f.src=target.pathname+target.search;
  }catch{reply('missing');}

@@ -1120,7 +1120,7 @@ const LISTING_READ_SELECT='Open the home you mean, then I can read the informati
 const LISTING_READ_MISSING='That information is not shown on the selected listing, so I don’t want to guess.';
 let listingReadNonce=0,listingReadPending=null;
 function requestedListingFacts(t){
- if(/\b(?:my|our) (?:home|house|property|listing)\b|\b(?:show|search|find|list|filter) (?:me |us )?(?:all |only |some )?(?:homes|houses|properties|listings)\b|\b(?:on the market|days on market) (?:for )?(?:over|under|more than|less than|at least|at most|\d+)\b/i.test(t))return [];
+ if(/\b(?:my|our) (?:home|house|property|listing)\b|\b(?:show|search|find|list|filter) (?:me |us )?(?:all |only |some )?(?:homes|houses|properties|listings)\b|\b(?:on the market|days on market) (?:for )?(?:over|under|more than|less than|at least|at most)\b|\bhow many (?:homes|houses|properties|listings)\b/i.test(t))return [];
  if(!/\b(?:how (?:many|much|long|old|big)|what(?:'s|’s| is| are| was)?|when was|does (?:it|this|that)|is there|tell me|do (?:we|you) know|can you tell me)\b|\?$/i.test(t))return [];
  const fields=[];
  if(/\b(?:days on (?:the )?market|how (?:long|many days).{0,45}(?:listed|on (?:the )?market)|how long has (?:it|this|that|the (?:house|home|property)) been (?:up|for sale)|\bDOM\b)/i.test(t))fields.push('dom');
@@ -1148,21 +1148,22 @@ async function routeOwnerListingFacts(t){
   window.parent.postMessage({type:'ace-widget-owner-listing-facts',nonce,keys,reference:ownerShowingAddress(t)},location.origin);
  });
  busy=false;
- const values=result.facts||[],sentences=[];
+ const values=result.facts||[],sentences=[];const source=result.listingUrl?{label:'View full listing and ARMLS disclosures',url:result.listingUrl}:undefined;
  for(const key of keys){const fact=values.find(x=>x.key===key&&typeof x.value==='string'&&LISTING_FACT_VALUE[key].test(x.value));if(!fact)continue;
   if(key==='dom')sentences.push('The listing shows '+Number(fact.value.replace(/,/g,''))+' '+(Number(fact.value.replace(/,/g,''))===1?'day':'days')+' on market.');
   else if(key==='onmarket'){const date=new Date(fact.value+'T00:00:00Z');if(Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===fact.value)sentences.push('The listing shows an on-market date of '+date.toLocaleDateString('en-US',{timeZone:'UTC',year:'numeric',month:'long',day:'numeric'})+'.');}
   else sentences.push(LISTING_FACT_NAMES[key]+': '+fact.value+(key==='sqft'&&!/sq ft$/.test(fact.value)?' sq ft':'')+'.');
  }
- if(sentences.length){const missing=keys.filter(k=>!values.some(x=>x.key===k&&typeof x.value==='string'&&LISTING_FACT_VALUE[k].test(x.value)));sellerReply((missing.includes('dom')?'Days on market isn’t shown on this listing. ':'')+sentences.join(' ')+(missing.some(k=>k!=='dom'&&k!=='onmarket')?' '+missing.filter(k=>k!=='dom'&&k!=='onmarket').map(k=>LISTING_FACT_NAMES[k]).join(', ')+' not shown.':'')+' Source: the displayed ARMLS listing.',{localListingFact:true,spokenFallback:LISTING_READ_SCREEN});}
- else sellerReply(result.status==='select'||result.status==='not_found'?LISTING_READ_SELECT:keys.includes('dom')&&keys.every(k=>['dom','onmarket'].includes(k))?'Days on market isn’t shown on this listing. I don’t want to guess.':LISTING_READ_MISSING);
+ if(sentences.length){const missing=keys.filter(k=>!values.some(x=>x.key===k&&typeof x.value==='string'&&LISTING_FACT_VALUE[k].test(x.value)));sellerReply((missing.includes('dom')?'Days on market isn’t shown on this listing. ':'')+sentences.join(' ')+(missing.some(k=>k!=='dom'&&k!=='onmarket')?' '+missing.filter(k=>k!=='dom'&&k!=='onmarket').map(k=>LISTING_FACT_NAMES[k]).join(', ')+' not shown.':'')+' Source: the displayed ARMLS listing.',{localListingFact:true,spokenFallback:LISTING_READ_SCREEN,source});}
+ else sellerReply(result.status==='select'||result.status==='not_found'?LISTING_READ_SELECT:keys.includes('dom')&&keys.every(k=>['dom','onmarket'].includes(k))?'Days on market isn’t shown on this listing. I don’t want to guess.':LISTING_READ_MISSING,{source});
  return true;
 }
 function handleOwnerListingFacts(e){
  if(!unifiedMode||e.data?.type!=='ace-widget-owner-listing-facts-result'||!listingReadPending||e.data.nonce!==listingReadPending.nonce)return false;
  const p=listingReadPending;listingReadPending=null;
  const r=e.data;const facts=Array.isArray(r.facts)?r.facts.filter(x=>x&&p.keys.includes(x.key)&&typeof x.value==='string'&&LISTING_FACT_VALUE[x.key]?.test(x.value)).slice(0,4):[];
- p.resolve({status:['ok','missing','select','not_found'].includes(r.status)?r.status:'missing',facts});return true;
+ let listingUrl;try{const u=new URL(r.listingUrl);if(u.origin===location.origin&&u.pathname==='/homes'&&!u.hash&&u.searchParams.size===1&&/^\d{20,32}$/.test(u.searchParams.get('listing')||''))listingUrl=u.href;}catch{/* No verified listing link. */}
+ p.resolve({status:['ok','missing','select','not_found'].includes(r.status)?r.status:'missing',facts,listingUrl});return true;
 }
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  const t=String(raw||'').trim();if(!t||busy)return;
@@ -1321,7 +1322,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }catch{q('voiceStatus').textContent='Live AI temporarily unavailable.';say('Sorry, I couldn’t get a live response just now. Please try again.',{choices:[['Retry',()=>ask(t)]]});scrollLatest()}
  finally{busy=false;q('composer').querySelector('button[type=submit]').disabled=false;q('composer').querySelector('button[type=submit]').textContent='Send'}
 }
-fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v17':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
+fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v18':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
 q('composer').onsubmit=e=>{e.preventDefault();submitComposerTurn();};
 q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposerTurn();}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));
@@ -1526,11 +1527,14 @@ async function speakOwnerVoice(text,opts,isCall,epoch){
  }
 }
 async function speakAce(text,opts={}){
+ // IDX facts remain direct local visual display. Until written review of the
+ // audio disclosure/use path, all voice providers receive only a fixed pointer.
+ if(opts.localListingFact){text="I’ve put the listing information in our conversation.";opts={};}
  if(!window.speechSynthesis&&!ownerSpeechEnabled)return;
- const localVoice=(opts.privateAddress||opts.localListingFact)?(window.speechSynthesis?.getVoices?.()||[]).find(v=>v.localService===true&&v.lang?.toLowerCase().startsWith('en')):null;
+ const localVoice=opts.privateAddress?(window.speechSynthesis?.getVoices?.()||[]).find(v=>v.localService===true&&v.lang?.toLowerCase().startsWith('en')):null;
  const isCall=handsFree,epoch=hfEpoch;const clean=String(opts.privateAddress&&!localVoice?(opts.spokenFallback||'I’ve put what I heard in the chat.'):text).replace(/\*\*/g,'').replace(/https?:\/\/\S+/g,'source available on screen');
  if(isCall){const rec=hfRec;hfRec=null;if(rec)try{rec.abort()}catch{};clearTimeout(hfTimer);clearTimeout(hfSettleTimer);hfSettleTimer=null;hfCarry='';hfLastSpeechAt=0;q('voiceStatus').textContent='ACE is speaking…';if(unifiedMode)q('handsFree').textContent='Interrupt';}
- if(ownerSpeechSelected&&!(opts.localListingFact&&localVoice)){if(!ownerSpeechEnabled){if(isCall)stopHandsFree("ACE voice is unavailable. Continue by typing.");return;}await speakOwnerVoice(text,opts,isCall,epoch);return;}
+ if(ownerSpeechSelected){if(!ownerSpeechEnabled){if(isCall)stopHandsFree("ACE voice is unavailable. Continue by typing.");return;}await speakOwnerVoice(text,opts,isCall,epoch);return;}
  try{cancelAceSpeech();const u=new SpeechSynthesisUtterance(clean);u.lang='en-US';if(localVoice)u.voice=localVoice;else if(unifiedMode){const male=(speechSynthesis.getVoices?.()||[]).find(v=>v.lang?.toLowerCase().startsWith('en-us')&&/\b(?:david|mark|guy|andrew|alex|fred|tom)\b/i.test(v.name||'')&&v.localService===true);if(male)u.voice=male;}u.rate=unifiedMode?1.08:1;hfSpeech=u;
  u.onstart=()=>{if(hfSpeech!==u)return;if(isCall&&unifiedMode){q('handsFree').textContent='Interrupt';if(!opts.privateAddress&&!opts.localListingFact)startVoiceBarge(epoch,clean,Boolean(sellerLookup.stage||state.paymentPlan?.active||state.ownerShowingHelp||/\d|\$/i.test(clean)));}};
  u.onend=()=>{if(hfSpeech!==u)return;clearTimeout(hfPlaybackWatch);hfPlaybackWatch=null;hfSpeech=null;stopVoiceBarge();if(isCall&&handsFree&&epoch===hfEpoch){q('handsFree').textContent='End voice';q('voiceStatus').textContent='Opening microphone…';if(opts.localListingFact)setTimeout(()=>listenHandsFree(epoch,null,0,false,clean),300);else if(unifiedMode)setTimeout(()=>listenHandsFree(epoch),120);else listenHandsFree(epoch);}};

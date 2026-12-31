@@ -116,11 +116,14 @@ test('Android tap interrupt still stops audio and opens microphone immediately; 
  const {f,players}=googleFake();f.c.navigator.userAgent='Android Chrome';await f.run('speakAce("Would you like me to show you matching homes now?")');
  f.q('handsFree').onclick();assert.equal(players[0].paused,true);assert.equal(f.run('handsFree'),true);f.tick(120);assert.match(f.q('voiceStatus').textContent,/Listening now/);
 });
-test('visible numerical listing readback uses installed local speech and never transmits MLS fact to Google',async()=>{
- const {f}=googleFake();let calls=0;f.c.fetch=async()=>{calls++;throw Error('listing data must remain on device')};
+test('listing facts remain on-screen regardless of browser speech voice; no actual listing value spoken',async()=>{
+ const {f}=googleFake();f.run('ownerSpeechSelected=false;ownerSpeechEnabled=false');let calls=0;f.c.fetch=async()=>{calls++;throw Error('listing data must remain on device')};
  await f.run('speakAce("The listing shows 37 days on market. Source: the displayed ARMLS listing.",{localListingFact:true,spokenFallback:"I’ve put the listing information in our conversation."})');
- assert.equal(calls,0);assert.equal(f.utts.at(-1).voice.localService,true);assert.match(f.utts.at(-1).text,/37 days/);assert.equal(f.run('bargeRec'),null);
- f.utts.at(-1).onend();f.tick(300);assert.match(f.q('voiceStatus').textContent,/Listening now/);
+ assert.equal(calls,0);assert.equal(f.utts.at(-1).text,"I’ve put the listing information in our conversation.");
+ f.c.speechSynthesis.getVoices=()=>[{name:"Remote",lang:"en-US",localService:false}];
+ await f.run('speakAce("The listing shows 37 days on market.",{localListingFact:true})');assert.equal(f.utts.at(-1).text,"I’ve put the listing information in our conversation.");
+ f.c.speechSynthesis.getVoices=()=>[];
+ await f.run('speakAce("The listing shows 37 days on market.",{localListingFact:true})');assert.equal(f.utts.at(-1).text,"I’ve put the listing information in our conversation.");
 });
 test('if device has no offline speech, Google J receives only fixed generic fallback and no listing fact',async()=>{
  const {f}=googleFake();f.c.speechSynthesis.getVoices=()=>[];let voiceBody;

@@ -27,7 +27,7 @@ function fake({owner=true}={}){
  const o={Event:class{},document:parentDoc,location:{origin,hash:'',pathname:'/ask-ace',search:''},window:null,globalThis:null,URL,URLSearchParams,setTimeout(){},clearTimeout(){},matchMedia:()=>({matches:false}),history:{replaceState(){}},console,fetch(){throw Error('no parent network')},addEventListener:(type,f)=>{if(type==='message')parentListeners.push(f)}};
  o.window=o;o.globalThis=o;vm.createContext(o);vm.runInContext(read('idx-link.js'),o);vm.runInContext(read('orb.js'),o,{filename:'orb.js'});
  const allText=n=>[n.textContent,...n.children.flatMap(allText)].filter(Boolean);
- return{models,plans,events,frames,c,o,homesWindow,homesFrame,get formFields(){return formFields},get submitted(){return submitted},get scrolled(){return scrolled},ask:async t=>{await vm.runInContext('ask('+JSON.stringify(t)+')',c);return allText(chatDoc.getElementById('conversation')).join(' ')},setCurrent(uri,cards=[],address=''){homesWindow.location.href=uri;displayed=cards;detailAddress=address;parentDoc.getElementById('results').hidden=false},parentListeners,aceWindow,timers};
+ return{models,plans,events,frames,c,o,homesWindow,homesFrame,fireLoad(){loadCallback?.()},get formFields(){return formFields},get submitted(){return submitted},get scrolled(){return scrolled},ask:async t=>{await vm.runInContext('ask('+JSON.stringify(t)+')',c);return allText(chatDoc.getElementById('conversation')).join(' ')},setCurrent(uri,cards=[],address=''){homesWindow.location.href=uri;displayed=cards;detailAddress=address;parentDoc.getElementById('results').hidden=false},parentListeners,aceWindow,timers};
 }
 const ready=()=>new Promise(r=>setImmediate(r));
 test('Mike exact conversation, results list stays in ACE, local showing details/requests no model leakage',async()=>{
@@ -124,7 +124,7 @@ test('selected listing days on market, exact local readback; no model or search 
  const doc=a.homesFrame.contentDocument,old=doc.querySelectorAll.bind(doc);let val='37';
  doc.querySelectorAll=s=>s==='article.detail #facts .infoRow'?[{querySelector:k=>({textContent:k==='dt'?'Days on market':val})}]:old(s);
  const calls=a.models.length,frames=a.frames.length;
- assert.match(await a.ask('how many days on market'),/The listing shows 37 days on market/);
+ const displayedAnswer=await a.ask('how many days on market');assert.match(displayedAnswer,/The listing shows 37 days on market/);assert.match(displayedAnswer,/View full listing and ARMLS disclosures/);assert.equal(a.events.find(e=>e.data.type==='ace-widget-owner-listing-facts-result').data.listingUrl,origin+'/homes?listing='+key);
  assert.equal(a.models.length,calls);assert.equal(a.frames.length,frames);
  val='0';assert.match(await a.ask('how long has this been on the market'),/0 days on market/);
  val='1';assert.match(await a.ask('how many days on market'),/1 day on market/);
@@ -158,4 +158,17 @@ test('when DOM is not displayable, read the authorized on-market date, never com
  assert.match(answer,/on-market date of December 12, 2026/);
  assert.doesNotMatch(answer,/\d+ days on market/);
  assert.equal(a.models.length,b);
+});
+test('uniquely named visible listing opens verified detail then returns complete disclosure link',async()=>{
+ const a=fake();await ready();vm.runInContext("state.idxPrepared=true;unifiedConversation.goal='buyer'",a.c);
+ const detail=origin+'/homes?embed=ace&qa=1&listing='+key;
+ a.setCurrent(origin+'/homes?embed=ace&qa=1',[{address:'123 East 94th Street, Chandler',href:detail}]);
+ const pending=a.ask('how many days on market for 123 East 94th Street');await ready();
+ assert.equal(a.homesWindow.location.href,detail);
+ a.setCurrent(detail,[],'123 East 94th Street, Chandler');
+ const doc=a.homesFrame.contentDocument;doc.querySelectorAll=s=>s==='article.detail #facts .infoRow'?[{querySelector:k=>({textContent:k==='dt'?'On market date':'2026-12-12'})}]:[];
+ a.fireLoad();const reply=await pending;
+ assert.match(reply,/December 12, 2026/);assert.match(reply,/View full listing and ARMLS disclosures/);
+ assert.equal(a.events.find(e=>e.data.type==='ace-widget-owner-listing-facts-result').data.listingUrl,origin+'/homes?listing='+key);
+ assert.equal(a.models.length,0);
 });

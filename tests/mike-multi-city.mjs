@@ -28,7 +28,7 @@ const p=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptT
 for(const city of ['Chandler,Gilbert','Gilbert,Chandler,Mesa','chandler, gilbert']){assert.equal(p.parseSearchCriteria({city}).errors.length,0);count++}
 for(const city of ['Chandler,Chandler','Chandler,Tucson','Chandler,','Chandler,Gilbert,Mesa,Tempe,Phoenix,Scottsdale',"Chandler Or 1 Eq 1"]){assert.ok(p.parseSearchCriteria({city}).errors.length);count++}
 let s=readFileSync(new URL('../lib/spark-idx.ts',import.meta.url),'utf8');
-s=s.replace(/import type[^\n]+\n/,'').replace(/import \{ ADVANCED_KEYS,[^\n]+\n/,'const ADVANCED_KEYS=[],advancedTerms=()=>[],resolveAdvancedOptions=()=>({}),EMPTY_ADVANCED={};\n').replace(/import \{ publicDetailMetadata,[^\n]+\n/,'const publicDetailMetadata=()=>[],publicDetailLabels=()=>({}),projectDetailFields=()=>({});\n');
+s=s.replace(/import \{ EAST_VALLEY_CITIES,[^\n]+\n/,'const EAST_VALLEY_CITIES='+JSON.stringify(p.EAST_VALLEY_CITIES)+';\n').replace(/import \{ ADVANCED_KEYS,[^\n]+\n/,'const ADVANCED_KEYS=[],advancedTerms=()=>[],resolveAdvancedOptions=()=>({}),EMPTY_ADVANCED={};\n').replace(/import \{ publicDetailMetadata,[^\n]+\n/,'const publicDetailMetadata=()=>[],publicDetailLabels=()=>({}),projectDetailFields=()=>({});\n');
 const spark=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(s)).toString('base64'));
 const profile={mlsId:'123',residentialType:'A',searchFields:['MlsId','PropertyType','StandardStatus','City','ListPrice','BedsTotal','StoriesTotal','PoolPrivateYN'],displayFields:['City','ListPrice'],poolFilter:{field:'PoolPrivateYN',value:true}};
 const url=spark.buildSparkQuery({city:'Chandler,Gilbert',maxPrice:800000,beds:4,stories:1,pool:'private'},profile);

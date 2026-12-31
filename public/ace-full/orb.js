@@ -354,6 +354,11 @@ function ownerShowingFill(nonce,fields,submit,attempt=0,sequence=null){
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
  if(e.data?.type==='ace-widget-copy-review'&&testerQa){openAceCopyReview();return;}
+ if(e.data?.type==='ace-widget-property-status-link'&&testerQa&&typeof e.data.key==='string'&&/^\d{20,32}$/.test(e.data.key)){
+  ++ownerReadbackSequence;++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;
+  const u=new URL('/homes',location.origin);u.searchParams.set('listing',e.data.key);u.searchParams.set('embed','ace');u.searchParams.set('qa','1');$('homesFrame').src=u.pathname+u.search;
+  $('resultTitle').textContent='Property you asked about';$('resultSummary').textContent='Live ARMLS listing on ADT Realty Arizona';ownerShowingPanel(true);frame.contentDocument?.body?.classList.add('owner-mobile-results');return;
+ }
  if(e.data?.type==='ace-widget-owner-listing-facts'){ownerListingReadback(e.data.nonce,e.data.keys,e.data.reference);return;}
  if(e.data?.type==='ace-widget-owner-showing-open'){ownerShowingOpen(e.data.nonce,e.data.reference);return;}
  if(e.data?.type==='ace-widget-owner-showing-confirm-near'){ownerShowingConfirmNear(e.data.nonce);return;}

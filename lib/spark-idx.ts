@@ -1,7 +1,7 @@
 // Server-side Spark IDX transport. This deliberately fails closed until ARMLS
 // hosting, IDX scope and the actual metadata/display profile have been verified.
 // No credential is stored in this source and no raw-feed endpoint is exposed.
-import type { SearchCriteria } from "./idx-search";
+import { EAST_VALLEY_CITIES, type SearchCriteria } from "./idx-search";
 import { ADVANCED_KEYS, advancedTerms, resolveAdvancedOptions, EMPTY_ADVANCED, type AdvancedOptions } from "./idx-advanced";
 import { publicDetailMetadata, publicDetailLabels, projectDetailFields, type PublicDetails } from "./idx-detail-fields";
 
@@ -206,6 +206,49 @@ export async function searchSparkIdx(criteria: SearchCriteria, host: string, pag
   } catch { return {state:"unavailable"}; }
 }
 
+// Read-only, exact, address-specific IDX lookup; the browser never gets raw
+// rows or hidden-address data. Restrict to public active residential cards.
+export const normalizeLookupStreet=(raw:unknown)=>{
+ if(typeof raw!=="string"||raw.length>120)return "";
+ const t=raw.trim().toLowerCase().replace(/\./g,"").replace(/\s+/g," ");
+ if(!/^[1-9]\d{0,7} [a-z0-9' -]+(?:street|st|drive|dr|road|rd|avenue|ave|lane|ln|court|ct|circle|cir|way|place|pl|trail|trl|boulevard|blvd|terrace|ter|parkway|pkwy)(?: (?:n|s|e|w|north|south|east|west))?(?: (?:unit|apt) [a-z0-9-]+)?$/.test(t))return "";
+ const aliases:Record<string,string>={north:"n",south:"s",east:"e",west:"w",street:"st",drive:"dr",road:"rd",avenue:"ave",lane:"ln",court:"ct",circle:"cir",place:"pl",trail:"trl",boulevard:"blvd",terrace:"ter",parkway:"pkwy",apt:"unit"};
+ return t.split(" ").map(x=>aliases[x]||x).join(" ");
+};
+export type AddressLookupResult={state:"found";key:string}|{state:"no_match"|"ambiguous"|"unavailable"|"invalid"};
+export async function searchSparkIdxAddress(street:unknown,city:unknown,host:string,fetcher:typeof fetch=fetch):Promise<AddressLookupResult>{
+ const normalized=normalizeLookupStreet(street),canonical=typeof city==="string"&&EAST_VALLEY_CITIES.find(c=>c.toLowerCase()===city.toLowerCase());
+ if(!normalized||!canonical)return {state:"invalid"};
+ if(!allowedIdxHost(host)||process.env.VERCEL_ENV!=="production"||process.env.IDX_LIVE_ENABLED!=="1"||process.env.IDX_HOSTING_CONFIRMED!=="1")return {state:"unavailable"};
+ const token=process.env.SPARK_IDX_ACCESS_TOKEN,profile=parseSparkProfile(process.env.SPARK_IDX_PROFILE);
+ if(!token||!profile||!profile.displayFields.includes("UnparsedFirstLineAddress"))return {state:"unavailable"};
+ const headers={Authorization:"OAuth "+token,Accept:"application/json","User-Agent":"ADT Realty Arizona IDX"};
+ try{
+  // Check the actual licensed search metadata, not assumptions about columns.
+  const meta=new URL(SPARK+"/standardfields");meta.searchParams.set("_mls",profile.mlsId);
+  const mr=await fetcher(meta,{headers,cache:"no-store",redirect:"error",signal:AbortSignal.timeout(3500)});
+  const md=mr.ok?object(object(await mr.json())?.D):undefined;
+  const all=Object.assign({},...((md?.Success===true&&Array.isArray(md.Results)?md.Results:[]).map(x=>object(x)||{})));
+  const field=object(all.StreetNumber),vis=field?.MlsVisible,types=Array.isArray(vis)?vis:object(vis)?.PropertyTypes;
+  const type=String(field?.Type||"").toLowerCase();
+  if(field?.Searchable!==true||field.HasList===true||!Array.isArray(types)||!types.includes(profile.residentialType)||!['character','string','integer','numeric','number'].includes(type))return {state:"unavailable"};
+  const num=normalized.split(" ")[0];const value=['character','string'].includes(type)?quote(num):String(Number(num));
+  const u=buildSparkQuery({city:canonical},profile);if(!u)return {state:"unavailable"};
+  u.searchParams.set("_filter",u.searchParams.get("_filter")+" And StreetNumber Eq "+value);
+  // One bounded page; never call a partial address result a definitive negative.
+  const rr=await fetcher(u,{headers,cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
+  const d=rr.ok?object(object(await rr.json())?.D):undefined;
+  if(d?.Success!==true||!Array.isArray(d.Results))return {state:"unavailable"};
+  const p=object(d.Pagination),total=number(p?.TotalRows);
+  if(d.Results.length>24||total!==undefined&&total>d.Results.length||(number(p?.TotalPages)??0)>1)return {state:"unavailable"};
+  const cards=d.Results.map(r=>toIdxCard(r,profile)).filter((r):r is IdxCard=>!!r);
+  const matches=cards.filter(c=>c.city.toLowerCase()===canonical.toLowerCase()&&normalizeLookupStreet(c.address)===normalized&&/^\d{20,32}$/.test(c.key));
+  if(matches.length===1)return {state:"found",key:matches[0].key};
+  if(matches.length>1)return {state:"ambiguous"};
+  if(d.Results.length===24&&total===undefined)return {state:"unavailable"};
+  return {state:"no_match"};
+ }catch{return {state:"unavailable"};}
+}
 // Individual listing detail is fetched only from the authorized IDX feed.
 export async function getSparkIdxDetail(key: string, host: string, fetcher: typeof fetch=fetch): Promise<{card: IdxCard; photos: string[]; details: PublicDetails}|undefined> {
   if (!/^\d{20,32}$/.test(key) || !allowedIdxHost(host) || process.env.VERCEL_ENV!=="production" || process.env.IDX_LIVE_ENABLED!=="1" || process.env.IDX_HOSTING_CONFIRMED!=="1") return;

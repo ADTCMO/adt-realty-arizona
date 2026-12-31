@@ -227,5 +227,10 @@
   "Your test showing request was previewed. Nothing was sent or booked. Have you spoken with a lender yet, or have you already been pre-approved?",
   "I’ve put your estimated monthly principal and interest payment in the conversation. Taxes, insurance and other housing costs are separate. Would you like to request a showing for one of the homes you find?",
   "I’ve put your estimated monthly principal and interest payment in the conversation. Taxes, insurance and other housing costs are separate. Would you like to search for homes that fit your plans?",
-  "You can use the contact option to request a listing consultation with an ADT agent. Nothing has been sent or booked."
+  "You can use the contact option to request a listing consultation with an ADT agent. Nothing has been sent or booked.",
+  "I found an active listing for that exact address in the live IDX. I’ve opened the listing so you can review it.",
+  "I couldn’t find an active, displayable IDX listing for that exact address. That doesn’t necessarily mean it isn’t for sale.",
+  "I found more than one matching listing. Could you confirm the full address, including any unit number?",
+  "I couldn’t verify that listing in the live IDX right now. I don’t want to guess.",
+  "What is the full street address and Arizona city of the home you want to check?"
 ]

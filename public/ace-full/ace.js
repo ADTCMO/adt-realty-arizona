@@ -1613,12 +1613,17 @@ function routeSpokenBudget(text){
  if(d.issue){spokenBudgetDraft=null;spokenBudgetRetry=true;sellerReply(SPOKEN_BUDGET_CLARIFY);return true;}
  spokenBudgetDraft=d;spokenBudgetRetry=false;sellerReply(d.phrase);return true;
 }
+// A hesitation on its own is not a request. Keep waiting for a meaningful
+// continuation, even when the browser restarts recognition during the pause.
+function voiceHesitationOnly(text){
+ return unifiedMode&&/^(?:(?:yeah|yes|okay|ok|yep)[, ]+)?(?:(?:actually|well|um|uh|ah|hang on(?: a second)?|hold on(?: a second)?|wait(?: a second)?|one second|just a second|so)(?:[.!?, ]+|$))+$/i.test(String(text||'').trim());
+}
 function spokenBudgetPause(text,base){
  if(!unifiedMode)return base;
- if(/^(?:actually|well|um|uh|ah|hang on|hold on|wait|so|yeah|no)[.!?, ]*$/i.test(text)&&!/^(?:yeah|no)[.!?, ]*$/i.test(text)||/\b(?:actually|well|um|uh|and|with|between|from|to|or|but|like|looking for|looking to|the one on|the home on|can|could|i want to)\s*$/i.test(text))return Math.max(base,4000);
+ if(/^(?:actually|well|um|uh|ah|hang on|hold on|wait|so|yeah|no)[.!?, ]*$/i.test(text)&&!/^(?:yeah|no)[.!?, ]*$/i.test(text)||/\b(?:actually|well|um|uh|and|with|between|from|to|or|but|like|looking for|looking to|looking at|thinking about|the one on|the home on|can|could|i want to)\s*$/i.test(text))return Math.max(base,4000);
  if(/\b(?:the one on|the home on|the house on|the property on)\b/i.test(text)&&!/\b(?:showing|schedule|tour|see it|visit|view it)\b/i.test(text))return Math.max(base,3200);
  if(typeof ownerShowingActive!=='undefined'&&ownerShowingActive)return Math.max(base,2800);
- if(spokenBudgetContext(text)&&/\b(?:looking for|looking to|single story|one story|two story|bedrooms?|pool|garage|budget|price range|between)\b/i.test(text))return Math.max(base,3200);
+ if((spokenBudgetContext(text)||!sellerLookup.stage&&typeof unifiedConversation!=='undefined'&&['buyer','both'].includes(unifiedConversation.goal))&&/\b(?:looking for|looking to|single[- ]story|one[- ]story|two[- ]story|bedrooms?|pool|garage|budget|price range|between)\b/i.test(text))return Math.max(base,3200);
  return spokenBudgetContext(text)&&(/\d|budget|price|thousand|million/i.test(text)||spokenBudgetDraft||spokenBudgetRetry)?Math.max(base,3200):base;
 }
 
@@ -1666,10 +1671,10 @@ function listenHandsFree(epoch,reuse=null,offset=0,alreadyStarted=false,echo='')
  try{
   const rec=reuse||new Rec();hfRec=rec;if(!reuse){rec.lang='en-US';rec.continuous=true;rec.interimResults=true;}const promotedAt=Date.now();
   const valid=()=>handsFree&&epoch===hfEpoch&&hfRec===rec&&!ended;
-  function resetIdle(){clearTimeout(hfTimer);hfTimer=setTimeout(()=>{if(!valid())return;const t=total();if(t)finishHandsFreeTurn(epoch,t);else stopHandsFree('Voice paused after waiting. Tap Talk with ACE to resume.');},30000);}
+  function resetIdle(){clearTimeout(hfTimer);hfTimer=setTimeout(()=>{if(!valid())return;const t=total();if(t&&!voiceHesitationOnly(t))finishHandsFreeTurn(epoch,t);else {if(voiceHesitationOnly(t))q('prompt').value='';stopHandsFree('Voice paused after waiting. Tap Talk with ACE to resume.');}},30000);}
   function scheduleFinish(){
    clearTimeout(hfSettleTimer);hfSettleTimer=null;
-   if(!valid()||!total())return;
+   if(!valid()||!total()||voiceHesitationOnly(total()))return;
    const left=Math.max(0,spokenBudgetPause(total(),pause)-(Date.now()-hfLastSpeechAt));
    hfSettleTimer=setTimeout(()=>{if(!valid())return;stopping=true;try{rec.stop();}catch{finishHandsFreeTurn(epoch,total());return;}
     // Some browsers never deliver onend after stop. Finalize only this recognition, once.
@@ -1679,7 +1684,8 @@ function listenHandsFree(epoch,reuse=null,offset=0,alreadyStarted=false,echo='')
   function completeOrResume(){
    if(!valid())return;const t=total();ended=true;hfRec=null;clearTimeout(hfTimer);clearTimeout(hfSettleTimer);hfSettleTimer=null;
    if(t){hfCarry=t;if(!hfLastSpeechAt)hfLastSpeechAt=Date.now();
-    if(stopping||Date.now()-hfLastSpeechAt>=spokenBudgetPause(t,pause)){finishHandsFreeTurn(epoch,t);return;}
+    if(voiceHesitationOnly(t)&&Date.now()-hfLastSpeechAt>=30000){q('prompt').value='';stopHandsFree('Voice paused after waiting. Tap Talk with ACE to resume.');return;}
+    if(!voiceHesitationOnly(t)&&(stopping||Date.now()-hfLastSpeechAt>=spokenBudgetPause(t,pause))){finishHandsFreeTurn(epoch,t);return;}
     q('prompt').value=t;q('voiceStatus').textContent='Still listening… take your time.';
     setTimeout(()=>{if(handsFree&&epoch===hfEpoch&&!hfRec)listenHandsFree(epoch);},40);return;
    }

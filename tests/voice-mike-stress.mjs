@@ -116,20 +116,32 @@ test('Android tap interrupt still stops audio and opens microphone immediately; 
  const {f,players}=googleFake();f.c.navigator.userAgent='Android Chrome';await f.run('speakAce("Would you like me to show you matching homes now?")');
  f.q('handsFree').onclick();assert.equal(players[0].paused,true);assert.equal(f.run('handsFree'),true);f.tick(120);assert.match(f.q('voiceStatus').textContent,/Listening now/);
 });
-test('listing facts remain on-screen regardless of browser speech voice; no actual listing value spoken',async()=>{
- const {f}=googleFake();f.run('ownerSpeechSelected=false;ownerSpeechEnabled=false');let calls=0;f.c.fetch=async()=>{calls++;throw Error('listing data must remain on device')};
- await f.run('speakAce("The listing shows 37 days on market. Source: the displayed ARMLS listing.",{localListingFact:true,spokenFallback:"I’ve put the listing information in our conversation."})');
- assert.equal(calls,0);assert.equal(f.utts.at(-1).text,"I’ve put the listing information in our conversation.");
- f.c.speechSynthesis.getVoices=()=>[{name:"Remote",lang:"en-US",localService:false}];
- await f.run('speakAce("The listing shows 37 days on market.",{localListingFact:true})');assert.equal(f.utts.at(-1).text,"I’ve put the listing information in our conversation.");
- f.c.speechSynthesis.getVoices=()=>[];
- await f.run('speakAce("The listing shows 37 days on market.",{localListingFact:true})');assert.equal(f.utts.at(-1).text,"I’ve put the listing information in our conversation.");
+test('listing fact uses explicitly local speech only when full listing disclosure link is supplied',async()=>{
+ const {f}=googleFake();f.c.location={origin:'https://www.adtrealtyaz.com'};let calls=0;f.c.fetch=async()=>{calls++;throw Error('listing values never sent to Google')};
+ const phrase="The listing shows 37 days on market. Source: the displayed ARMLS listing.";
+ const opts={localListingFact:true,listingDisclosureUrl:'https://www.adtrealtyaz.com/homes?listing=20261229000000000000000000'};
+ await f.run('speakAce('+JSON.stringify(phrase)+','+JSON.stringify(opts)+')');
+ assert.equal(calls,0);assert.equal(f.utts.at(-1).voice.localService,true);assert.match(f.utts.at(-1).text,/37 days/);assert.equal(f.run('bargeRec'),null);
+ f.utts.at(-1).onend();f.tick(300);assert.match(f.q('voiceStatus').textContent,/Listening now/);
+});
+test('J disabled: missing disclosure, foreign link and missing local voice always substitute safe pointer',async()=>{
+ const {f}=googleFake();f.c.location={origin:'https://www.adtrealtyaz.com'};f.run('ownerSpeechSelected=false;ownerSpeechEnabled=false');let calls=0;f.c.fetch=async()=>{calls++;throw Error('no provider request')};
+ const fact='The listing shows 37 days on market.';
+ for(const opts of [{localListingFact:true},{localListingFact:true,listingDisclosureUrl:'https://other.example/homes?listing=20261229000000000000000000'}]){
+  await f.run('speakAce('+JSON.stringify(fact)+','+JSON.stringify(opts)+')');assert.equal(f.utts.at(-1).text,"I’ve put the listing information in our conversation.");
+ }
+ const opts={localListingFact:true,listingDisclosureUrl:'https://www.adtrealtyaz.com/homes?listing=20261229000000000000000000'};
+ for(const voices of [[{name:"Remote",lang:"en-US",localService:false}],[]]){
+  f.c.speechSynthesis.getVoices=()=>voices;
+  await f.run('speakAce('+JSON.stringify(fact)+','+JSON.stringify(opts)+')');assert.equal(f.utts.at(-1).text,"I’ve put the listing information in our conversation.");
+ }
+ assert.equal(calls,0);
 });
 test('if device has no offline speech, Google J receives only fixed generic fallback and no listing fact',async()=>{
- const {f}=googleFake();f.c.speechSynthesis.getVoices=()=>[];let voiceBody;
+ const {f}=googleFake();f.c.location={origin:'https://www.adtrealtyaz.com'};f.c.speechSynthesis.getVoices=()=>[];let voiceBody;
  f.c.ACE_BROKER_REPLY='I work for ADT Realty Arizona.';f.c.SHOW_DATE='What day would you like to request the showing?';
  for(const k of ['SHOW_TIME','SHOW_REP','SHOW_NAME','SHOW_QA_PHONE_NAME','SHOW_CONTACT','SHOW_PHONE','SHOW_REVIEW','SHOW_WAIT','SHOW_FILLED','SHOW_NEAR'])f.c[k]='safe';
  f.c.fetch=async(_url,o)=>{voiceBody=JSON.parse(o.body);return {ok:true,blob:async()=>new Blob(['audio'],{type:'audio/mpeg'})}};
- await f.run('speakAce("The listing shows 37 days on market. Source: the displayed ARMLS listing.",{localListingFact:true,spokenFallback:"I’ve put the listing information in our conversation."})');
+ await f.run('speakAce("The listing shows 37 days on market. Source: the displayed ARMLS listing.",{localListingFact:true,listingDisclosureUrl:"https://www.adtrealtyaz.com/homes?listing=20261229000000000000000000",spokenFallback:"I’ve put the listing information in our conversation."})');
  assert.deepEqual(voiceBody,{text:'I’ve put the listing information in our conversation.'});
 });

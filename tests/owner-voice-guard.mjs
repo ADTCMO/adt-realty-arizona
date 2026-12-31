@@ -22,3 +22,12 @@ for(const text of ['Did you mean 39 AM or PM Arizona time?','Did you mean 1 AM o
 test('private pronunciation samples use a strict variant enum and fixed speech',()=>{assert.equal(mod.BROKER_PRONUNCIATION_SAMPLE,'I work for ADT Realty Arizona.');for(const variant of ['ipa','letters','spaced'])assert.equal(mod.brokerPronunciationVariant(variant),variant);for(const v of ['<speak>arbitrary input</speak>','other','',null,{}])assert.equal(mod.brokerPronunciationVariant(v),null);assert.match(mod.pronunciation(mod.BROKER_PRONUNCIATION_SAMPLE,'letters'),/<say-as interpret-as="characters">A<\/say-as>.*<say-as interpret-as="characters">T<\/say-as>/);assert.equal(mod.pronunciation(mod.BROKER_PRONUNCIATION_SAMPLE,'spaced'),'<speak>I work for A, D, T Realty Arizona.</speak>')});
 
 test('feature-value education uses the same private voice with no address needed',()=>{const phrase='Features and condition matter. An agent compares similar nearby homes with and without the feature, along with condition, layout and recent sales. It is not a fixed dollar adjustment.';assert.equal(mod.allowedOwnerSpeech(req(),{text:phrase}),phrase);assert.equal(mod.allowedOwnerSpeech(req('no'),{text:phrase}),null);});
+test('volunteered-fact and pending-lookup replies keep the private J voice path',()=>{
+ for(const phrase of [
+  'I’ve noted those details. What’s the property address?',
+  'I’ve noted those details. Would you like to start with your home’s value or talk through the selling process?',
+  'How old are the roof and AC, if you know?',
+  'I’m still waiting for the estimate. You can change subjects or ask me to stop the lookup.',
+  'No problem. I’ve paused the home-value lookup.'
+ ]) {assert.equal(mod.allowedOwnerSpeech(req(),{text:phrase}),phrase);assert.equal(mod.allowedOwnerSpeech(req('no'),{text:phrase}),null);}
+});

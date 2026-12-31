@@ -154,5 +154,10 @@
   "Open the home you mean, then I can read the information shown on that listing.",
   "That information is not shown on the selected listing, so I don’t want to guess.",
   "Days on market isn’t shown on this listing. I don’t want to guess.",
-  "Features and condition matter. An agent compares similar nearby homes with and without the feature, along with condition, layout and recent sales. It is not a fixed dollar adjustment."
+  "Features and condition matter. An agent compares similar nearby homes with and without the feature, along with condition, layout and recent sales. It is not a fixed dollar adjustment.",
+  "I’ve noted those details. What’s the property address?",
+  "I’ve noted those details. Would you like to start with your home’s value or talk through the selling process?",
+  "How old are the roof and AC, if you know?",
+  "I’m still waiting for the estimate. You can change subjects or ask me to stop the lookup.",
+  "No problem. I’ve paused the home-value lookup."
 ]

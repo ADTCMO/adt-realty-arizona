@@ -171,9 +171,16 @@ function ownerShowingIntent(t){
 function ownerShowingReply(text){sellerReply(text);}
 function resetOwnerShowing(){ownerShowingActive=false;ownerShowingOpened=false;ownerShowingPending=null;ownerShowingEditPending=null;ownerShowingNear=false;ownerShowingReference='';ownerShowingWhen='';ownerShowingDraft={};}
 function ownerShowingDateTime(text,now=Date.now(),prior={}){
- let t=String(text).toLowerCase().replace(/\b([ap])\s+m\b/g,'$1m');
+ let t=String(text).toLowerCase().replace(/\b([ap])\s*\.?\s*m\.?(?=\s|[.!?,;:]|$)/g,'$1m');
  const hourWords={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12};
- t=t.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(am|pm|a\.m\.|p\.m\.)\b/g,(_,h,ap)=>hourWords[h]+' '+ap);
+ // Browser ASR can return free-form clock words or punctuated meridiems.
+ // Normalize only an explicit clock phrase, never a price or street number.
+ const minuteWords={...hourWords,zero:0,oh:0,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50};
+ const clockWords='(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
+ const minutePattern='(?:\\s+(oh|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:[ -](one|two|three|four|five|six|seven|eight|nine))?)?';
+ const clockVal=(h,m,m2)=>{if(m2&&!(m==='oh'||m==='zero'||['twenty','thirty','forty','fifty'].includes(m)))return null;const n=(m?minuteWords[m]:0)+(m2?minuteWords[m2]:0);return n>=0&&n<=59?hourWords[h]+(m?':'+String(n).padStart(2,'0'):''):null;};
+ t=t.replace(new RegExp('\\b'+clockWords+minutePattern+'\\s+(am|pm)\\b','g'),(raw,h,m,m2,ap)=>{const clock=clockVal(h,m,m2);return clock===null?raw:clock+' '+ap;});
+ t=t.replace(new RegExp('\\b(at\\s+|(?:make it|change(?: it)? to)\\s+)'+clockWords+minutePattern+'(?=[.!? ]*$)','g'),(raw,pre,h,m,m2)=>{const clock=clockVal(h,m,m2);return clock===null?raw:pre+clock;});
  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Phoenix',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(now));
  const v=k=>parts.find(x=>x.type===k)?.value;const today=new Date(Date.UTC(+v('year'),+v('month')-1,+v('day')));
  const days=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
@@ -1322,7 +1329,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }catch{q('voiceStatus').textContent='Live AI temporarily unavailable.';say('Sorry, I couldn’t get a live response just now. Please try again.',{choices:[['Retry',()=>ask(t)]]});scrollLatest()}
  finally{busy=false;q('composer').querySelector('button[type=submit]').disabled=false;q('composer').querySelector('button[type=submit]').textContent='Send'}
 }
-fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v19':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
+fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v22':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
 q('composer').onsubmit=e=>{e.preventDefault();submitComposerTurn();};
 q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposerTurn();}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));
@@ -1632,7 +1639,7 @@ function stripPromotedEcho(part,spoken){
  if(!max&&tokens.length>=3&&source.length>=3){
   const first=tokens.slice(0,3).map(x=>x.word).join(' '),tail=source.slice(-3).join(' ');
   const after=text.slice(tokens[2].end).replace(/^[\s,.;:!?-]+/,'');
-  if(first===tail&&/^(?:is that correct|is that right|is it correct)$/.test(tail)&&(!after||/^(?:yes|yeah|yep|no|nope|correct|right|sure|that(?:'s|’s| is) (?:correct|right)|it(?:'s|’s| is) (?:correct|right))\b/i.test(after)))max=3;
+  if(first===tail&&/^(?:is that correct|is that right|is it correct)$/.test(tail)&&(!after||/^(?:yes|yeah|yep|no|nope|correct|right|sure|actually|hang on|hold on|wait|one second|that(?:'s|’s| is) (?:correct|right)|it(?:'s|’s| is) (?:correct|right))\b/i.test(after)))max=3;
  }
  if(!max)return text;const end=tokens[max-1].end;return text.slice(end).replace(/^[\s,.;:!?-]+/,'');
 }

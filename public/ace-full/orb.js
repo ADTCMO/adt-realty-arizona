@@ -44,7 +44,10 @@ const ownerVoiceStatus=(text)=>{
  if(/^(?:ACE is )?(?:speaking|welcoming)/i.test(text))return ["speaking","Speaking…"];
  if(/^Listening(?: now|\u2026|\.{3})/i.test(text))return ["listening","Listening…"];
  if(/^(?:Starting|Opening) microphone/i.test(text)||/^Still listening/i.test(text))return ["ready","Opening microphone…"];
- if(/(?:private voice test limit is reached|voice limit is reached)/i.test(text))return ["ready","Voice test limit reached — type instead."];
+ if(/(?:private voice test limit is reached|voice limit is reached|voice test limit reached)/i.test(text))return ["ready","Voice test limit reached — type instead."];
+ if(/voice access unavailable/i.test(text))return ["ready","Voice access unavailable — type instead."];
+ if(/voice service unavailable/i.test(text))return ["ready","Voice service unavailable — tap to retry or type."];
+ if(/voice playback blocked/i.test(text))return ["ready","Browser blocked audio — tap to retry or type."];
  if(/(?:ACE voice is (?:temporarily )?unavailable|voice playback unavailable|voice test limit)/i.test(text))return ["ready","Voice unavailable — type or tap to retry."];
  if(/(?:microphone permission is blocked|microphone could not start|no microphone|no speech (?:received|detected)|voice paused|voice recognition interrupted|not supported|does not support dictation)/i.test(text))return ["ready",/blocked|not supported|does not support/i.test(text)?"Voice unavailable — type instead.":"Voice paused — tap the orb to retry or type."];
  return ["ready","Ready to help"];

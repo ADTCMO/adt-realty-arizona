@@ -43,3 +43,33 @@ for(const [spoken,heard,expected] of qa)test('promoted acoustic echo: '+heard,()
 const starts=['actually','hang on','hold on','wait','well','uh','um','ah','the one on','I want to','I was looking for','between','from','single story with','a pool and','my budget is between'];
 for(const phrase of starts)test('incomplete thought: '+phrase,()=>{const f=fake();assert.ok(f.run('spokenBudgetPause('+JSON.stringify(phrase)+',2100)')>=4000)});
 test('client uses exact nonidentifying confirmation wording',()=>{const f=fake();for(const text of ['Did you mean 1 AM or PM Arizona time?','Did you mean 11:30 AM or PM Arizona time?','Please confirm the address shown, or tell me what needs correcting.'])assert.equal(f.run('ownerVoiceText('+JSON.stringify(text)+').text'),text)});
+
+test('typed owner follow-up preserves already-started voice, cancels current mic, sends once and resumes after spoken answer',async()=>{
+ const f=fake();f.run('startHandsFree()');const rec=f.recs.at(-1);
+ f.c.ask=async t=>{f.asks.push(t);await f.run('speakAce("What city are you thinking?")')};
+ f.q('prompt').value='I want Gilbert';await f.run('submitComposerTurn()');
+ assert.equal(rec.aborted,true);assert.deepEqual(f.asks,['I want Gilbert']);assert.equal(f.run('handsFree'),true);assert.equal(f.q('prompt').value,'');
+ const u=f.utts.at(-1);rec.result('late duplicate',true);assert.equal(f.asks.length,1);u.onend();f.tick(120);assert.match(f.q('voiceStatus').textContent,/Listening now/);
+});
+test('typed owner turn interrupts playback; stale callbacks cannot restart or duplicate',async()=>{
+ const f=fake();f.run('startHandsFree()');f.run('speakAce("What city are you thinking?")');const old=f.utts.at(-1);
+ f.c.ask=async t=>{f.asks.push(t);await f.run('speakAce("What price range are you comfortable with?")')};
+ f.q('prompt').value='Gilbert';await f.run('submitComposerTurn()');old.onend();old.onerror();assert.equal(f.run('handsFree'),true);assert.equal(f.asks.length,1);assert.equal(f.utts.at(-1).text,'What price range are you comfortable with?');
+});
+test('typed inactive voice, privacy pause, public voice and busy submit never auto-enable microphone',async()=>{
+ for(const mode of ['inactive','hidden','public','busy']){
+  const f=fake(mode!=='public');if(mode!=='inactive')f.run('startHandsFree()');
+  if(mode==='hidden')f.c.document.hidden=true;if(mode==='busy')f.c.busy=true;
+  f.q('prompt').value='Gilbert';await f.run('submitComposerTurn()');
+  if(mode==='busy'){assert.equal(f.run('handsFree'),true);assert.equal(f.asks.length,0);assert.equal(f.q('prompt').value,'Gilbert');}
+  else {assert.equal(f.run('handsFree'),false);assert.deepEqual(f.asks,['Gilbert']);}
+ }
+});
+test('typed turn without spoken output resumes capture only if same session still active',async()=>{
+ const f=fake();f.run('startHandsFree()');f.q('prompt').value='Gilbert';await f.run('submitComposerTurn()');assert.match(f.q('voiceStatus').textContent,/Listening now/);assert.equal(f.asks.length,1);
+ const g=fake();g.run('startHandsFree()');g.c.ask=async()=>g.run('stopHandsFree("Voice paused when you left this tab.")');g.q('prompt').value='Gilbert';await g.run('submitComposerTurn()');assert.equal(g.run('handsFree'),false);
+});
+for(const [status,label] of [[429,'Voice test limit reached'],[403,'Voice access unavailable'],[503,'Voice service unavailable'],[200,'Voice playback blocked']])test('owner private voice diagnostic '+status,async()=>{
+ const f=fake();f.c.AbortController=AbortController;f.c.Blob=Blob;f.c.fetch=async()=>status===200?new Response(new Blob(['audio'],{type:'audio/mpeg'}),{headers:{'content-type':'audio/mpeg'}}):new Response('',{status});f.c.Audio=class{play(){return Promise.reject(Object.assign(new Error('blocked'),{name:'NotAllowedError'}))}pause(){}};
+ f.run('ownerSpeechSelected=true;ownerSpeechEnabled=true;startHandsFree()');await f.run('speakAce("What city are you thinking?")');assert.equal(f.run('handsFree'),false);assert.match(f.q('voiceStatus').textContent,new RegExp(label,'i'));assert.notEqual(f.run('ownerVoiceStatus('+JSON.stringify(f.q('voiceStatus').textContent)+')[1]'),'Ready to help');
+});

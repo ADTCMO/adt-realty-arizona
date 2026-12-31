@@ -1085,7 +1085,7 @@ async function askUnified(t){
   sellerTurn(t);sellerReply(a.reply,{...(a.action==='human'?{render:box=>publicContactCard(box)}:a.source?{source:{label:'Freddie Mac weekly national average · '+a.source.date,url:a.source.url}}:{}),voiceTicket:a.voiceTicket});rememberUnifiedTurn(t,a.reply);
   return true;
  }catch{sellerTurn(t);sellerReply('I couldn’t get a reliable answer right now. You can try again or continue when you’re ready.');return true;}
- finally{busy=false;submit.disabled=false;submit.textContent='Send';if(!handsFree)q('voiceStatus').textContent='Ready';}
+ finally{busy=false;submit.disabled=false;submit.textContent='Send';if(!handsFree&&/^ACE is thinking/i.test(q('voiceStatus').textContent))q('voiceStatus').textContent='Ready';}
 }
 function ownerSellerOpening(t){
  if(!unifiedMode||!widgetMode||sellerConsentHold(t)||sellerBuyerPivot(t)||explicitOwnerValuation(t)||wantsCmaRequest(t))return false;
@@ -1267,9 +1267,9 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }catch{q('voiceStatus').textContent='Live AI temporarily unavailable.';say('Sorry, I couldn’t get a live response just now. Please try again.',{choices:[['Retry',()=>ask(t)]]});scrollLatest()}
  finally{busy=false;q('composer').querySelector('button[type=submit]').disabled=false;q('composer').querySelector('button[type=submit]').textContent='Send'}
 }
-fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v12':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
-q('composer').onsubmit=e=>{e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)};
-q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)}};
+fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v13':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
+q('composer').onsubmit=e=>{e.preventDefault();submitComposerTurn();};
+q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposerTurn();}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));
 q('summaryBtn').onclick=()=>openHandoff('Buyer brief');q('humanBtn').onclick=()=>openHandoff('Agent introduction');
 q('restart').onclick=()=>{resetSellerEstimate();stopHandsFree();stopDictation(true);dialogue=[];nextAck='';buyerProfile={};unifiedConversation={goal:'general',pending:'none',searchPrepared:false};privateDtiDraft=null;state={name:'',questions:[],filters:{},results:[],mode:null,finance:{},topics:new Set(),home:null,requested:null,contact:{},pending:null,share:false,sms:false};q('conversation').replaceChildren();q('prompt').value='';document.body.classList.remove('active-chat');suggest(['What are today’s interest rates?','What can I afford?','Where do I get financed?','Find a home with a pool']);window.scrollTo(0,0)};
@@ -1384,6 +1384,28 @@ function stopHandsFree(message='Hands-free conversation off.'){
  q('handsFree').setAttribute('aria-pressed','false');q('handsFree').textContent='Talk with ACE';
  q('voiceStatus').textContent=message;
 }
+// Typing is a valid interruption of an explicitly started owner voice call.
+// Cancel only this turn's capture/playback, not the user's voice-session intent.
+async function submitComposerTurn(){
+ const value=q('prompt').value;
+ if(unifiedMode&&handsFree){
+  if(!String(value||'').trim()||busy)return;
+  if(document.hidden){stopHandsFree('Voice paused when you left this tab.');}
+  else if(/^(?:stop (?:listening|voice|conversation)|end voice|turn off (?:the )?microphone)[.! ]*$/i.test(value.trim())){q('prompt').value='';stopHandsFree();return;}
+  else{
+   const epoch=++hfEpoch;
+   clearTimeout(hfTimer);clearTimeout(hfSettleTimer);hfTimer=null;hfSettleTimer=null;hfCarry='';hfLastSpeechAt=0;hfIdleSince=Date.now();
+   const active=hfRec;hfRec=null;if(active)try{active.abort()}catch{}
+   cancelAceSpeech();stopDictation(true);q('prompt').value='';
+   q('handsFree').textContent='End voice';q('voiceStatus').textContent='ACE is thinking…';
+   // ask() may answer locally, speak asynchronously or intentionally pause.
+   // Only resume capture if the same user-started session remains active.
+   try{await ask(value);}finally{if(handsFree&&epoch===hfEpoch&&!document.hidden&&!hfRec&&!hfSpeech&&!hfVoiceAbort)listenHandsFree(epoch);}
+   return;
+  }
+ }
+ if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';await ask(value);
+}
 function ownerVoiceText(text,opts={}){
  const raw=String(text||'').trim();
  if(!opts.privateAddress&&(OWNER_VOICE_PHRASES.has(raw)||/^Did you mean (?:[1-9]|1[0-2])(?::[0-5]\d)? AM or PM Arizona time\?$/.test(raw)||raw===ACE_BROKER_REPLY||/^You’d like to see this home on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (?:January|February|March|April|May|June|July|August|September|October|November|December) [1-9]\d? at (?:[1-9]|1[0-2]):[0-5]\d (?:AM|PM) Arizona time\. We’ll check availability\. How should we contact you after we check availability: email, phone call, or text\?$/.test(raw)||/^I still have the address you gave me\. (?:How many bedrooms and bathrooms does the home have\?|(?:And h|H)ow many (?:bedrooms|bathrooms)\?|Is it a single-story or two-story home\?|Does it have a private pool\?|How many garage spaces does it have\?)$/.test(raw)||/^I heard (?:a home price range of \$[\d,]+ to \$[\d,]+|a home price (?:minimum|maximum) of \$[\d,]+)\. Is that correct\?$/.test(raw)||[SPOKEN_BUDGET_CLARIFY,SPOKEN_BUDGET_CANCEL,SPOKEN_BUDGET_SEARCH,SHOW_DATE,SHOW_TIME,SHOW_REP,SHOW_NAME,SHOW_QA_PHONE_NAME,SHOW_CONTACT,SHOW_PHONE,SHOW_REVIEW,SHOW_WAIT,SHOW_FILLED,"Would you like more information about that home, or would you like to request a showing?","Your test showing request is recorded. No appointment is booked or confirmed.","Your test showing request was previewed. Nothing was sent or booked.","I couldn’t confirm the showing form update. Please review it on screen. Nothing is confirmed."].includes(raw)||raw==="Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"))return {text:raw};
@@ -1404,7 +1426,7 @@ function ownerVoiceText(text,opts={}){
 async function speakOwnerVoice(text,opts,isCall,epoch){
  cancelAceSpeech();const speech=ownerVoiceText(text,opts);
  if(voiceChars+speech.text.length>VOICE_SESSION_LIMIT){if(isCall)stopHandsFree('ACE’s private voice test limit is reached. Continue by typing.');return;}
- const ac=new AbortController();hfVoiceAbort=ac;const pending={};let audio=null;hfSpeech=pending;voiceChars+=speech.text.length;
+ const ac=new AbortController();hfVoiceAbort=ac;const pending={};let audio=null,failedStatus=0;hfSpeech=pending;voiceChars+=speech.text.length;
  if(isCall)q('voiceStatus').textContent='ACE is preparing voice…';
  const current=()=>hfVoiceAbort===ac&&hfSpeech===pending&&(!isCall||handsFree&&epoch===hfEpoch);
  const resume=()=>{if(isCall&&handsFree&&epoch===hfEpoch)resumeAfterSpeech(epoch);};
@@ -1413,15 +1435,17 @@ async function speakOwnerVoice(text,opts,isCall,epoch){
  try{
   const r=await fetch('/ask-ace/full/api/voice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(speech),signal:ac.signal});
   if(!current())return;
-  if(!r.ok)throw Error('voice unavailable');
+  if(!r.ok){failedStatus=r.status;throw Error('voice unavailable');}
   const blob=await r.blob();if(!current())return;
   if(!blob.size||!blob.type.startsWith('audio/'))throw Error('invalid audio');
   hfVoiceAbort=null;hfAudioURL=URL.createObjectURL(blob);const a=new Audio(hfAudioURL);audio=a;hfSpeech=a;
   const finish=()=>{if(hfSpeech!==a)return;hfSpeech=null;if(hfAudioURL){URL.revokeObjectURL(hfAudioURL);hfAudioURL=null;}resume();};
   a.onplay=()=>{if(hfSpeech!==a)return;if(isCall){q('voiceStatus').textContent='ACE is speaking…';q('handsFree').textContent='Interrupt';startVoiceBarge(epoch,speech.text,Boolean(opts.privateAddress||sellerLookup.stage||state.paymentPlan?.active||state.ownerShowingHelp||/\d|\$/i.test(speech.text)));}};
-  a.onended=finish;a.onerror=()=>{if(hfSpeech!==a)return;cancelAceSpeech();if(isCall)stopHandsFree('ACE voice is temporarily unavailable. Continue by typing.');};
+  a.onended=finish;a.onerror=()=>{if(hfSpeech!==a)return;cancelAceSpeech();if(isCall)stopHandsFree('Voice playback unavailable: audio could not play. Continue by typing or tap Talk with ACE to retry.');};
   await a.play();
- }catch{if(ac.signal.aborted||hfSpeech!==pending&&(!audio||hfSpeech!==audio))return;cancelAceSpeech();if(isCall)stopHandsFree('ACE voice is temporarily unavailable or its test limit was reached. Continue by typing.');}
+  }catch(error){if(ac.signal.aborted||hfSpeech!==pending&&(!audio||hfSpeech!==audio))return;cancelAceSpeech();
+  if(isCall)stopHandsFree(failedStatus===429?'Voice test limit reached (429). Continue by typing.':failedStatus===403?'Voice access unavailable (403). Continue by typing.':failedStatus===503?'Voice service unavailable (503). Continue by typing or tap Talk with ACE to retry.':error?.name==='NotAllowedError'?'Voice playback blocked by your browser. Tap Talk with ACE to retry, or type.':'ACE voice is temporarily unavailable. Continue by typing.');
+ }
 }
 async function speakAce(text,opts={}){
  if(!window.speechSynthesis&&!ownerSpeechEnabled)return;

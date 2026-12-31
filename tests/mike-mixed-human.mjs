@@ -73,9 +73,9 @@ for(const row of rows){
    assert.equal(events(a).length,1);
    a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'9100 East Synthetic Finch Lane, '+city);
    await talk(['the one here','I’d like to request a showing tomorrow at 2 pm'],[1000],'buyer');
+   await talk(['no'],[],'buyer');
    await talk(['email'],[],'buyer');
    await talk(['QA Test Buyer'],[],'buyer');
-   await talk(['no'],[],'buyer');
    assert.equal(get(a,'ownerShowingDraft.stage'),'review');
    const decline=['nah not right now','not today','no I changed my mind','maybe later','nope'][j];
    await talk([decline],[],'buyer');
@@ -121,7 +121,7 @@ for(const browserEnd of [false,true]) for(const gap of [2000,2900,3800]) {
   }else{
    vm.runInContext('state.idxPrepared=true;buyerProfile.preferences={city:"Gilbert"};unifiedConversation={goal:"buyer",pending:"none",searchPrepared:true}',a.c);
    a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'9100 East Synthetic Finch Lane, Gilbert');
-   for(const t of ['request a showing tomorrow at 2 pm','email','QA Test Buyer','no'])await a.ask(t);
+   for(const t of ['request a showing tomorrow at 2 pm','no','email','QA Test Buyer'])await a.ask(t);
    assert.equal(get(a,'ownerShowingDraft.stage'),'review');
   }
   heard=capture(kind==='cma'?['sure','but don’t email it just show me']:['go ahead','wait my agent is arranging it'],[gap],a,browserEnd);

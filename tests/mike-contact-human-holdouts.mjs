@@ -62,8 +62,8 @@ for(const city of ['Chandler','Gilbert','Scottsdale'])for(const [label,stage,utt
  try{
   await say('show me homes in '+city+' under 650,000','search');
   a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'9100 East Synthetic Finch Lane, '+city);
-  await say('request a showing tomorrow at 2 pm');await say('email');
-  if(stage!=='name')await say('QA Buyer');if(stage==='review')await say('no');
+  await say('request a showing tomorrow at 2 pm');
+  if(stage!=='representation'){await say('no');await say('email');if(stage==='review')await say('QA Buyer');}
   assert.equal(get(a,'ownerShowingDraft.stage'),stage);
   const reply=await say(utterance),after=get(a,'ownerShowingDraft');
   if(stage==='representation'){if(expected===null){assert.equal(after.stage,undefined,'existing-agent buyer moved forward to request');assert.equal(get(a,'buyerProfile.represented'),true)}else assert.equal(after.representation,expected,'unrepresented buyer not recognized')}

@@ -30,7 +30,7 @@ for(const city of ['Chandler','Gilbert','Florence','Peoria'])for(const [interrup
  try{
   await ask('show me homes in '+city+' under $750,000','search');
   a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'9100 East Synthetic Finch Lane, '+city);
-  for(const p of ['request a showing tomorrow at 2 pm','email','QA Test Buyer','no'])await ask(p);
+  for(const p of ['request a showing tomorrow at 2 pm','no','email','QA Test Buyer'])await ask(p);
   assert.equal(state(a).draft.stage,'review');
   await ask(interrupt);await ask(ack);
   assert.equal(a.submitted,0,'stale consent submitted request');

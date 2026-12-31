@@ -48,7 +48,7 @@ for(const city of ['Chandler','Gilbert','Mesa'])for(const flow of ['showing','cm
  }
  try{
   if(flow==='showing'){
-   await say('show me homes in '+city+' under 650,000','buyer','search');a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'9100 East Synthetic Finch Lane, '+city);for(const t of ['request a showing tomorrow at 2 pm','email','QA Test Buyer','no'])await say(t,'buyer');assert.equal(get(a,'ownerShowingDraft.stage'),'review');
+   await say('show me homes in '+city+' under 650,000','buyer','search');a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'9100 East Synthetic Finch Lane, '+city);for(const t of ['request a showing tomorrow at 2 pm','no','email','QA Test Buyer'])await say(t,'buyer');assert.equal(get(a,'ownerShowingDraft.stage'),'review');
   }else vm.runInContext("sellerLookup.stage='cmaReview';sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerLookup.address="+JSON.stringify('123 Fictional Sample Drive, '+city+', AZ')+";sellerLookup.cma={name:'QA Test',email:'nigeltest@example.invalid',requestId:'test-uuid'};sellerLookup.facts={beds:'5',baths:'3'};",a.c);
   await say(command);
   await say('yeah');

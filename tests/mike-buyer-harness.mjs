@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import fs from 'node:fs';
 const read=n=>fs.readFileSync(new URL('../public/ace-full/'+n,import.meta.url),'utf8');
 const origin='https://www.adtrealtyaz.com',key='20261229000000000000000000';
-function fake({owner=true,deferShowing=false}={}){
+function fake({owner=true,deferShowing=false,showingOutcome='Showing-request preview'}={}){
  const models=[],plans=[],events=[],frames=[],chatListeners=[],parentListeners=[],timers=[],parentTimers=[];let pendingNavigation=null;
  function el(tag='div'){
   return {tagName:tag.toUpperCase(),textContent:'',value:'',children:[],style:{},dataset:{},hidden:false,classList:{add(){},remove(){},contains(){return false}},append(...v){this.children.push(...v)},replaceChildren(...v){this.children=v},querySelector(){return el('button')},setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},scrollTo(){},scrollIntoView(){},matches(){},showModal(){},close(){},getBoundingClientRect(){return {top:0,bottom:0,height:0}},get lastElementChild(){return this.children.at(-1)}};
@@ -14,7 +14,7 @@ function fake({owner=true,deferShowing=false}={}){
  parentDoc.body.dataset.ownerQa=owner?'1':'0';parentDoc.getElementById('results').hidden=true;
  const homesWindow={location:{href:'about:blank'}};let displayed=[],detailAddress='',submitted=0,scrolled=0,loadCallback=null,formFields={},resultHeading='';
  const initForm=()=>{formFields={};for(const f of ['date','time','representation','name','contact','phone','listing','email','consent'])formFields[f]={value:f==='listing'?new URL(homesWindow.location.href).searchParams.get('listing'):f==='email'?'nigeltest@example.invalid':'',checked:false,dispatchEvent(){}};resultHeading='';};
- const form={querySelector(sel){if(sel==='button[type=submit]')return {scrollIntoView(){scrolled++}};return formFields[sel.match(/\[name=(.*?)\]/)?.[1]]},checkValidity(){return ['date','time','name','contact','representation'].every(k=>formFields[k].value)&&formFields.consent.checked},requestSubmit(){submitted++;resultHeading='Showing-request preview';loadCallback?.();}};
+ const form={querySelector(sel){if(sel==='button[type=submit]')return {scrollIntoView(){scrolled++}};return formFields[sel.match(/\[name=(.*?)\]/)?.[1]]},checkValidity(){return ['date','time','name','contact','representation'].every(k=>formFields[k].value)&&formFields.consent.checked},requestSubmit(){submitted++;resultHeading=showingOutcome;loadCallback?.();}};
  homesFrame.addEventListener=(type,cb)=>{if(type==='load')loadCallback=cb};
  homesFrame.contentDocument={get URL(){return homesWindow.location.href},getElementById(id){return id==='showingForm'&&homesWindow.location.href.includes('/ask-ace/showing')&&!resultHeading?form:null},querySelector(sel){if(sel==='h1')return {textContent:resultHeading};assert.equal(sel,'article.detail #overview p.address');return detailAddress?{textContent:detailAddress}:null},querySelectorAll(sel){assert.equal(sel,'article.card > a.propertyLink');return displayed.map(c=>({getAttribute(n){assert.equal(n,'href');return c.href},querySelector(n){assert.equal(n,'p');return {textContent:c.address}}}))}};
  homesFrame.contentWindow=homesWindow;Object.defineProperty(homesFrame,'src',{get(){return homesWindow.location.href},set(v){frames.push(v);const target=new URL(v,origin).href;if(deferShowing&&target.includes('/ask-ace/showing')){pendingNavigation=target;return;}pendingNavigation=null;homesWindow.location.href=target;if(homesWindow.location.href.includes('/ask-ace/showing'))initForm();}});

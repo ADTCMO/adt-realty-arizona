@@ -58,7 +58,7 @@ for(const city of cities)for(const [label,interruption,answer,shouldSubmit] of c
  }
  try{
   await say('show me homes in '+city+' under 650,000','search');a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'9100 East Synthetic Finch Lane, '+city);
-  for(const t of ['request a showing tomorrow at 2 pm','email','QA Test Buyer','no'])await say(t);
+  for(const t of ['request a showing tomorrow at 2 pm','no','email','QA Test Buyer'])await say(t);
   assert.equal(get(a,'ownerShowingDraft.stage'),'review');
   await say(interruption);await say(answer);
   assert.equal(a.submitted,shouldSubmit?1:0,'incorrect simulated submit decision');

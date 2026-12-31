@@ -1,6 +1,6 @@
 import {fake,ready,origin,key,vm,assert} from './mike-buyer-harness.mjs';
 const draft=a=>JSON.parse(vm.runInContext('JSON.stringify(ownerShowingDraft)',a.c));
-const initial=async()=>{const a=fake();await ready();await a.ask('show me homes in Chandler under 800,000');a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'9100 East Synthetic Finch Lane, Chandler');for(const t of ['request a showing Friday at 1 pm','email','QA Test Buyer','no'])await a.ask(t);assert.equal(draft(a).stage,'review');assert.equal(a.submitted,0);return a};
+const initial=async()=>{const a=fake();await ready();await a.ask('show me homes in Chandler under 800,000');a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'9100 East Synthetic Finch Lane, Chandler');for(const t of ['request a showing Friday at 1 pm','no','email','QA Test Buyer'])await a.ask(t);assert.equal(draft(a).stage,'review');assert.equal(a.submitted,0);return a};
 let count=0;
 for(const [field,value] of [['name','Other Test Buyer'],['time','15:30'],['date','2027-01-04'],['representation','unsure']]){
  const a=await initial();a.formFields[field].value=value;

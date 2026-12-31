@@ -64,7 +64,7 @@ for(const city of cities)for(const spec of cases){
   await say('show me homes in '+city+' under 650,000 with four bedrooms',[],'buyer','search');
   const address='9100 East Synthetic Finch Lane, '+city;
   a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],address);
-  for(const t of ['request a showing tomorrow at 2 pm','email','QA Test Buyer','no'])await say(t);
+  for(const t of ['request a showing tomorrow at 2 pm','no','email','QA Test Buyer'])await say(t);
   const before=get(a,'ownerShowingDraft');assert.equal(before.stage,'review');assert.equal(before.time,'14:00');assert.equal(before.contact,'email');assert.equal(a.submitted,0);
   const reply=await say(spec.parts,spec.gaps);
   const after=get(a,'ownerShowingDraft');

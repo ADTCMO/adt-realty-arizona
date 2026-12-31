@@ -56,3 +56,10 @@ test('Glass Pulse design is owner-only, logo stays faint, speaking and reduced m
  assert.match(html,/id="orbVoice"[^>]*aria-label="Tap here to talk to ACE"/);
  assert.match(html,/id="chatVoice"[^>]*aria-label="Start or stop ACE voice"/);
 });
+test('darker sapphire crystal is a new self-contained owner-only texture and preserves compact mobile results',()=>{
+ const css=html.slice(html.indexOf('/* Glass Pulse:'));
+ assert.match(css,/body\[data-owner-qa="1"\] \.orb-wrap \.orb\{\s*border:[^;]+;\s*background: #071c56 url\("data:image\/webp;base64,[A-Za-z0-9+/=]+"/);
+ assert.match(css,/@keyframes glass-talk\{[^}]+\}50%\{transform:scale\(1\.058\)/);
+ assert.match(css,/body\[data-owner-qa="1"\] \.welcome \.orb-wrap\{width:202px/);
+ assert.match(css,/data-owner-qa="1"\] \.has-results \.orb-wrap \.orb\{/);
+});

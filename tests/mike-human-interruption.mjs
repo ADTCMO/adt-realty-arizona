@@ -13,7 +13,7 @@ function fake(owner=true){const recs=[],utts=[],timers=new Map(),asks=[],nodes=n
 // Exercise actual recognizer event handlers with Google playback mock and
 // real-time simulated user interruptions; no audio synthesis or real mic.
 function google(stage,android=false){
- const f=fake(),players=[];f.c.sellerLookup.stage=stage;f.c.navigator.userAgent=android?'Android Chrome':'Chrome Desktop';
+ const f=fake(),players=[];f.c.sellerLookup.stage=stage;f.c.navigator.userAgent=android===true?'Android Chrome':typeof android==='string'?android:'Chrome Desktop';if(android==='Macintosh Safari'){f.c.navigator.platform='MacIntel';f.c.navigator.maxTouchPoints=5;}
  f.c.AbortController=AbortController;f.c.Blob=Blob;f.c.fetch=async()=>new Response(new Blob(['sample'],{type:'audio/mpeg'}),{headers:{'content-type':'audio/mpeg'}});
  f.c.Audio=class{constructor(src){this.src=src;this.currentTime=0;players.push(this)}play(){this.onplay?.();return Promise.resolve()}pause(){this.paused=true}};
  f.c.ACE_BROKER_REPLY='I work for ADT Realty Arizona.';
@@ -90,10 +90,22 @@ for(const c of cases){
  }catch(e){reason=e.message}
  results.push({...c,pass:!reason,error:reason,observed:f.asks});
 }
-for(const [spoken,stage] of source) {
- const {f,players}=google(stage,true);let reason='';
+for(const [spoken,stage] of source) for(const device of [true,'iPhone Safari','iPhone CriOS','iPad Safari','Macintosh Safari']) {
+ const {f,players}=google(stage,device);let reason='';
  try{await f.run('speakAce('+JSON.stringify(spoken)+')');assert.equal(f.run('bargeRec'),null);f.q('handsFree').onclick();f.advance(120);assert.ok(f.run('hfRec!==null'));players.at(-1).onended();const r=f.recs.at(-1);r.onspeechstart();r.result('actually I changed my mind',true);r.onspeechend();f.advance(4500);assert.deepEqual(f.asks,['actually I changed my mind']);}catch(e){reason=e.message}
- results.push({group:'Android manual interruption',spoken,stage,pass:!reason,error:reason,observed:f.asks});
+ results.push({group:'Mobile manual interruption',device,spoken,stage,pass:!reason,error:reason,observed:f.asks});
+}
+for(const [spoken,stage] of source)for(const device of [true,'iPhone Safari','iPhone CriOS','iPad Safari','Macintosh Safari']){
+ const {f,players}=google(stage,device);let reason='';
+ try{
+  await f.run('speakAce('+JSON.stringify(spoken)+')');
+  assert.equal(f.run('bargeRec'),null,'mobile recognition must stay closed during playback');
+  const old=f.recs.at(-1);old.result(spoken+' yes',true);assert.deepEqual(f.asks,[]);
+  players.at(-1).onended();f.advance(299);assert.equal(f.run('hfRec'),null);f.advance(1);assert.ok(f.run('hfRec!==null'));
+  const r=f.recs.at(-1);r.onspeechstart();r.result('actually I changed my mind',true);r.onspeechend();f.advance(4500);
+  assert.deepEqual(f.asks,['actually I changed my mind']);
+ }catch(e){reason=e.message}
+ results.push({group:'Mobile playback and reopen',device,spoken,stage,pass:!reason,error:reason,observed:f.asks});
 }
 // A user may continue in the same breath as an interim 'actually'.
 // The final transcript arrives before a fresh mic could have started.

@@ -165,7 +165,7 @@ function rememberBuyerRepresentation(t){
 }
 
 // Owner QA only: keep showing intent and any mentioned street out of generic AI history.
-let ownerShowingActive=false,ownerShowingNonce=0,ownerShowingPending=null,ownerShowingReference='',ownerShowingWhen='',ownerShowingOpened=false,ownerShowingEditPending=null,ownerShowingNear=false,ownerShowingDraft={};
+let ownerShowingActive=false,ownerShowingNonce=0,ownerShowingPending=null,ownerShowingReference='',ownerShowingWhen='',ownerShowingOpened=false,ownerShowingEditPending=null,ownerShowingNear=false,ownerShowingDraft={},ownerShowingSelectedAddress='';
 function ownerShowingAddress(t){
  // Exactly one explicit street address, never infer one from a street nickname or MLS results.
  const found=[...t.matchAll(/\b[1-9]\d{0,7}\s+(?:[a-z0-9'’-]+\s+){0,8}(?:street|st|drive|dr|road|rd|avenue|ave|lane|ln|court|ct|circle|cir|way|place|pl|trail|trl|boulevard|blvd|terrace|ter|parkway|pkwy)\b(?:\s+(?:north|south|east|west|n|s|e|w)\b)?(?:\s*(?:#|unit\s+|apt\.?\s+)\s*[a-z0-9-]+)?/gi)];
@@ -194,7 +194,7 @@ function ownerShowingIntent(t){
  return '';
 }
 function ownerShowingReply(text){sellerReply(text);}
-function resetOwnerShowing(){ownerShowingActive=false;ownerShowingOpened=false;ownerShowingPending=null;ownerShowingEditPending=null;ownerShowingNear=false;ownerShowingReference='';ownerShowingWhen='';ownerShowingDraft={};}
+function resetOwnerShowing(){ownerShowingActive=false;ownerShowingOpened=false;ownerShowingPending=null;ownerShowingEditPending=null;ownerShowingNear=false;ownerShowingReference='';ownerShowingWhen='';ownerShowingDraft={};ownerShowingSelectedAddress='';state.showConsentPaused=false;}
 function ownerShowingDateTime(text,now=Date.now(),prior={}){
  let t=String(text).toLowerCase().replace(/\b([ap])\s*\.?\s*m\.?(?=\s|[.!?,;:]|$)/g,'$1m');
  const hourWords={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12};
@@ -209,6 +209,12 @@ function ownerShowingDateTime(text,now=Date.now(),prior={}){
  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Phoenix',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(now));
  const v=k=>parts.find(x=>x.type===k)?.value;const today=new Date(Date.UTC(+v('year'),+v('month')-1,+v('day')));
  const days=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+ const unit='(?:today|tomorrow|(?:this |next )?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)|(?:[1-9]|1[0-2])(?::[0-5]\\d)?\\s*(?:am|pm))';
+ if(/\b(?:or|either)\b/.test(t)&&(/\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|am|pm)\b/.test(t)))return {ambiguous:true};
+ const restart=t.split(/\b(?:no wait|hold on|actually|sorry|correction)\b[, ]+/);if(restart.length>1&&new RegExp(unit,'i').test(restart.at(-1)))t=restart.at(-1);
+ const negativeFirst=t.match(new RegExp('^(?:no[, ]+)?not\\s+('+unit+')\\s*[, ]*(.*)$','i'));
+ if(negativeFirst){if(!negativeFirst[2]||!new RegExp(unit,'i').test(negativeFirst[2]))return {ambiguous:true};t=negativeFirst[2];}
+ const negativeLast=t.match(new RegExp('^(.+?)\\s+(?:not|rather than)\\s+('+unit+')[.! ]*$','i'));if(negativeLast&&new RegExp(unit,'i').test(negativeLast[1]))t=negativeLast[1];
  const out={};const day=t.match(/\b(today|tomorrow|(?:this |next )?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday))\b/);
  if(day){let n=0;const word=day[1];if(word==='tomorrow')n=1;else if(word!=='today'){const d=days.indexOf(word.replace(/^(this|next) /,''));n=(d-today.getUTCDay()+7)%7;if(word.startsWith('next '))n+=7;}const date=new Date(+today+n*86400000);out.date=date.toISOString().slice(0,10);}
  const tm=t.match(/\b([1-9]|1[0-2])(?::([0-5]\d))?\s*([ap])\.?m\.?\b/);
@@ -247,16 +253,28 @@ function ownerShowingNext(){
  if(!d.name){d.stage='name';ownerShowingReply(d.contact==='call'||d.contact==='text'?SHOW_QA_PHONE_NAME:SHOW_NAME);return;}
  if(d.contact!=='email'&&!d.phone){d.stage='phone';ownerShowingReply(SHOW_PHONE);return;}
  if(!d.representation){d.stage='representation';ownerShowingReply(SHOW_REP);return;}
- d.stage='review';ownerShowingReply(SHOW_REVIEW);
+ d.stage='review';state.showConsentPaused=false;ownerShowingReply(SHOW_REVIEW);
 }
 function ownerShowingFill(submit=false){
  if(!ownerShowingOpened)return;
  if(ownerShowingDraft.stage==='sending'&&ownerShowingEditPending!==null)return;
+ if(submit&&state.showConsentPaused)return;
  if(submit)ownerShowingDraft.stage='sending';
  const nonce=++ownerShowingNonce;ownerShowingEditPending=nonce;
  const d=ownerShowingDraft,fields={};for(const k of ['date','time','representation','name','contact','phone'])if(typeof d[k]==='string')fields[k]=d[k];
  window.parent.postMessage({type:'ace-widget-owner-showing-fill',nonce,fields,submit:submit===true},location.origin);
  setTimeout(()=>{if(ownerShowingEditPending!==nonce)return;ownerShowingEditPending=null;ownerShowingReply('I couldn’t confirm the showing form update. Please review it on screen. Nothing is confirmed.');},8000);
+}
+
+function ownerContactName(raw){
+ let t=String(raw||'').trim().replace(/[’‘]/g,"'");
+ if(/\b(?:no wait|sorry|actually|correction)\b[ ,]+/i.test(t))t=t.split(/\b(?:no wait|sorry|actually|correction)\b[ ,]+/i).at(-1);
+ if(/^no not\b/i.test(t)){const m=t.match(/\b(?:it's|it is|my name is)\s+(.+)$/i);if(!m)return '';t=m[1];}
+ t=t.replace(/^(?:my (?:test )?name is|use (?:the name )?|put|call me|it's|it is|i am|i'm)\s+/i,'').trim().replace(/[.! ]+$/,'');
+ if(/\b(?:rather not|do not|don't|not sure|want to|need to|give my name)\b/i.test(t))return '';
+ const m=t.match(/^(.+?)\s+not\s+(.+)$/i);if(m)t=m[1];
+ if(/\b(?:rather not|don't|do not|can't|cannot|not sure|hold on|hang on|wait|need to|want to|ask my|my (?:wife|husband|spouse|name)|why|what|who|how|that's|give my|no thanks|never mind|not now|no name|not ready|i need|i want|i have|i'll|i just|yes|okay|sure|yeah)\b/i.test(t)||/[?]/.test(t))return '';
+ return /^[\p{L}][\p{L}' .-]{1,90}$/u.test(t)?t:'';
 }
 function ownerShowingContactChoice(text){
  const t=String(text||'').toLowerCase().replace(/[’]/g,"'");
@@ -286,24 +304,30 @@ function routeOwnerShowing(t){
  }
  if(continuation&&!intent){
   const d=ownerShowingDraft;
+  if(/\b(?:what|repeat|remind|read back)\b/i.test(t)&&/\b(?:did i|i (?:gave|asked|said)|repeat|remind|read back)\b/i.test(t)){
+   if(/\b(?:day|date|time)\b/i.test(t)&&d.date&&d.time){sellerTurn(t);sellerReply('You requested '+ownerShowingDateLabel(d.date,d.time)+' Arizona time. Nothing is booked.',{spokenFallback:'I’ve put your requested date and time in the conversation. Nothing is booked.'});return true;}
+   if(/\b(?:address|property|home)\b/i.test(t)&&ownerShowingSelectedAddress){sellerTurn(t);sellerReply('You selected '+ownerShowingSelectedAddress+'.',{privateAddress:true,spokenFallback:'I’ve put the listing information in our conversation.'});return true;}
+   if(/\bname\b/i.test(t)&&d.name){sellerTurn(t);sellerReply('You gave the name '+d.name+'.',{spokenFallback:'I’ve put the name in the conversation.'});return true;}
+  }
   if(d.stage==='sending'){sellerTurn(t);ownerShowingReply('The request is still processing. I can check its status when it finishes.');return true;}
   // At the actual send review, a conversational refusal cancels the draft
   // before date words like "not today" can be mistaken for a reschedule.
   // At representation, "no" still means no existing agent, not cancellation.
   if(d.stage==='review'&&(globalThis.ACE_IDX_LINK.ownerSearchDecline(t)||/\b(?:don['’]t|do not|rather not|not ready to|hold off on)\b.{0,30}\b(?:send|submit|request|book|schedule)\b/i.test(t)||/\bmy (?:own |buyer.s )?(?:agent|realtor) (?:is |will be |will |can )?(?:arrang(?:ing|e)|schedul(?:ing|e)|book(?:ing)?|set(?:ting)? up)\b/i.test(t))){resetOwnerShowing();unifiedConversation.pending='none';sellerTurn(t);ownerShowingReply('No problem. Nothing was sent.');return true;}
   if(/\b(?:change (?:the )?search|look at homes|buy in|sell my|value of my|different home|new search)\b/i.test(t)){resetOwnerShowing();return false;}
+  if(dt.ambiguous){sellerTurn(t);ownerShowingReply('Which day or time should I use? I’ll keep your current request unchanged until you confirm.');return true;}
   if(dt.past){sellerTurn(t);ownerShowingReply('That time has already passed. What future date and time should I request?');return true;}
   if(dt.ambiguousTime&&!dt.time){sellerTurn(t);Object.assign(d,dt);delete d.time;d.stage='time';ownerShowingReply('Did you mean '+dt.ambiguousTime.replace(/:00$/,'')+' AM or PM Arizona time?');return true;}
   if(dt.date||dt.time){sellerTurn(t);Object.assign(d,dt);ownerShowingWhen=ownerShowingPreference(t)||ownerShowingWhen;if(ownerShowingOpened)ownerShowingFill();return true;}
   if(/\b(?:fill (?:it|the form) out|fill (?:out|in)|complete (?:it|the form)|do (?:it|that) for me|you fill|you enter)\b/i.test(t)){sellerTurn(t);if(ownerShowingOpened)ownerShowingFill();return true;}
   if(d.stage==='representation'){
    if(/^(?:yes|yeah|yep|i do|already have an agent|i have an agent)[.! ]*$/i.test(t)){resetOwnerShowing();sellerTurn(t);ownerShowingReply('Since you already have an agent, please ask them to arrange the showing. No appointment or request was made here.');return true;}
-   if(/^(?:no|nope|not yet|i do not|i don.t|not working with an agent|no agent)[.! ]*$/i.test(t))d.representation='unrepresented';
+   if(buyerProfile.represented===false||/^(?:no|nope|not yet|i do not|i don.t|not working with an agent|no agent)[.! ]*$/i.test(t))d.representation='unrepresented';
    else if(/not sure|unsure/i.test(t))d.representation='unsure';else if(!intent)return false;
   }else if(d.stage==='name'){
    if(/^(?:who|what|why|where|when|how|can|could|would|do|does|is|are)\b/i.test(t)){sellerTurn(t);ownerShowingReply(SHOW_NAME);return true;}
-   const name=t.replace(/^(?:my name is|use|put|call me)\s+/i,'').trim().replace(/[.! ]+$/,'');
-   if(!/^[\p{L}][\p{L}'’. -]{1,90}$/u.test(name)||/^(?:yes|no|sure|okay|what|why|how|please)$/i.test(name)){sellerTurn(t);ownerShowingReply(SHOW_NAME);return true;}d.name=name;
+   const name=ownerContactName(t);
+   if(!name||!/^[\p{L}][\p{L}'’. -]{1,90}$/u.test(name)||/^(?:yes|no|sure|okay|what|why|how|please)$/i.test(name)){sellerTurn(t);ownerShowingReply(SHOW_NAME);return true;}d.name=name;
   }else if(d.stage==='contact'){
    const channel=ownerShowingContactChoice(t);if(channel)d.contact=channel;else{sellerTurn(t);ownerShowingReply(SHOW_CONTACT);return true;}
    if(d.contact==='call'||d.contact==='text')d.phone='2025550100';else delete d.phone;
@@ -311,7 +335,7 @@ function routeOwnerShowing(t){
    const phone=t.replace(/\D/g,'');if(!/^20255501\d{2}$/.test(phone)){d.phone='2025550100';}else d.phone=phone;
   }else if(d.stage==='review'){
    const correctionName=t.match(/^(?:(?:no|actually|sorry)[,. ]+)?(?:my (?:test )?name is|change (?:the |my )?name to|call me|use the name)\s+([\p{L}][\p{L}'’. -]{1,90})[.! ]*$/iu);
-   if(correctionName){d.name=correctionName[1].trim();sellerTurn(t);ownerShowingFill();return true;}
+   if(correctionName){const name=ownerContactName(correctionName[1]);if(!name){sellerTurn(t);ownerShowingReply(SHOW_NAME);return true;}d.name=name;sellerTurn(t);ownerShowingFill();return true;}
    const correctedChannel=ownerShowingContactChoice(t);
    if(correctedChannel&&/\b(?:instead|actually|change|prefer|use|rather|just|only)\b/i.test(t)&&!/\b(?:send (?:it|the test request)|submit|go ahead and send)\b/i.test(t)){
     d.contact=correctedChannel;if(d.contact==='email')delete d.phone;else d.phone='2025550100';sellerTurn(t);ownerShowingFill();return true;
@@ -345,7 +369,7 @@ function handleOwnerShowingResult(e){
  }
  if(e.data?.type!=='ace-widget-owner-showing-result'||ownerShowingPending===null||e.data.nonce!==ownerShowingPending)return false;
  ownerShowingPending=null;
- if(e.data.status==='opened'||e.data.status==='already'){ownerShowingOpened=true;if(e.data.status==='opened')ownerShowingReply(SHOW_WAIT);if(Object.keys(ownerShowingDraft).length)ownerShowingFill();else ownerShowingNext();}
+ if(e.data.status==='opened'||e.data.status==='already'){ownerShowingOpened=true;if(typeof e.data.address==='string'&&e.data.address.length<=180)ownerShowingSelectedAddress=e.data.address;if(e.data.status==='opened')ownerShowingReply(SHOW_WAIT);if(Object.keys(ownerShowingDraft).length)ownerShowingFill();else ownerShowingNext();}
  else if(e.data.status==='near_match'&&typeof e.data.address==='string'&&e.data.address.length<=180){ownerShowingNear=true;sellerReply('Did you mean '+e.data.address+'? Is that the home you’d like to see?',{privateAddress:true,spokenFallback:SHOW_NEAR});}
  else if(e.data.status==='ambiguous'||e.data.status==='not_found')ownerShowingReply('I couldn’t uniquely match that address in the homes currently displayed. Tap the correct property or tell me its full street address. I can open the showing-request form here once the property is identified. No request or appointment has been made.');
  else ownerShowingReply('Tap the property you want in the live results first, then say “request a showing.” I can open the form right here. No appointment or request has been made.');
@@ -599,7 +623,7 @@ function askCmaName(prefix=''){
 }
 function showCmaReview(){
  if(sellerLookup.cma?.reconcileOnly){const previous=sellerLookup.cma; sellerLookup.cma={...previous,requestId:crypto.randomUUID(),reconcileOnly:false};sellerReply('The earlier request was not confirmed. I’ll review these corrected details as a new request instead.');}
- sellerLookup.stage='cmaReview';const d=sellerLookup.cma;const revision=d.reviewRevision=(d.reviewRevision||0)+1;const current=()=>sellerLookup.stage==='cmaReview'&&sellerLookup.cma===d&&d.reviewRevision===revision;
+ sellerLookup.stage='cmaReview';state.cmaConsentPaused=false;const d=sellerLookup.cma;const revision=d.reviewRevision=(d.reviewRevision||0)+1;const current=()=>sellerLookup.stage==='cmaReview'&&sellerLookup.cma===d&&d.reviewRevision===revision&&!state.cmaConsentPaused;
  sellerReply('Thanks. I have what I need for the market analysis. Are the name and details shown here correct?',{render:box=>{
   const card=elem('div','data-card');card.append(elem('strong','','Free CMA request · test only'),elem('p','fine','Name: '+d.name),elem('p','fine','Test email: '+d.email),elem('p','fine','Property: '+sellerLookup.address),elem('p','fine','RPR: '+(sellerLookup.status==='success'?'Automated estimate displayed; agent review required.':'No confirmed estimate.')),elem('p','fine','Property details: '+(sellerFactsSummary(sellerLookup.facts)||'Not provided')),elem('p','fine','Selling plans: '+(sellerLookup.intent==='considering'?('Considering selling'+(sellerLookup.timeline?' · '+sellerLookup.timeline:'')):sellerLookup.intent==='curious'?'Curious about value; not currently planning to sell':'Not provided')),elem('p','fine','Roof and AC: '+(sellerLookup.systemAges||'Not provided')),elem('p','fine','Improvements: '+(sellerLookup.improvements||'Not provided')),elem('p','fine',(d.email==='nigeltest@example.invalid'?'Private demo: the test request is recorded; report delivery is not confirmed.':'Private demo: this sample address does not receive a report.')));
   const buttons=elem('div','actions');action(buttons,'Yes, submit test CMA request',()=>{if(current())submitCmaDemo();});action(buttons,'Cancel',()=>{if(!current())return;if(busy){sellerReply('The request is still processing. I can check its status when it finishes.');return;}const unknown=d.reconcileOnly===true;sellerLookup.stage=null;sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';sellerReply(unknown?'I won’t retry it. The earlier request status is not confirmed.':'Cancelled. Nothing was sent.');});card.append(buttons);box.append(card);
@@ -630,7 +654,7 @@ async function routeCmaAgentReview(t){
 }
 
 async function submitCmaDemo(){
- if(busy||sellerLookup.stage!=='cmaReview'||!sellerLookup.cma)return;
+ if(busy||sellerLookup.stage!=='cmaReview'||!sellerLookup.cma||state.cmaConsentPaused)return;
  if(!sellerCmaQaEnabled){showPublicCmaHandoff();return;}
  if(sellerLookup.cma.email!=='nigeltest@example.invalid'){askCmaName('Please use the reserved owner QA email. ');return;}
  const d=sellerLookup.cma;const requestId=d.requestId,body={demo:true,consent:true,reconcileOnly:d.reconcileOnly===true,requestId,name:d.name,email:d.email,address:sellerLookup.address,improvements:sellerIntakeNotes(sellerLookup.facts,sellerLookup.improvements,sellerLookup.systemAges,sellerLookup),status:sellerLookup.status||'not_checked'};
@@ -726,7 +750,7 @@ function handleCmaTurn(t){
   if(/\b(?:not selling|just curious|not ready to sell)\b/i.test(t)){sellerLookup.intent='curious';sellerLookup.timeline='';sellerReply('You don’t have to be selling to request a report. What name should I use for the request?');return true;}
   if(/[?]$/.test(t)||/^(?:why|what|how|do i|can i|will|is it)\b/i.test(t)){sellerReply('The name helps label the requested market analysis. You can use a sample name in this preview or leave the request unfinished.');return true;}
   if(/\b(?:prefer not|rather not|do not want|don.t want|skip)\b/i.test(t)){sellerLookup.cma.name='QA visitor';showCmaReview();return true;}
-  const name=t.replace(/^(?:my name is|i am|i'm|call me|name is)\s+/i,'').trim().slice(0,100);
+  const name=ownerContactName(t);
   if(!name||/@|\d{5}/.test(name)){sellerReply('Please provide a sample name for the test request.');return true;}
   sellerLookup.cma.name=name;showCmaReview();return true;
  }
@@ -1213,6 +1237,65 @@ function ownerAddressAffirmedWithFacts(raw){
  if(!Object.keys(collectSellerFacts(m[2],{})).length)return '';
  return m[2];
 }
+// Preserve confirmed seller facts through natural self-corrections. A late
+// correction without the repeated unit refers to the stated field, not the
+// next question ACE happened to ask. No private details go to the model.
+function ownerSellerFactRecovery(t){
+ const pending=state.sellerFactClarify;delete state.sellerFactClarify;
+ if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||!sellerLookup.known||ownerSellerBuyerPivot(t)||parseSellerAddress(t)||partialSellerAddress(t)||sellerConsentHold(t))return false;
+ const ownContext=sellerLookup.brainGoal==='seller'||sellerLookup.stage==='details'||/\b(?:my|our) (?:home|house|property)\b/i.test(t);
+ if(!ownContext||!['details',null,''].includes(sellerLookup.stage||null))return false;
+ const n=normalizeSellerNumbers(t).replace(/[’‘]/g,"'");
+ const fields=[['beds','bedrooms','bedrooms?|beds?'],['baths','bathrooms','bathrooms?|baths?'],['stories','stories','stor(?:y|ies)|levels?|floors?'],['garage','garage spaces','car(?:s)? garage|garage spaces?|carport spaces?']];
+ const requested=fields.filter(([, , re])=>new RegExp('\\b(?:'+re+')\\b').test(n));
+ const recordFact=(field,label,value)=>{
+  sellerLookup.facts={...sellerLookup.facts,[field]:value};sellerTurn(t);
+  const next=nextSellerFact(sellerLookup.facts);
+  if(next){sellerLookup.stage='details';sellerLookup.detailKey=next.key;sellerReply('Got it. I’ve corrected '+label+' to '+value+'. '+next.question,{spokenFallback:next.question});}
+  else{sellerReply('Got it. I’ve corrected '+label+' to '+value+'.',{silent:true});advanceSellerDetails();}
+  return true;
+ };
+ if(pending&&pending.address===sellerLookup.address&&sellerLookup.stage==='details'){
+  const resolved=fields.find(([k])=>k===pending.field);
+  const bare=n.match(/^(?:(?:yes|yeah|okay|ok|actually|sorry|it(?:'s| is)|make it)\s+)*(\d{1,2}(?:\.\d+)?)[.!? ]*$/i);
+  if(resolved&&bare){const [field,label]=resolved,v=Number(bare[1]);if(v>=0&&v<=(field==='stories'?10:field==='garage'?20:30)&&(field==='baths'||Number.isInteger(v)))return recordFact(field,label,bare[1]);}
+  if(resolved&&/^(?:not sure|i don.t know|unknown|no idea|skip)[.!? ]*$/i.test(n))return recordFact(resolved[0],resolved[1],'Unknown');
+ }
+
+ const recall=/\b(?:what|how many|remind me|repeat|read back)\b/i.test(t)&&/\b(?:did i (?:say|tell|give)|i (?:said|told|gave)|what did i|remind me|repeat|read back)\b/i.test(t);
+ if(recall&&requested.length){
+  sellerTurn(t);const facts=sellerLookup.facts||{};
+  const reply=requested.map(([field,label])=>facts[field]&&facts[field]!=='Unknown'?'You told me '+facts[field]+' '+label+'.':'I don’t have a confirmed '+label+' answer yet.').join(' ');
+  sellerReply(reply,{spokenFallback:'I’ve put the details in the conversation so you can review them.'});return true;
+ }
+ if(sellerLookup.stage!=='details'||requested.length!==1||/\b(?:what|how|why|would|could you|can you|does|should)\b/i.test(n))return false;
+ const [field,label,re]=requested[0],number='(\\d{1,2}(?:\\.\\d+)?)';
+ const mentions=[...n.matchAll(new RegExp('\\b'+number+'\\s*[- ]?\\s*(?:'+re+')\\b','g'))];
+ const revise=/\b(?:actually|sorry|correction|rather|instead|no wait|hold on|wait|not|no not)\b/i.test(n);
+ const uncertain=/\b(?:or|maybe|might be|not sure|i think|i believe|possibly)\b/i.test(n)&&/\d/.test(n);
+ if(!revise&&!uncertain&&mentions.length<2)return false;
+ const askCorrection=()=>{state.sellerFactClarify={field,address:sellerLookup.address};sellerTurn(t);sellerReply('I heard more than one possible '+label+' answer. Which is correct?',{spokenFallback:'Sorry, I didn’t understand that. Could you say it again?'});return true;};
+ if(uncertain){return askCorrection();}
+ let value=null;
+ // A trailing correction can omit the field if the earlier phrase explicitly
+ // identified it. "Three bathrooms, sorry two and a half" means baths.
+ const split=n.match(/\b(?:actually|sorry|correction|rather|instead|no wait|hold on|wait)[, ]+(.+)$/i);
+ if(split){const tail=split[1].trim().match(new RegExp('^(?:it(?:\'s| is) |make it |i meant )?'+number+'(?:\\s*[- ]?\\s*(?:'+re+'))?[.!? ]*$','i'));if(tail)value=tail[1];}
+ if(value===null&&mentions.length===2){
+  const first=mentions[0],second=mentions[1],before=n.slice(0,first.index),between=n.slice(first.index+first[0].length,second.index);
+  if(/\b(?:not|no not)\s*$/.test(before)||/\b(?:actually|sorry|correction|rather|instead|no wait|hold on|wait)\b/.test(between))value=second[1];
+  else if(/\bnot\s*$/.test(between))value=first[1];
+ }
+ if(value===null&&mentions.length===1){
+  const m=mentions[0],before=n.slice(0,m.index),after=n.slice(m.index+m[0].length);
+  if(!/\b(?:not|no not)\s*$/.test(before)&&/^\s+not\s+\d+(?:\.\d+)?[.!? ]*$/.test(after))value=m[1];
+  else if(!/\b(?:not|no not)\b/i.test(n))return false;
+ }
+ if(value===null)return askCorrection();
+ const v=Number(value),limit=field==='stories'?10:field==='garage'?20:30;
+ if(!Number.isFinite(v)||v<0||v>limit||(field!=='baths'&&!Number.isInteger(v)))return askCorrection();
+ return recordFact(field,label,value);
+}
 function ownerSellerStreetNumberCorrection(t){
  if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||(!sellerLookup.stage&&sellerLookup.brainGoal!=='seller')||ownerSellerBuyerPivot(t))return false;
  const m=String(t||'').trim().match(/^(?:(?:actually|sorry|no|correction)[,. ]+)?(?:(?:change|correct|update) (?:the |my )?)?(?:the |my )?(?:street|house|address) number (?:is|was|should be|to)\s+([1-9]\d{0,7})[.!?, ]*$/i);
@@ -1323,8 +1406,85 @@ function ownerIncidentalTurn(t){
  }
  state.incidentalPause=false;return false;
 }
+
+
+// Owner-local explicit refinements and recaps. Keep the last valid search
+// intact if the visitor rejects a constraint without specifying a replacement.
+function ownerHumanSearchCorrection(raw){
+ if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||!state.idxPrepared||sellerLookup.stage||ownerShowingActive||state.paymentPlan?.active||!buyerProfile.preferences?.city)return false;
+ if(!['buyer','both'].includes(unifiedConversation.goal)&&sellerLookup.brainGoal==='seller')return false;
+ const n=String(raw||'').trim().toLowerCase().replace(/[’‘]/g,"'");
+ const idx=globalThis.ACE_IDX_LINK,prior=buyerProfile.preferences;
+ const reply=text=>{sellerTurn(raw);sellerReply(text);return true;};
+ const edit=text=>{sellerTurn(raw);unifiedConversation={...unifiedConversation,goal:'buyer',pending:'none'};buyerProfile.pausedSearch=false;search(text);return true;};
+ if(/\b(?:what|repeat|remind|read back)\b/i.test(n)&&/\b(?:i(?:'m| am) looking for|i told you|i (?:said|gave)|my search|my (?:criteria|preferences|filters))\b/i.test(n))return reply('You’re looking for '+labelFilter(prior)+'.');
+ const cityHits=idx.cities.flatMap(city=>[...n.matchAll(new RegExp('\\b'+city.toLowerCase()+'\\b','g'))].map(m=>({city,m}))).sort((a,b)=>a.m.index-b.m.index);
+ if(cityHits.length===2&&cityHits[0].city!==cityHits[1].city){
+  const [a,b]=cityHits,before=n.slice(0,a.m.index),middle=n.slice(a.m.index+a.m[0].length,b.m.index);
+  if(/\b(?:either|or)\b/.test(n))return reply('Which city should I use? I’ll keep the search unchanged until you choose.');
+  if(/\b(?:not|no not)\s*$/.test(before)||/\b(?:no wait|actually|sorry|correction|switch to|change to)\b/.test(middle))return edit('switch to '+b.city);
+  if(/\b(?:not|instead of|rather than)\s*$/.test(middle))return edit('switch to '+a.city);
+ }
+ if(cityHits.length===1&&/\b(?:don't|do not|no longer)\s+(?:want|need|like)\b/.test(n)&&!/\b(?:pool|bedrooms?|baths?|garage|story|price|budget)\b/.test(n))return reply('Which city should I search instead? I’ll keep your current search unchanged.');
+ if(/\b(?:single|one|two|1|2)\s*(?:story)?\s+(?:or|and)\s+(?:single|one|two|1|2)\s*story\b/.test(n)||/\b(?:doesn't|does not|don't|do not)\s+(?:have to be|need to be|need)\s+(?:a\s+)?(?:single|one|two|1|2)[ -]story\b/.test(n))return edit('remove story filter');
+ const storyHits=[...n.matchAll(/\b(single|one|two|1|2)[ -]stor(?:y|ies)\b/g)];
+ if(storyHits.length===2){
+  const [a,b]=storyHits,before=n.slice(0,a.index),between=n.slice(a.index+a[0].length,b.index);
+  if(/\bnot\s*$/.test(before)||/\b(?:no wait|actually|sorry|correction)\b/.test(between))return edit(b[0]);
+  if(/\bnot\s*$/.test(between))return edit(a[0]);
+ }
+ const slots=[['beds','bedrooms?|beds?','bedrooms'],['baths','bathrooms?|baths?','bathrooms'],['garage','car garages?|garage spaces?','car garage']];
+ const count='(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)';
+ for(const [key,re,unit] of slots){
+  if(new RegExp('\\b(?:don.t|do not) care (?:how many |about (?:the )?)?(?:'+re+'|'+(key==='garage'?'garage':unit)+')\\b','i').test(n))return edit('remove '+(key==='garage'?'garage':unit)+' filter');
+  const hits=[...n.matchAll(new RegExp('\\b'+count+'\\s*(?:'+re+')\\b','g'))];
+  if(hits.length===2){const [a,b]=hits,before=n.slice(0,a.index),between=n.slice(a.index+a[0].length,b.index);
+   if(/\bnot\s*$/.test(before)||/\b(?:no wait|actually|sorry|correction)\b/.test(between))return edit(b[1]+' '+unit);
+   if(/\bnot\s*$/.test(between))return edit(a[1]+' '+unit);
+  }
+  if(hits.length===1){const a=hits[0],tail=n.slice(a.index+a[0].length).match(new RegExp('^\\s*[, ]*(?:actually|sorry|no wait|correction)\\s+'+count+'[.! ]*$','i'));if(tail)return edit(tail[1]+' '+unit);}
+ }
+ if(/\b(?:don't|do not) care (?:about )?(?:the )?(?:private )?pool\b/.test(n))return edit('remove pool filter');
+ if(/\b(?:no|without) (?:a )?(?:private )?pool\b.{0,40}\b(?:actually|no wait|sorry)\b.{0,30}\b(?:keep|want|need) (?:the |a )?private pool\b/.test(n))return edit('private pool');
+ // Explicit new maximum after a rejected number or an unrelated earlier fact.
+ const amt='(\\$?\\d{2,3}(?:,\\d{3})+|\\$?\\d{5,8}|\\$?\\d{2,4}\\s*k)';
+ const cap=n.match(new RegExp('\\b(?:cap (?:it|my budget) at|can go to|(?:raise|increase|change|make|set|lower) (?:my |the )?(?:buyer )?max(?:imum)?(?: to)?|(?:buyer )?max(?:imum)? (?:to|is))\\s+'+amt,'i'));
+ const meant=n.match(new RegExp('\\b(?:i meant|i mean)\\s+'+amt+'\\s+not\\s+'+amt,'i'));
+ if(cap&&( /\b(?:cap|can go to|maximum|max)\b/.test(n))||meant){return edit('maximum '+(cap||meant)[1]);}
+ return false;
+}
+
+function ownerReviewSafety(t){
+ if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||busy)return false;
+ const n=String(t).toLowerCase().replace(/[’‘]/g,"'");
+ const s=ownerShowingActive&&ownerShowingDraft.stage==='review',c=sellerLookup.stage==='cmaReview',review=s||c;
+ if(!review&&sellerLookup.agentReview?.status==='offered'&&cmaAgentReviewDecision(t,'offered')==='other')sellerLookup.agentReview.status='closed';
+ const reset=/^(?:(?:okay|ok|yeah|please)[,. ]+)?(?:start over|let's start over|forget everything i just said|clear this conversation|new chat(?: please)?)[.! ]*$/i.test(n);
+ const exit=/^(?:i'm done for now|i gotta go|let's talk about something else|cancel|never mind|no thanks|stop)[.! ]*$/i.test(n);
+ const cancel=/\b(?:don't|do not|never|rather not|no)\s+(?:want\s+)?(?:any contact|contact me|contact us|be contacted|want any contact|send it|email the report|send the report|send the request)\b/i.test(n);
+ const hold=/\b(?:need to|let me|have to|want to)\s+(?:think|talk to|ask|check with|consult)\b|^(?:hold on|hang on|wait|give me a minute)[.! ]*$/i.test(n);
+ if(reset||(review&&(exit||cancel))){
+  if(reset){resetSellerEstimate();buyerProfile={};state.filters={};state.idxPrepared=false;state.paymentPlan=null;state.sellerFactClarify=null;dialogue=[];}
+  else if(c){sellerBrainPause('seller');sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';}
+  if(s||reset)resetOwnerShowing();
+  if(sellerLookup.agentReview?.status==='offered')sellerLookup.agentReview.status='closed';
+  unifiedConversation={...unifiedConversation,pending:'none'};state.idxPendingSearch=null;spokenBudgetDraft=null;spokenBudgetRetry=false;state.pendingMonthlyTarget=undefined;
+  sellerTurn(t);sellerReply(reset?'Sure, let’s start fresh. What can I help you with?':'No problem. Nothing new was sent.');return true;
+ }
+ if(!review)return false;
+ const pauseKey=s?'showConsentPaused':'cmaConsentPaused';
+ const yes=globalThis.ACE_IDX_LINK.ownerSearchConfirmation(t)||/^(?:(?:yes|yeah|yep|sure|okay|ok)[,. ]+)?(?:send (?:it|the (?:test )?request)|submit (?:it|the (?:test )?request)|confirm|go ahead and send (?:it|the request))[.! ]*$/i.test(n);
+ const reReview=/^(?:please )?(?:confirm|review|repeat|show me)\b.{0,55}\b(?:showing|request|cma|report|details)\b/i.test(n);
+ if(reReview){state[pauseKey]=false;sellerTurn(t);if(s)ownerShowingReply(SHOW_REVIEW);else showCmaReview();return true;}
+ if(hold){state[pauseKey]=true;sellerTurn(t);sellerReply('Take your time. Nothing has been sent.');return true;}
+ if(yes&&state[pauseKey]){sellerTurn(t);sellerReply('Nothing has been sent. If you want to continue, please ask me to review the request again.');return true;}
+ if(!yes){state[pauseKey]=true;}
+ return false;
+}
+
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  const t=String(raw||'').trim();if(!t)return;
+ if(ownerReviewSafety(t))return;
  if(unifiedMode&&widgetMode&&sellerCmaQaEnabled&&!busy){
   const unclear=/^\s*[\[<(](?:unintelligible|inaudible|background noise|noise|speech unclear)[\]>)][.! ]*$/i.test(t);
   const loop=/^(?:(?:sorry|hey|ace|no)[,. ]+)*(?:you(?:'re|’re| are) repeating yourself|you keep asking (?:me )?the same question|we(?:'re|’re| are) (?:going in circles|caught in a loop|stuck in a loop)|you(?:'re|’re| are) (?:caught|stuck) in a loop|i already answered that question|i already told you that)[.!? ]*$/i.test(t);
@@ -1355,12 +1515,14 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }
  if(ownerSellerOpening(t))return;
  if(ownerSellerStreetNumberCorrection(t))return;
+ if(ownerSellerFactRecovery(t))return;
  if(ownerPaymentTurn(t))return;
  if(unifiedMode&&sellerCmaQaEnabled&&!sellerLookup.address&&sellerLookup.known&&!ownerSellerBuyerPivot(t)&&!/\b(?:buy|buying|purchase|search|look for)\b/i.test(t)&&/\b(?:another|different) (?:home|house|property)\b/i.test(t)&&/\b(?:actually|instead|value|worth|estimate|market analysis|cma|address)\b/i.test(t)){sellerLookup.facts={};sellerLookup.systemAges='';sellerLookup.improvements='';sellerLookup.roofAnswered=false;sellerLookup.acAnswered=false;sellerLookup.upgradesAnswered=false;}
  if(rememberVolunteeredSellerDetails(t))return;
  if(ownerFeatureValueEducation(t))return;
  if(resumeKnownSeller(t))return;
  if((spokenBudgetDraft||spokenBudgetRetry)&&routeSpokenBudget(t))return;
+ if(ownerHumanSearchCorrection(t))return;
  if(await routeOwnerListingFacts(t))return;
  if(routeOwnerShowing(t))return;
  if(await askUnified(t))return;
@@ -1506,7 +1668,7 @@ q('composer').onsubmit=e=>{e.preventDefault();submitComposerTurn();};
 q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposerTurn();}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));
 q('summaryBtn').onclick=()=>openHandoff('Buyer brief');q('humanBtn').onclick=()=>openHandoff('Agent introduction');
-q('restart').onclick=()=>{resetSellerEstimate();stopHandsFree();stopDictation(true);dialogue=[];nextAck='';buyerProfile={};unifiedConversation={goal:'general',pending:'none',searchPrepared:false};privateDtiDraft=null;state={name:'',questions:[],filters:{},results:[],mode:null,finance:{},topics:new Set(),home:null,requested:null,contact:{},pending:null,share:false,sms:false};q('conversation').replaceChildren();q('prompt').value='';document.body.classList.remove('active-chat');suggest(['What are today’s interest rates?','What can I afford?','Where do I get financed?','Find a home with a pool']);window.scrollTo(0,0)};
+q('restart').onclick=()=>{resetOwnerShowing();spokenBudgetDraft=null;spokenBudgetRetry=false;resetSellerEstimate();stopHandsFree();stopDictation(true);dialogue=[];nextAck='';buyerProfile={};unifiedConversation={goal:'general',pending:'none',searchPrepared:false};privateDtiDraft=null;state={name:'',questions:[],filters:{},results:[],mode:null,finance:{},topics:new Set(),home:null,requested:null,contact:{},pending:null,share:false,sms:false};q('conversation').replaceChildren();q('prompt').value='';document.body.classList.remove('active-chat');suggest(['What are today’s interest rates?','What can I afford?','Where do I get financed?','Find a home with a pool']);window.scrollTo(0,0)};
 q('listen').onclick=()=>{voice=!voice;q('listen').setAttribute('aria-pressed',String(voice));q('voiceStatus').textContent=voice?(ownerSpeechSelected?'ACE spoken replies enabled.':'Spoken replies are enabled using your device voice.'):'Spoken replies off.';if(!voice)cancelAceSpeech();if(voice&&!window.speechSynthesis&&!ownerSpeechEnabled){voice=false;q('listen').setAttribute('aria-pressed','false');q('voiceStatus').textContent='Speech playback is not available in this browser.'}};
 let recognition=null,recordTimer=null,voiceEpoch=0;
 function micUI(active){q('mic').setAttribute('aria-pressed',String(active));q('mic').setAttribute('aria-label',active?'Stop dictation':'Speak to ACE');q('mic').querySelector('span').textContent=active?'Stop':'Speak';}
@@ -1533,7 +1695,7 @@ let handsFree=false,hfRec=null,hfEpoch=0,hfTimer=null,hfSpeech=null,hfStart=0,hf
 let hfSettleTimer=null,hfCarry='',hfLastSpeechAt=0,hfCarryLow=false,hfUnclearCount=0;
 let ownerSpeechSelected=false,ownerSpeechEnabled=false;let hfAudioURL=null,hfVoiceAbort=null,hfPlaybackWatch=null,voiceChars=0,widgetGreetingActive=false,widgetWelcomePlayed=false,widgetVoiceRequestNonce=0;
 const VOICE_SESSION_LIMIT=4000;
-const OWNER_VOICE_PHRASES=new Set(["Sorry, I didn’t understand that. Could you say it again?","I’m sorry, I’m caught in a loop. Let me regroup. You can type your answer or ask me to switch topics.","Take your time. We can pick up where we left off.","Welcome back. The previous question is still in our conversation.","Got it. That’s your monthly housing target, not a purchase price. Would you like to explore affordability?","Possibly. ADT can help negotiate a seller credit toward closing costs, subject to the seller agreeing and your lender’s program limits. Would you like to explore those costs?","Did you mean a percentage down or a dollar amount?","Is that your target monthly housing payment, or would you like to calculate the payment on a specific purchase price?","I’ve put your estimated monthly principal and interest payment in the conversation. Taxes, insurance and other housing costs are separate.","Please confirm the purchase price shown in our conversation.","What purchase price are you considering?","How much were you thinking of putting down?","Would you like me to illustrate zero down for an eligible VA loan?","Are you familiar with current mortgage rates?","Would you like to use the national example shown, or your own quoted rate?","What interest rate should we use for the example?","Shall we use a 30-year fixed term?","I’m still waiting for the estimate. You can change subjects or ask me to stop the lookup.","No problem. I’ve paused the home-value lookup.","I’ve noted those details. What’s the property address?","I’ve noted those details. Would you like to start with your home’s value or talk through the selling process?","How old are the roof and AC, if you know?","Features and condition matter. An agent compares similar nearby homes with and without the feature, along with condition, layout and recent sales. It is not a fixed dollar adjustment.","Days on market isn’t shown on this listing. I don’t want to guess.","I’ve put the listing information in our conversation.","Open the home you mean, then I can read the information shown on that listing.","That information is not shown on the selected listing, so I don’t want to guess.","Would you like me to show you matching homes now?","Please confirm the address shown, or tell me what needs correcting.","I have the address shown in chat. Is that correct?","That time has already passed. What future date and time should I request?","A good answer needs verified recent comparable sales and property-specific context. I can gather your question for an ADT agent to review. I cannot calculate a verified market value in this conversation.","A lender can help you compare conventional, FHA, VA (if eligible), or other loan options and explain closing costs. Preapproval means the lender reviews your income, credit, debts and assets. It is not a final loan approval. We can help you get connected, with your permission.","Agent fees are negotiable, not set by law. Your written agreement describes what your agent is paid. You can ask the seller to contribute, but any difference you might owe depends on the agreement and the negotiated offer. Before signing, ask exactly how payment works.","And how many bathrooms?","And how many bedrooms?","And what fictional test name should I put on the request?","Are you looking for a home-value estimate for that property, or are you interested in seeing it?","Attending an open house independently generally does not require a buyer agreement. An ordinary sign-in may still be requested. If a buyer’s agent is working with you on a tour, a written buyer agreement is required beforehand.","Before touring a home with a buyer’s agent, a written buyer agreement is required. It can be limited to one property or one day. Check the services, duration, exclusivity, termination terms and compensation. Those terms can be negotiated. Visiting an open house independently generally does not require a buyer agreement.","Cancelled. Nothing was sent.","Choose the home first. In the private showing-request form, enter your preferred Arizona date and time, whether you already have an agent, your test name and contact preference, and explicitly authorize the request. No appointment is booked until an agent checks availability.","Days on market is not a supported searchable IDX filter right now.","Does it have a private pool?","Enter a down payment below the purchase price.","Got it. Do you have a timeline in mind, or are you mainly trying to understand the value first?","Got it. I’ve noted that you’d like an agent to go over the market analysis with you. Do you have any other questions?","Got it. Would you like to start with your home’s value or talk through the selling process?","Got it. Would you like to understand the selling process, your home’s value, or your estimated net proceeds?","Great. To make it more useful, how old are the roof and AC, if you know, and have you made any major upgrades? Take your time.","Have you made any other major improvements or upgrades?","Here’s your free estimate. For more accurate pricing, would you like us to prepare a market analysis and email it to you?","How many bedrooms and bathrooms does the home have?","How many garage spaces does it have?","How much cash are you planning to put down? For this budget illustration, give me a dollar amount, not a percentage.","How much of that budget should we set aside each month for property tax, insurance, HOA and possible mortgage insurance? This is an estimate only.","I can help you understand the selling process and explore your options. What would you like to know?","I can make a warm introduction, including the questions and preferences you choose to share. No commitment to representation.","I can prepare a listing-update request using the criteria we discussed. Live search is available, but saved listing alerts are not enabled in this conversation.","I can show a rough planning range, but financing, title fees, prepaid items and negotiated credits vary. What purchase price are you considering?","I can’t search that city in the current IDX feed. What other city are you thinking?","I couldn’t confirm the agent review request. Would you like me to check its status?","I couldn’t confirm the test request. Would you like me to check its status?","I couldn’t get a reliable answer right now. You can try again or continue when you’re ready.","I couldn’t get a reliable answer to that question just now. Could you try asking it again?","I couldn’t uniquely match that address in the homes currently displayed. Tap the correct property or tell me its full street address. I can open the showing-request form here once the property is identified. No request or appointment has been made.","I don’t have a reliable answer to that question in the current guided version. You can ask about selling, buying, financing, or use the local tools. If you like, an ADT agent can help.","I have the address in Arizona, as shown in the chat. Is that correct?","I have your address in the conversation. Is it correct?","I have your search preferences. Would you like to see matching homes now?","I heard two different addresses. Please repeat the correct one.","If you already have an agent, coordinate with them before signing anything new. The listing agent may represent the seller, not you. Your own agent can clarify the agreement and terms.","Is it a single-story or two-story home?","I’ll show that search alongside our conversation. You can keep talking to me while you browse.","I’ll show the homes matching your search alongside our conversation.","I’m ready to help. What can I answer for you?","I’ve got the AC. How old is the roof, if you know?","I’ve got the roof. How old is the AC, if you know?","I’ve put the details in the conversation so you can review them.","I’ve reached the current conversation limit. Give me a little time, then ask again. Your private tools remain available.","Just say yes if the details are correct, or tell me what needs changing.","Let’s keep that information in your home-value conversation. Would you like to continue with your property details, or ask something else?","Let’s keep those private figures in the local worksheet, not the AI conversation.","Let’s start with what you want to spend each month, rather than what a lender might approve. What is your comfortable total monthly housing budget?","Minimum square footage exceeds the maximum. What range should I use?","No problem. I won’t send a showing request from this conversation. You can keep browsing.","No problem. Nothing was sent.","No problem. We can keep talking without showing listings. What else would you like to know?","No problem. What else can I help you with?","No problem. You can keep the estimate and come back anytime.","Of course. We can keep talking here if you have other questions.","Okay, let me get a few more details. How many bedrooms and bathrooms does the home have?","Okay, let me work up a quick estimate.","One moment.","Please clarify that search filter.","Please confirm the requested showing details in the conversation. Nothing is booked yet.","Please enter a rate between 0% and 25% and a 15-, 20-, or 30-year term for this illustration.","Please provide a sample name for the test request.","Please repeat the correct street number and address so I don’t use the wrong property.","Please use the ADT Realty contact form for your contact details.","Please use the ADT Realty website to view a listing or contact us directly if you choose. Nothing was submitted.","Since you already have an agent, ask them to arrange the showing. Nothing is booked here.","Since you already have an agent, please ask them to arrange the showing. No appointment or request was made here.","Since you already have an agent, please ask them to arrange the showing. You can keep browsing here without obligation.","Since you’re already working with an agent, please ask them to arrange the showing. You’re welcome to keep browsing homes here without obligation. Nothing is booked in this conversation.","Sorry, I couldn’t get a live response just now. Please try again.","Sure. What’s the property address?","Tap the home you want in your search results, then say “request a showing.” Nothing has been requested or booked.","Tap the property you want in the live results first, then say “request a showing.” I can open the form right here. No appointment or request has been made.","Thank you. Your test market analysis request is recorded. An agent hasn’t physically viewed the home, and email delivery hasn’t been confirmed. Would you like an agent to go over the CMA with you?","Thanks. I have what I need for the market analysis. Are the name and details shown here correct?","The automated estimate is based on the address. The details you shared help us prepare the more accurate market analysis, but they don’t change the automated estimate.","The details are shown in the conversation. What else can I help with?","The earlier request was not confirmed. I’ll review these corrected details as a new request instead.","The extra housing costs need to be less than your total budget. Try a different amount.","The live search currently supports a private-pool filter, but not other pool options. Would you like a private pool or no pool filter?","The minimum price exceeds the maximum. What price range should I use?","The name helps label the requested market analysis. You can use a sample name in this preview or leave the request unfinished.","The person opening the door may represent the seller, or may be working with you as a buyer. Ask which relationship you’re entering and what services will be provided. Don’t assume someone represents you just because they meet you at a showing.","The request is still processing. I can check its status when it finishes.","The showing-request form is already open beside ACE. Review the property and your preferred date, time and contact method there. No appointment is booked or confirmed.","The starting build year exceeds the ending year. What range should I use?","This search supports including that feature, not excluding it. Would you like to remove the filter?","Watching a prerecorded listing video is different from having a buyer’s agent conduct a live virtual tour for you. Ask the agent about the written agreement and who they represent before a live tour.","What city are you thinking?","What home price are you considering?","What improvements have you made?","What is the ZIP code for that address?","What is the full property street, city and state?","What is the full street address, city, state and ZIP code?","What is the property’s street address, city and state?","What price range are you comfortable with?","What test email should I use?","What’s the property address?","Which property would you like to see? Select a home from your search results, then you can request a showing. Nothing is confirmed yet.","Which street number, city and state should I use? Please repeat the correct address.","Would you like me to put in a free market analysis request, or would you prefer to keep just the estimate?","Would you like to see homes matching those preferences?","You don’t have to be selling to request a report. What name should I use for the request?","You don’t need contact information to use the estimate. An email is only needed to deliver the report you requested. I don’t have a verified privacy policy to quote.","You're welcome!","Your automated estimate is already shown above. If you want a new estimate for a different property, tell me its address.","Your estimate is shown above. If you want to look up a different property, just give me its address.","Your owner-only test CMA request has been previewed. Nothing was submitted or emailed. You can keep testing or ask another question.","Your sale price isn’t what you take home. Let’s subtract the mortgage payoff, negotiated compensation, closing costs and any seller credits. You can enter your own figures here privately.","Your search is ready. Open it to see current ARMLS listings on the ADT Realty website. No sign-in is needed.","Your search is ready. You can keep talking while you browse.","Your test CMA request is already recorded, and email delivery hasn’t been confirmed. I won’t send a duplicate or request an agent review."]);
+const OWNER_VOICE_PHRASES=new Set(["Sorry, I didn’t understand that. Could you say it again?","I’m sorry, I’m caught in a loop. Let me regroup. You can type your answer or ask me to switch topics.","Take your time. We can pick up where we left off.","Welcome back. The previous question is still in our conversation.","Got it. That’s your monthly housing target, not a purchase price. Would you like to explore affordability?","Possibly. ADT can help negotiate a seller credit toward closing costs, subject to the seller agreeing and your lender’s program limits. Would you like to explore those costs?","Did you mean a percentage down or a dollar amount?","Is that your target monthly housing payment, or would you like to calculate the payment on a specific purchase price?","I’ve put your estimated monthly principal and interest payment in the conversation. Taxes, insurance and other housing costs are separate.","Please confirm the purchase price shown in our conversation.","What purchase price are you considering?","How much were you thinking of putting down?","Would you like me to illustrate zero down for an eligible VA loan?","Are you familiar with current mortgage rates?","Would you like to use the national example shown, or your own quoted rate?","What interest rate should we use for the example?","Shall we use a 30-year fixed term?","I’m still waiting for the estimate. You can change subjects or ask me to stop the lookup.","No problem. I’ve paused the home-value lookup.","I’ve noted those details. What’s the property address?","I’ve noted those details. Would you like to start with your home’s value or talk through the selling process?","How old are the roof and AC, if you know?","Features and condition matter. An agent compares similar nearby homes with and without the feature, along with condition, layout and recent sales. It is not a fixed dollar adjustment.","Days on market isn’t shown on this listing. I don’t want to guess.","I’ve put the listing information in our conversation.","Open the home you mean, then I can read the information shown on that listing.","That information is not shown on the selected listing, so I don’t want to guess.","Would you like me to show you matching homes now?","Please confirm the address shown, or tell me what needs correcting.","I have the address shown in chat. Is that correct?","That time has already passed. What future date and time should I request?","A good answer needs verified recent comparable sales and property-specific context. I can gather your question for an ADT agent to review. I cannot calculate a verified market value in this conversation.","A lender can help you compare conventional, FHA, VA (if eligible), or other loan options and explain closing costs. Preapproval means the lender reviews your income, credit, debts and assets. It is not a final loan approval. We can help you get connected, with your permission.","Agent fees are negotiable, not set by law. Your written agreement describes what your agent is paid. You can ask the seller to contribute, but any difference you might owe depends on the agreement and the negotiated offer. Before signing, ask exactly how payment works.","And how many bathrooms?","And how many bedrooms?","And what fictional test name should I put on the request?","Are you looking for a home-value estimate for that property, or are you interested in seeing it?","Attending an open house independently generally does not require a buyer agreement. An ordinary sign-in may still be requested. If a buyer’s agent is working with you on a tour, a written buyer agreement is required beforehand.","Before touring a home with a buyer’s agent, a written buyer agreement is required. It can be limited to one property or one day. Check the services, duration, exclusivity, termination terms and compensation. Those terms can be negotiated. Visiting an open house independently generally does not require a buyer agreement.","Cancelled. Nothing was sent.","Choose the home first. In the private showing-request form, enter your preferred Arizona date and time, whether you already have an agent, your test name and contact preference, and explicitly authorize the request. No appointment is booked until an agent checks availability.","Days on market is not a supported searchable IDX filter right now.","Does it have a private pool?","Enter a down payment below the purchase price.","Got it. Do you have a timeline in mind, or are you mainly trying to understand the value first?","Got it. I’ve noted that you’d like an agent to go over the market analysis with you. Do you have any other questions?","Got it. Would you like to start with your home’s value or talk through the selling process?","Got it. Would you like to understand the selling process, your home’s value, or your estimated net proceeds?","Great. To make it more useful, how old are the roof and AC, if you know, and have you made any major upgrades? Take your time.","Have you made any other major improvements or upgrades?","Here’s your free estimate. For more accurate pricing, would you like us to prepare a market analysis and email it to you?","How many bedrooms and bathrooms does the home have?","How many garage spaces does it have?","How much cash are you planning to put down? For this budget illustration, give me a dollar amount, not a percentage.","How much of that budget should we set aside each month for property tax, insurance, HOA and possible mortgage insurance? This is an estimate only.","I can help you understand the selling process and explore your options. What would you like to know?","I can make a warm introduction, including the questions and preferences you choose to share. No commitment to representation.","I can prepare a listing-update request using the criteria we discussed. Live search is available, but saved listing alerts are not enabled in this conversation.","I can show a rough planning range, but financing, title fees, prepaid items and negotiated credits vary. What purchase price are you considering?","I can’t search that city in the current IDX feed. What other city are you thinking?","I couldn’t confirm the agent review request. Would you like me to check its status?","I couldn’t confirm the test request. Would you like me to check its status?","I couldn’t get a reliable answer right now. You can try again or continue when you’re ready.","I couldn’t get a reliable answer to that question just now. Could you try asking it again?","I couldn’t uniquely match that address in the homes currently displayed. Tap the correct property or tell me its full street address. I can open the showing-request form here once the property is identified. No request or appointment has been made.","I don’t have a reliable answer to that question in the current guided version. You can ask about selling, buying, financing, or use the local tools. If you like, an ADT agent can help.","I have the address in Arizona, as shown in the chat. Is that correct?","I have your address in the conversation. Is it correct?","I have your search preferences. Would you like to see matching homes now?","I heard two different addresses. Please repeat the correct one.","If you already have an agent, coordinate with them before signing anything new. The listing agent may represent the seller, not you. Your own agent can clarify the agreement and terms.","Is it a single-story or two-story home?","I’ll show that search alongside our conversation. You can keep talking to me while you browse.","I’ll show the homes matching your search alongside our conversation.","I’m ready to help. What can I answer for you?","I’ve got the AC. How old is the roof, if you know?","I’ve got the roof. How old is the AC, if you know?","I’ve put the details in the conversation so you can review them.","I’ve reached the current conversation limit. Give me a little time, then ask again. Your private tools remain available.","Just say yes if the details are correct, or tell me what needs changing.","Let’s keep that information in your home-value conversation. Would you like to continue with your property details, or ask something else?","Let’s keep those private figures in the local worksheet, not the AI conversation.","Let’s start with what you want to spend each month, rather than what a lender might approve. What is your comfortable total monthly housing budget?","Minimum square footage exceeds the maximum. What range should I use?","No problem. I won’t send a showing request from this conversation. You can keep browsing.","No problem. Nothing was sent.","No problem. We can keep talking without showing listings. What else would you like to know?","No problem. What else can I help you with?","No problem. You can keep the estimate and come back anytime.","Of course. We can keep talking here if you have other questions.","Okay, let me get a few more details. How many bedrooms and bathrooms does the home have?","Okay, let me work up a quick estimate.","One moment.","Please clarify that search filter.","Please confirm the requested showing details in the conversation. Nothing is booked yet.","Please enter a rate between 0% and 25% and a 15-, 20-, or 30-year term for this illustration.","Please provide a sample name for the test request.","Please repeat the correct street number and address so I don’t use the wrong property.","Please use the ADT Realty contact form for your contact details.","Please use the ADT Realty website to view a listing or contact us directly if you choose. Nothing was submitted.","Since you already have an agent, ask them to arrange the showing. Nothing is booked here.","Since you already have an agent, please ask them to arrange the showing. No appointment or request was made here.","Since you already have an agent, please ask them to arrange the showing. You can keep browsing here without obligation.","Since you’re already working with an agent, please ask them to arrange the showing. You’re welcome to keep browsing homes here without obligation. Nothing is booked in this conversation.","Sorry, I couldn’t get a live response just now. Please try again.","Sure. What’s the property address?","Tap the home you want in your search results, then say “request a showing.” Nothing has been requested or booked.","Tap the property you want in the live results first, then say “request a showing.” I can open the form right here. No appointment or request has been made.","Thank you. Your test market analysis request is recorded. An agent hasn’t physically viewed the home, and email delivery hasn’t been confirmed. Would you like an agent to go over the CMA with you?","Thanks. I have what I need for the market analysis. Are the name and details shown here correct?","The automated estimate is based on the address. The details you shared help us prepare the more accurate market analysis, but they don’t change the automated estimate.","The details are shown in the conversation. What else can I help with?","The earlier request was not confirmed. I’ll review these corrected details as a new request instead.","The extra housing costs need to be less than your total budget. Try a different amount.","The live search currently supports a private-pool filter, but not other pool options. Would you like a private pool or no pool filter?","The minimum price exceeds the maximum. What price range should I use?","The name helps label the requested market analysis. You can use a sample name in this preview or leave the request unfinished.","The person opening the door may represent the seller, or may be working with you as a buyer. Ask which relationship you’re entering and what services will be provided. Don’t assume someone represents you just because they meet you at a showing.","The request is still processing. I can check its status when it finishes.","The showing-request form is already open beside ACE. Review the property and your preferred date, time and contact method there. No appointment is booked or confirmed.","The starting build year exceeds the ending year. What range should I use?","This search supports including that feature, not excluding it. Would you like to remove the filter?","Watching a prerecorded listing video is different from having a buyer’s agent conduct a live virtual tour for you. Ask the agent about the written agreement and who they represent before a live tour.","What city are you thinking?","What home price are you considering?","What improvements have you made?","What is the ZIP code for that address?","What is the full property street, city and state?","What is the full street address, city, state and ZIP code?","What is the property’s street address, city and state?","What price range are you comfortable with?","What test email should I use?","What’s the property address?","Which property would you like to see? Select a home from your search results, then you can request a showing. Nothing is confirmed yet.","Which street number, city and state should I use? Please repeat the correct address.","Would you like me to put in a free market analysis request, or would you prefer to keep just the estimate?","Would you like to see homes matching those preferences?","You don’t have to be selling to request a report. What name should I use for the request?","You don’t need contact information to use the estimate. An email is only needed to deliver the report you requested. I don’t have a verified privacy policy to quote.","You're welcome!","Your automated estimate is already shown above. If you want a new estimate for a different property, tell me its address.","Your estimate is shown above. If you want to look up a different property, just give me its address.","Your owner-only test CMA request has been previewed. Nothing was submitted or emailed. You can keep testing or ask another question.","Your sale price isn’t what you take home. Let’s subtract the mortgage payoff, negotiated compensation, closing costs and any seller credits. You can enter your own figures here privately.","Your search is ready. Open it to see current ARMLS listings on the ADT Realty website. No sign-in is needed.","Your search is ready. You can keep talking while you browse.","Your test CMA request is already recorded, and email delivery hasn’t been confirmed. I won’t send a duplicate or request an agent review.","Take your time. Nothing has been sent.","Nothing has been sent. If you want to continue, please ask me to review the request again.","No problem. Nothing new was sent.","Sure, let’s start fresh. What can I help you with?","Which day or time should I use? I’ll keep your current request unchanged until you confirm.","I’ve put your requested date and time in the conversation. Nothing is booked.","I’ve put the name in the conversation.","Which city should I use? I’ll keep the search unchanged until you choose.","Which city should I search instead? I’ll keep your current search unchanged.","What interest rate should we use instead?","Which loan term would you like to use?","How much would you like to put down instead?","Which purchase price should I use?","Which loan program would you prefer to use?"]);
 // During owner QA, a second recognition session listens only for a genuine
 // interruption. Reject likely ACE echo; never submit a bare interruption cue.
 function voiceBargeCandidate(heard,spoken){
@@ -1570,7 +1732,7 @@ function interruptAceSpeech(prefix='',promoteInterim=false){
  // A genuine interim hesitation can be the start of one uninterrupted
  // sentence. Reuse the active desktop recognizer instead of dropping the
  // next words during the mic restart. All other interrupts keep the clean
- // restart, and Android remains manual half-duplex.
+ // restart, and mobile browsers remain manual half-duplex.
  const promoted=promoteInterim&&bargeRec?{rec:bargeRec,offset:bargeResultCount,echo:bargeSpoken}:null;
  if(promoted){clearTimeout(bargeRetry);bargeRetry=null;bargeRec=null;bargeStarted=false;bargeResultCount=0;bargeSpoken="";}
  // Clear identity before cancel() so stale onerror/end cannot end the call.
@@ -1581,12 +1743,12 @@ function interruptAceSpeech(prefix='',promoteInterim=false){
  if(promoted){listenHandsFree(epoch,promoted.rec,promoted.offset,true,promoted.echo,true);return true;}
  setTimeout(()=>{if(handsFree&&epoch===hfEpoch&&!hfRec&&!hfSpeech)listenHandsFree(epoch)},120);return true;
 }
-function privateAndroidHalfDuplex(){return unifiedMode&&/Android/i.test(globalThis.navigator?.userAgent||'');}
+function privateMobileHalfDuplex(){const nav=globalThis.navigator||{};const ua=String(nav.userAgent||'');return unifiedMode&&(/Android|iPhone|iPad|iPod/i.test(ua)||(/Macintosh|MacIntel/i.test(ua+' '+String(nav.platform||''))&&Number(nav.maxTouchPoints)>1));}
 function startVoiceBarge(epoch,spoken,cueOnly=false){
- // Android browser speech recognition can capture ACE's speaker output and
+ // Android and iOS browser speech recognition can capture ACE's speaker output and
  // steal playback audio focus. Keep the mic closed during assistant speech.
  // The visible Interrupt button still cancels audio immediately.
- if(privateAndroidHalfDuplex())return;
+ if(privateMobileHalfDuplex())return;
  if(!unifiedMode||!handsFree||epoch!==hfEpoch||!hfSpeech||bargeRec||document.hidden)return;
  const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Rec)return;
  try{
@@ -1613,7 +1775,7 @@ function resumeAfterSpeech(epoch,spoken=""){
  clearTimeout(bargeRetry);bargeRetry=null;bargeRec=null;bargeStarted=false;bargeResultCount=0;bargeSpoken="";
  if(rec){listenHandsFree(epoch,rec,offset,started,echo);return;}
  q('voiceStatus').textContent='Opening microphone…';
- if(privateAndroidHalfDuplex()){
+ if(privateMobileHalfDuplex()){
   setTimeout(()=>{if(handsFree&&epoch===hfEpoch&&!document.hidden&&!hfRec&&!hfSpeech&&!hfVoiceAbort)listenHandsFree(epoch,null,0,false,spoken);},300);
  }else listenHandsFree(epoch);
 }
@@ -1684,6 +1846,7 @@ function ownerVoiceText(text,opts={}){
  if(opts.privateAddress)return {text:'I have your address in the conversation. Is it correct?'};
  if(stage==='cmaEmail')return {text:'What test email should I use?'};
  if(stage==='cmaName')return {text:'And what fictional test name should I put on the request?'};
+ if((stage==='cmaReview'&&state.cmaConsentPaused)||(ownerShowingDraft.stage==='review'&&state.showConsentPaused))return {text:'Nothing has been sent. If you want to continue, please ask me to review the request again.'};
  if(stage==='cmaReview')return {text:'Thanks. I have what I need for the market analysis. Are the name and details shown here correct?'};
  if(state.idxPendingSearch)return {text:'I have your search preferences. Would you like to see matching homes now?'};
  if(state.ownerShowingHelp)return {text:'Please confirm the requested showing details in the conversation. Nothing is booked yet.'};
@@ -1696,7 +1859,7 @@ async function speakOwnerVoice(text,opts,isCall,epoch){
  if(isCall)q('voiceStatus').textContent='ACE is preparing voice…';
  const current=()=>hfVoiceAbort===ac&&hfSpeech===pending&&(!isCall||handsFree&&epoch===hfEpoch);
  const resume=()=>{if(isCall&&handsFree&&epoch===hfEpoch)resumeAfterSpeech(epoch,speech.text);};
- // Android can leave an audio element in "playing" forever (no end or error).
+ // Mobile browsers can leave an audio element in "playing" forever (no end or error).
  // Bound network startup and incomplete playback; a stalled reply must not
  // strand the microphone. Never restart a stopped or hidden session.
  const recover=()=>{if(!(current()||audio&&hfSpeech===audio))return;

@@ -124,7 +124,7 @@ function ownerShowingOpen(nonce,reference){
  if(!ownerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9)return;
  if(reference!==undefined&&(typeof reference!=='string'||reference.length>120))return;
  const requested=reference?normalizeOwnerStreet(reference):'';
- ownerShowingNear=null;let nearAddress='',status='select';
+ ownerShowingNear=null;let nearAddress='',selectedAddress='',status='select';
  if(!results.hidden){
   try{
    const f=$('homesFrame'),u=new URL(f.contentWindow.location.href);
@@ -139,7 +139,7 @@ function ownerShowingOpen(nonce,reference){
     if(!doc||new URL(doc.URL).href!==u.href)throw Error('unverified frame');
     if(ownerHomesLink(u)){
      const detailAddress=doc.querySelector('article.detail #overview p.address')?.textContent;
-     if(!requested||matchesOwnerStreet(detailAddress,requested)){selected=ids[0];returnTo=u.pathname+u.search;}
+     if(!requested||matchesOwnerStreet(detailAddress,requested)){selected=ids[0];returnTo=u.pathname+u.search;selectedAddress=detailAddress||'';}
      else if(nearOwnerStreet(detailAddress,requested)){nearAddress=detailAddress;status='near_match';}
      else status='not_found';
     }else if(ids.length===0&&requested){
@@ -148,10 +148,10 @@ function ownerShowingOpen(nonce,reference){
       const href=a.getAttribute('href'),address=a.querySelector('p')?.textContent;
       if(!href)continue;
       const url=new URL(href,u),key=ownerHomesLink(url);
-      if(key&&matchesOwnerStreet(address,requested))matches.push({key,path:url.pathname+url.search});
+      if(key&&matchesOwnerStreet(address,requested))matches.push({key,path:url.pathname+url.search,address});
       else if(key&&nearOwnerStreet(address,requested))nearMatches.push(address);
      }
-     if(matches.length===1){selected=matches[0].key;returnTo=matches[0].path;}
+     if(matches.length===1){selected=matches[0].key;returnTo=matches[0].path;selectedAddress=matches[0].address||'';}
      else if(!matches.length&&nearMatches.length===1){nearAddress=nearMatches[0];status='near_match';}
      else status=matches.length>1||nearMatches.length>1?'ambiguous':'not_found';
     }
@@ -163,7 +163,7 @@ function ownerShowingOpen(nonce,reference){
    }
   }catch{/* Opaque, navigating, or foreign frame: no selection verified. */}
  }
- if(status==='near_match'&&typeof nearAddress==='string'&&nearAddress.length<=180){ownerShowingNear=normalizeOwnerStreet(nearAddress);sendEvent('ace-widget-owner-showing-result',{nonce,status,address:nearAddress});}else sendEvent('ace-widget-owner-showing-result',{nonce,status});
+ if(status==='near_match'&&typeof nearAddress==='string'&&nearAddress.length<=180){ownerShowingNear=normalizeOwnerStreet(nearAddress);sendEvent('ace-widget-owner-showing-result',{nonce,status,address:nearAddress});}else sendEvent('ace-widget-owner-showing-result',{nonce,status,...(selectedAddress&&selectedAddress.length<=180?{address:selectedAddress}:{})});
 }
 // Owner-only local readback of specific visible, licensed IDX facts.
 // No raw MLS record, DOM dump, property ID or fact enters the model or cloud TTS.

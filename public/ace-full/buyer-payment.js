@@ -61,9 +61,55 @@ function paymentTerms(raw,expected,latest,priorTerm){
  if(example){const term=out.term||priorTerm||30;if(term===20){delete out.rate;out.exampleRateUnavailable=true;}else {out.rate=term===15?latest.short:latest.long;out.exampleRate=true;}}
  return out;
 }
+
+// Resolve corrections within one financing turn before extracting values.
+// Rejected or alternative terms are questions, not new commitments.
+function paymentHumanCorrection(raw,expected){
+ const n=paymentNormalizeNumbers(raw).toLowerCase().replace(/[’‘]/g,"'");
+ const field=/\b(?:rate|interest)\b|\b(?:percent|%)\b/.test(n)&&!/\bdown\b/.test(n)?'rate':/\b(?:years?|yr)\b/.test(n)?'term':/\b(?:down|deposit)\b/.test(n)?'down':expected==='price'?'price':null;
+ const correction=/\b(?:no wait|actually|sorry|correction|instead|not|can.t|cannot|don.t|do not)\b/.test(n);
+ if(!correction&&!/\b(?:either|or|maybe|not sure)\b/.test(n))return {text:raw};
+ if(/\b(?:either|or)\b/.test(n)&&field&&[...n.matchAll(/\d+(?:\.\d+)?/g)].length>=2&&!/\b(?:or more|or less)\b/.test(n))return {clarify:field};
+ if(/\b(?:va|conventional)\b/.test(n)&&/\b(?:don't|do not|not)\s+want\b/.test(n)){
+  const positive=n.match(/\b(?:i |we )?(?:want|use|go with)\s+(?:the |a )?(conventional|va)\b/g);
+  if(positive&&positive.length>=2&&/\bconventional|\bva\b/.test(positive.at(-1)))return {text:positive.at(-1)+' financing instead'};
+  if(/\b(?:don't|do not|not)\s+want\s+(?:a |the )?va\b/.test(n))return {clarify:'program'};
+ }
+ if(!field)return {text:raw};
+ if(field==='down'&&/\bbut\b/.test(n))return {text:raw};
+ let t=n;
+ const split=n.split(/\b(?:no wait|actually|sorry|correction)\b[, ]+/);
+ if(split.length>1&&/\d/.test(split.at(-1)))t=split.at(-1);
+ else {
+  const tail=t.match(/^(.+?)\s+not\s+(.+)$/);
+  if(tail&&/\d/.test(tail[1])&&/\d/.test(tail[2]))t=tail[1];
+  else if(/^\s*(?:no\s+)?not\b/.test(t)){
+   const nums=[...t.matchAll(/\$?\d[\d,.]*/g)];
+   if(nums.length===2)t=t.slice(nums[1].index);
+   else return {clarify:field};
+  }else if(/\b(?:can't|cannot|couldn't|don't|do not|won't|rather not)\b/.test(t)&&/\d/.test(t))return {clarify:field};
+ }
+ if(t===n)return {text:raw};
+ if(field==='rate'){const m=t.match(/\b(\d+(?:\.\d+)?)\s*(?:%|percent)\b/);if(m)return {text:'rate '+m[1]+' percent'};}
+ if(field==='term'){const m=t.match(/\b(15|20|30)\b/);if(m)return {text:m[1]+' years'};}
+ if(field==='price'){const m=t.match(/\$?[\d,.]+/);if(m)return {text:m[0]};}
+ return {text:t};
+}
+
 function buyerPaymentDecision(raw,old={},opts={}){
- const t=String(raw||'').trim(),latest=opts.rateSnapshot||{date:'2026-12-24',long:7.21,short:6.59};
+ let t=String(raw||'').trim();const latest=opts.rateSnapshot||{date:'2026-12-24',long:7.21,short:6.59};
  const p={...old};
+ if(p.active){
+  const correction=paymentHumanCorrection(t,p.next);
+  if(correction.clarify){
+   const field=correction.clarify;
+   const prompts={rate:'What interest rate should we use instead?',term:'Which loan term would you like to use?',down:'How much would you like to put down instead?',price:'Which purchase price should I use?',program:'Which loan program would you prefer to use?'};
+   if(field!=='program')p.next=field;
+   return {state:p,reply:prompts[field]};
+  }
+  t=correction.text;
+ }
+
  if(p.active&&/\b(?:seller|sellers)\b.*\b(?:closing costs|closing fees|concessions)\b/i.test(t)){
   return {state:p,reply:'Possibly. ADT can help negotiate a seller credit toward closing costs, subject to the seller agreeing and your lender’s program limits. Would you like to explore those costs?'};
  }

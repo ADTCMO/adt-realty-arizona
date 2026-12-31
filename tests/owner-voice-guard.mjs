@@ -49,3 +49,4 @@ test('calculator narration remains fixed and does not share private figures',()=
  ]){assert.equal(mod.allowedOwnerSpeech(req(),{text:phrase}),phrase);assert.equal(mod.allowedOwnerSpeech(req('no'),{text:phrase}),null);}
  assert.equal(mod.allowedOwnerSpeech(req(),{text:'Your personal down payment is $29,000.'}),null);
 });
+test('brief distraction responses are fixed, private, and non-identifying',()=>{for(const text of ['Take your time. We can pick up where we left off.','Welcome back. The previous question is still in our conversation.']){assert.equal(mod.allowedOwnerSpeech(req(),{text}),text);assert.equal(mod.allowedOwnerSpeech(req('no'),{text}),null);assert.equal(mod.allowedOwnerSpeech(req(),{text:text+' 123 Main Drive'}),null);}});

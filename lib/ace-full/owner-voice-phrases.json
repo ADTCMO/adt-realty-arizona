@@ -172,5 +172,7 @@
   "What interest rate should we use for the example?",
   "Shall we use a 30-year fixed term?",
   "Got it. That’s your monthly housing target, not a purchase price. Would you like to explore affordability?",
-  "Possibly. ADT can help negotiate a seller credit toward closing costs, subject to the seller agreeing and your lender’s program limits. Would you like to explore those costs?"
+  "Possibly. ADT can help negotiate a seller credit toward closing costs, subject to the seller agreeing and your lender’s program limits. Would you like to explore those costs?",
+  "Take your time. We can pick up where we left off.",
+  "Welcome back. The previous question is still in our conversation."
 ]

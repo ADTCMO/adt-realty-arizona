@@ -189,7 +189,14 @@ function ownerShowingPreference(t){
  const tm=t.match(/\b(?:at\s+)?(?:[1-9]|1[0-2])(?::[0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)\b/i);
  return day?day[0]+(tm?' '+tm[0]:''):tm?tm[0]:'';
 }
+function ownerShowingEducationIntent(t){
+ // A consumer asking what to do before scheduling is not scheduling.
+ // Explicit request addressed to ACE or a requested date remains eligible.
+ const request=/\b(?:please|can you|could you|would you|i(?:'d|’d| would) like to|i (?:want|need) (?:you )?to)\s+(?:schedule|book|request|arrange|set up)\b/i.test(t);
+ return !request&&/\b(?:what|why|how|which|should|do i|are there|is there|tell me|explain)\b/i.test(t)&&/\b(?:before|after|when) (?:i|we|the buyer|a buyer) (?:schedule|book|request|arrange|set up)\b|\b(?:how (?:do|should|would) (?:i|we) (?:schedule|book|request|arrange|set up)|what (?:should|do) (?:i|we) (?:know|ask|do))\b/i.test(t);
+}
 function ownerShowingIntent(t){
+ if(ownerShowingEducationIntent(t))return '';
  const explicit=/\b(?:schedule|book|request|arrange|set up)\b.{0,55}\b(?:appointment|showing|tour|viewing)\b|\b(?:showing|tour|viewing|appointment)\b.{0,35}\b(?:schedule|book|request|arrange)\b/i.test(t);
  const visit=(/\b(?:show me (?:that|this|it|the (?:home|house|property))|(?:see|tour|visit|view) (?:that|this|it|the (?:home|house|property)))\b/i.test(t)||Boolean(ownerShowingAddress(t))&&/\b(?:like|want|need|hope)\s+to\s+(?:see|visit|view|tour)\b/i.test(t))&&/\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|(?:a|p)\.?m\.?|\d{1,2}:\d{2})\b/i.test(t);
  const questionDetails=ownerShowingActive&&/\b(?:what|which|how)\b.{0,65}\b(?:details?|information|need|provide|send|book|schedule|request)\b/i.test(t);
@@ -367,6 +374,7 @@ function ownerShowingReviewApproval(raw){
 }
 function routeOwnerShowing(t){
  if(!widgetMode||!unifiedMode||!sellerCmaQaEnabled)return false;
+ if(ownerShowingEducationIntent(t)){if(ownerShowingActive&&ownerShowingDraft.stage==='review')state.showConsentPaused=true;return false;}
  if(sellerBetaQa){if(ownerShowingIntent(t)==='open'){sellerTurn(t);sellerReply('Showing requests are preview only in this beta. Nothing was submitted or booked.');return true;}return false;}
  // An unrelated contract education question must not refill or re-arm a
  // showing review even if it contains words such as "provide" or "need".
@@ -684,7 +692,7 @@ function restoreValuationRecord(record,role){
 function rememberExplicitPropertyOwnership(raw){
  if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||!state.propertyMemory)return false;
  const t=String(raw||'').trim().replace(/[’‘]/g,"'").replace(/^(?:(?:yeah|yes|yep|sure|okay|ok|well|actually|uh|um)[,. ]+)+/i,'');
- if(!/^(?:(?:that(?:'s| is)|this(?:'s| is)|it(?:'s| is)) (?:my|our) (?:home|house|property)|(?:i|we) own (?:that|this|the) (?:home|house|property))\b/i.test(t)||/\b(?:not|wrong|different|another|instead)\b/i.test(t))return false;
+ if(!/^(?:(?:that(?:'s| is)|this(?:'s| is)|it(?:'s| is)) (?:my|our) (?:own |current |existing )?(?:home|house|property)|(?:i|we) own (?:that|this|the) (?:home|house|property))\b/i.test(t)||/\b(?:not|wrong|different|another|instead)\b/i.test(t))return false;
  const m=state.propertyMemory,record=m.records[m.focus];if(!record?.address)return false;
  m.owner=m.focus;
  if(sellerLookup.address&&propertyKey(sellerLookup.address)===m.focus){sellerLookup.propertyRole='owner';saveValuationMemory();}
@@ -1434,6 +1442,7 @@ async function askUnified(t){
   if(a.action==='affordability'){
    sellerTurn(t);sellerReply(a.reply,{render:box=>localDtiCard(box,{housing:buyerProfile.monthly??null,mode:a.worksheetMode==='combined'?'combined':undefined}),voiceTicket:a.voiceTicket});rememberUnifiedTurn(t,a.reply);return true;
   }
+  if(a.action==='showing'&&ownerShowingEducationIntent(t)){sellerTurn(t);sellerReply(/\b(?:schedule|showing request|appointment)\b/i.test(a.reply)&&/\b(?:open|fill|confirm|book)\b/i.test(a.reply)?'Before requesting a tour, you can ask about the property, any known issues, and the agent’s role. You can keep asking questions without sending a request.':a.reply);return true;}
   if(a.action==='showing'){
    if(buyerProfile.represented===true){sellerTurn(t);const reply='Since you already have an agent, ask them to arrange the showing. Nothing is booked here.';sellerReply(reply);rememberUnifiedTurn(t,reply);return true;}
    if(routeBuyerShowing(t)){rememberUnifiedTurn(t,'Referred to local showing-request option. No showing confirmed.');return true;}
@@ -1450,6 +1459,25 @@ async function askUnified(t){
   return true;
  }catch{sellerTurn(t);sellerReply('I couldn’t get a reliable answer right now. You can try again or continue when you’re ready.');return true;}
  finally{busy=false;submit.disabled=false;submit.textContent='Send';if(!handsFree&&/^ACE is thinking/i.test(q('voiceStatus').textContent))q('voiceStatus').textContent='Ready';}
+}
+function ownerMixedDetailSearch(raw){
+ if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||busy||sellerLookup.stage!=='details'||!sellerLookup.address||ownerShowingActive)return false;
+ const t=String(raw||'').trim(),idx=globalThis.ACE_IDX_LINK;
+ // Only split a confirmed seller intake + a clearly separate buyer search.
+ // The first clause is private existing-property data, not buyer requirements.
+ const matches=[...t.matchAll(/(?:^|[.!?;]|\b(?:but|actually|now|also)\b)\s*(?:(?:actually|now|okay|and|but|also)[, ]+)*(?:(?:let[’']s|can (?:we|you)|i (?:want|would like|need) to)\s+)?(?:search(?: for| in| around| near)?|look (?:in|at|for|around|near)|show (?:me|us)|find (?:me|us)|browse)\b/gi)];
+ for(const m of matches){if(m.index<1)continue;const prefix=t.slice(0,m.index).trim(),suffix=t.slice(m.index).replace(/^[.!?; ,]+/,'').trim();
+  if(!prefix||idx.educationQuestion(suffix)||idx.paused(suffix)||!idx.extract(suffix).city)continue;
+  const first=prefix.split(/\b(?:i(?:'m|’m| am) also thinking about buying|we(?:'re|’re| are) also thinking about buying|i (?:also )?want to buy|we (?:also )?want to buy)\b/i)[0];
+  const f=collectSellerFacts(first,sellerLookup.facts||{},sellerLookup.detailKey||'');
+  if(JSON.stringify(f)===JSON.stringify(sellerLookup.facts||{}))continue;
+  sellerLookup.facts=f;saveValuationMemory();sellerBrainPause('buyer');sellerLookup.cma=null;
+  if(state.propertyMemory)state.propertyMemory.focus='';state.idxPendingSearch=null;spokenBudgetDraft=null;spokenBudgetRetry=false;
+  if(state.paymentPlan)state.paymentPlan.active=false;
+  unifiedConversation={...unifiedConversation,goal:'buyer',pending:'none',searchPrepared:true};
+  const scoped=idx.ownerSearchPriceText(suffix,buyerProfile.preferences||{},'');sellerTurn(raw);search(scoped);return true;
+ }
+ return false;
 }
 function ownerSellerOpening(t){
  if(!unifiedMode||!widgetMode||sellerConsentHold(t)||sellerBuyerPivot(t)||explicitOwnerValuation(t)||wantsCmaRequest(t))return false;
@@ -1980,6 +2008,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  if(state.ownershipClarify){const previous=state.ownershipClarify;state.ownershipClarify=null;if(/^(?:that(?:'s| is) (?:my|our) (?:home|house|property)|(?:my|our) home is that (?:one|property)|the (?:one|property) we just discussed)[.!?, ]*$/i.test(t.replace(/[’‘]/g,"'"))){const m=propertyMemory();m.owner=propertyKey(previous);m.focus=m.owner;if(sellerLookup.address&&propertyKey(sellerLookup.address)===m.owner){sellerLookup.propertyRole='owner';saveValuationMemory();}if(await routePropertyMemoryValuation('What is the value of my home?'))return;}}
  if(await routeOwnerPropertyStatus(t))return;
  rememberExplicitPropertyOwnership(t);
+ if(ownerMixedDetailSearch(t))return;
  if(state.propertyMemory&&ownerSellerBuyerPivot(t)&&/\b(?:search|browse|look(?:ing)? (?:at|for)|show (?:me|us)|find (?:me|us))\b/i.test(t))state.propertyMemory.focus='';
  if(await routePropertyMemoryValuation(t))return;
  if(ownerSellerOpening(t))return;

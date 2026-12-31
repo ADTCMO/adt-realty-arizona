@@ -471,11 +471,13 @@
     if(/\b(?:remove|drop|clear|ignore)\s+(?:(?:the|my|our)\s+)?bathrooms?(?:\s+filter|\s+requirement)?\b|\bany number of bathrooms\b/.test(t))keys.push('baths');
     if(/\b(?:anywhere|any city|all cities|remove (?:the )?city filter)\b/.test(t))keys.push('city','area');
     for(const [key,re] of Object.entries(featurePatterns)){
-      const match=t.match(re);if(!match)continue;const at=match.index||0,pre=t.slice(Math.max(0,at-50),at),post=t.slice(at+match[0].length,at+match[0].length+90);
+      const mentions=[...t.matchAll(new RegExp(re.source,re.flags.includes('g')?re.flags:re.flags+'g'))];
+      for(const match of mentions){const at=match.index||0,pre=t.slice(Math.max(0,at-50),at),post=t.slice(at+match[0].length,at+match[0].length+90);
       const direct=/\b(?:remove|drop|clear|ignore|forget)\s+(?:(?:the|my|our|a)\s+)?$/i.test(pre);
       const multi=/\b(?:remove|drop|clear|ignore|forget)\b[^.!?]{0,35}(?:,|and)\s*$/i.test(pre)&&!/\b(?:add|include|require|show|with|keep)\b/i.test(pre);
       const optional=/^\s*(?:filter|requirement)?\s*(?:is )?(?:no preference|does(?: not|n't|n’t) matter|no longer matters|not required|optional|no filter|would be nice but (?:it(?:'s|’s| is) )?not required|would be nice but (?:i|we) (?:don't|don’t|do not) need (?:it|one))/i.test(post);
-      if(direct||multi||optional)keys.push(key);
+      if(direct||multi||optional){keys.push(key);break;}
+      }
     }
     if(/\b(?:remove|drop|clear|ignore)\s+(?:(?:the|my|our)\s+)?(?:min(?:imum)?|lower)\s+(?:interior\s+)?square footage\b/.test(t))keys.push('minSqft');
     else if(/\b(?:remove|drop|clear|ignore)\s+(?:(?:the|my|our)\s+)?(?:max(?:imum)?|upper)\s+(?:interior\s+)?square footage\b/.test(t))keys.push('maxSqft');
@@ -501,6 +503,12 @@
     const t=String(text||'').trim().replace(/[’‘]/g,"'").replace(/^(?:(?:oh|uh|um|yeah|yes|no|okay|ok|well|actually|hang on|hold on|wait(?: a second)?|so|right|all right|and|by the way|hold off on (?:the )?search(?: for a second| for now)?|pause (?:the )?search)[,.!? ]+)+/i,'');
     if(/\b(?:show|find|search(?: for)?|browse|pull up|filter|narrow|look at|look for)\b.{0,60}\b(?:homes?|houses?|properties|listings?|results|matches|ones|them)\b/i.test(t)&&!/\b(?:what if|what happens|how (?:does|would|should)|not searching|don't search|do not search)\b/i.test(t))return false;
     if(/^(?:can|could|would) (?:you|we) (?:switch|change|add|remove|drop|include|exclude|raise|lower|increase|decrease|make it|keep|try|set)\b/i.test(t)||/^(?:what|how) about\b/i.test(t))return false;
+    // Human speakers often state a premise first, then ask about it. A
+    // quoted description or concern is not a new shopping requirement.
+    const suffixQuestion=/[,.;!?]\s*(?:and\s+|but\s+)?(?:what (?:if|happens|exactly|does|do|is|are|should|would)|how (?:do|does|would|should|can|much|many)|why\b|is that (?:true|normal|right|legal)|can (?:i|we|the seller|the buyer)\b|do (?:i|we) have to\b)/i.test(t);
+    const reported=/\b(?:someone|somebody|a friend|my lender|my agent|the seller|the builder|my neighbor) (?:told|said|says)|\b(?:i heard|i was told|we heard)\b/i.test(t)&&/\?|\b(?:what happens|why|is that true|how does)\b/i.test(t);
+    const taggedAdvice=/[,;]\s*(?:right|correct|is that true)\s*\?$/i.test(t)&&/\b(?:inspection|permit|contract|appraisal|disclos\w*|escrow|title|earnest money|hoa|loan|mortgage|solar|taxes?)\b/i.test(t)&&!/\b(?:i|we) (?:want|need|prefer|would like) (?:a|an|the) (?:home|house|property)\b/i.test(t);
+    if(suffixQuestion||reported||taggedAdvice)return true;
     return /^(?:what (?:if|happens|is|are|does|do|would|should|can|could)|how (?:does|do|would|should|can|could|much|many|long|old|big)|why\b|(?:can|could|would|should|will|do|does|did|is|are|have|has|who|when|where)\b|if\b|tell me (?:about|how|why|what)|explain\b)\b/i.test(t);
   }
   function refineIntent(text='',prior={}){

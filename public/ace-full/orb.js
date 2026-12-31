@@ -247,7 +247,7 @@ function ownerShowingFill(nonce,fields,submit,attempt=0,sequence=null){
  if(!ownerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9||!fields||typeof fields!=='object'||Array.isArray(fields)||Object.keys(fields).some(k=>!['date','time','representation','name','contact','phone'].includes(k)))return;
  const valid={date:v=>/^\d{4}-\d{2}-\d{2}$/.test(v),time:v=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v),representation:v=>['unrepresented','unsure'].includes(v),name:v=>/^[\p{L}][\p{L}'’. -]{1,90}$/u.test(v),contact:v=>['email','call','text'].includes(v),phone:v=>/^20255501\d{2}$/.test(v)};
  if(Object.entries(fields).some(([k,v])=>typeof v!=='string'||!valid[k](v)))return;
- const reply=status=>sendEvent('ace-widget-owner-showing-fill-result',{nonce,status});
+ const reply=(status,data={})=>sendEvent('ace-widget-owner-showing-fill-result',{nonce,status,...data});
  if(sequence===null)sequence=++ownerShowingFillSequence;
  if(sequence!==ownerShowingFillSequence)return;
  const selected=ownerShowingSelection,complete=Boolean(fields.date&&fields.time&&fields.name&&fields.contact&&fields.representation&&(fields.contact==='email'||fields.phone));
@@ -273,20 +273,42 @@ function ownerShowingFill(nonce,fields,submit,attempt=0,sequence=null){
   }
   if(u.searchParams.getAll('listing').length!==1||u.searchParams.get('listing')!==ownerShowingFormKey)throw Error('wrong form');
   if(form.querySelector('[name=listing]')?.value!==ownerShowingFormKey)throw Error('wrong listing');
-  for(const [k,v] of Object.entries(fields)){const input=form.querySelector('[name='+k+']');if(!input)throw Error('field missing');input.value=v;input.dispatchEvent(new Event('change',{bubbles:true}));if(input.value!==v)throw Error('field rejected');}
-  if(fields.contact==='email'){const phone=form.querySelector('[name=phone]');if(phone){phone.value='';phone.dispatchEvent(new Event('change',{bubbles:true}));}}
+  const consent=form.querySelector('[name=consent]'),rep=form.querySelector('[name=representation]'),email=form.querySelector('[name=email]');
+  const reviewKeys=['date','time','representation','name','contact','phone'];
+  const snapshot=()=>Object.fromEntries(reviewKeys.map(k=>[k,form.querySelector('[name='+k+']')?.value??'']));
+  const normalizeReview=raw=>{
+   if(email?.value!=='nigeltest@example.invalid'||!consent||raw.representation==='represented')return null;
+   const v={date:raw.date,time:raw.time,representation:raw.representation,name:raw.name,contact:raw.contact};
+   if(raw.contact!=='email')v.phone=raw.phone.replace(/\D/g,'');else if(raw.phone)return null;
+   return Object.entries(v).every(([k,value])=>typeof value==='string'&&valid[k](value))?v:null;
+  };
+  const actual=snapshot();
+  if(selected.review&&actual.representation==='represented'){if(consent)consent.checked=false;reply('represented');return;}
+  if(selected.review&&(!selected.reviewSnapshot||JSON.stringify(selected.reviewSnapshot)!==JSON.stringify(actual)||!normalizeReview(actual))){
+   // Touch edits belong to the visitor, not the chat draft. Never overwrite
+   // or submit them. Ask for fresh approval of the exact current review.
+   if(consent)consent.checked=false;
+   const current=normalizeReview(actual);
+   if(!current){selected.reviewSnapshot=null;reply('review_incomplete');return;}
+   selected.reviewSnapshot=actual;reply('review_changed',{fields:current});return;
+  }
   if(!submit){
+   for(const [k,v] of Object.entries(fields)){const input=form.querySelector('[name='+k+']');if(!input)throw Error('field missing');input.value=v;input.dispatchEvent(new Event('change',{bubbles:true}));if(input.value!==v)throw Error('field rejected');}
+   if(fields.contact==='email'){const phone=form.querySelector('[name=phone]');if(phone){phone.value='';phone.dispatchEvent(new Event('change',{bubbles:true}));}}
+   if(consent)consent.checked=false;
    // At complete review, show the actual confirmation control, not the top of an already-filled form.
    if(complete){
-    selected.review=true;$('resultTitle').textContent='Review your showing request';$('resultSummary').textContent='Verify the completed details · not confirmed';ownerShowingPanel(true);
+    selected.review=true;selected.reviewSnapshot=snapshot();$('resultTitle').textContent='Review your showing request';$('resultSummary').textContent='Verify the completed details · not confirmed';ownerShowingPanel(true);
     const button=form.querySelector('button[type=submit]'),consent=form.querySelector('[name=consent]');
     if(button?.scrollIntoView)button.scrollIntoView({block:'end',behavior:'smooth'});
     else consent?.scrollIntoView?.({block:'center',behavior:'smooth'});
    }
    reply('filled');return;
   }
-  const consent=form.querySelector('[name=consent]'),rep=form.querySelector('[name=representation]'),email=form.querySelector('[name=email]');
-  if(!consent||!rep||!['unrepresented','unsure'].includes(rep.value)||email?.value!=='nigeltest@example.invalid'||!fields.date||!fields.time||!fields.name||!fields.contact||!fields.representation)throw Error('not complete');
+  // No assignments to input values on submit. Only the exact reviewed
+  // current snapshot and the browser-local approved draft may be sent.
+  const current=normalizeReview(actual);
+  if(!current||!selected.reviewSnapshot||JSON.stringify(selected.reviewSnapshot)!==JSON.stringify(actual)||!complete||Object.keys(current).some(k=>current[k]!==fields[k]))throw Error('not complete');
   consent.checked=true;if(!form.checkValidity()){consent.checked=false;throw Error('invalid form');}
   let sent=false;
   const onload=()=>{if(sent)return;sent=true;try{const page=f.contentDocument;const header=page?.querySelector('h1')?.textContent?.trim();if(header==='Test showing request recorded')reply('recorded');else if(header==='Showing-request preview')reply('preview');else reply('not_confirmed');}catch{reply('not_confirmed');}};

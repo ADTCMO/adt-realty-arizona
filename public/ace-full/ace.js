@@ -284,6 +284,12 @@ function ownerShowingContactChoice(text){
 }
 function routeOwnerShowing(t){
  if(!widgetMode||!unifiedMode||!sellerCmaQaEnabled)return false;
+ // An unrelated contract education question must not refill or re-arm a
+ // showing review even if it contains words such as "provide" or "need".
+ if(ownerShowingActive&&/\b(?:what|when|how|why|can|do i|does|should|must|tell me|explain)\b/i.test(t)&&/\b(?:spds|spuds|spsd|seller disclosure|earnest money|binsr|inspection|appraisal|contract|escrow|contingenc(?:y|ies))\b/i.test(t)&&!/\b(?:showing|tour|appointment|viewing)\b/i.test(t)){
+  if(ownerShowingDraft.stage==='review')state.showConsentPaused=true;
+  return false;
+ }
  let intent=ownerShowingIntent(t);const ref=ownerShowingAddress(t),dt=ownerShowingDateTime(t,Date.now(),ownerShowingDraft);
  // Results may still be visible while a seller resumes their valuation. An
  // address in a current seller slot is not a reference to a buyer listing.
@@ -2017,7 +2023,7 @@ function ownerIncidentalKind(raw){
  return '';
 }
 function voiceHesitationOnly(text){
- return unifiedMode&&(/^(?:oh(?:[,. ]+(?:shit|crap|darn))?|oops)[.!?, ]*$/i.test(String(text||'').trim())||/^(?:(?:yeah|yes|okay|ok|yep)[, ]+)?(?:(?:actually|well|um|uh|ah|hang on(?: a second)?|hold on(?: a second)?|wait(?: a second)?|one second|just a second|sorry|so)(?:[.!?, ]+|$))+$/i.test(String(text||'').trim()));
+ return unifiedMode&&(/^(?:(?:oh shoot|oh crap|oh shit|yeah|okay|ok|well|uh|um|sorry)[,. ]+)*(?:hold on a minute|hang on a minute|wait a minute|give me a minute|let me think|let me see|let me just ask|i was gonna say|i was going to say)[.!?, ]*$/i.test(String(text||'').trim())||/^(?:oh shoot[,. ]+hang on|no[,. ]+actually[,. ]+no)[.!?, ]*$/i.test(String(text||'').trim())||/^(?:oh(?:[,. ]+(?:shit|crap|darn))?|oops)[.!?, ]*$/i.test(String(text||'').trim())||/^(?:(?:yeah|yes|okay|ok|yep)[, ]+)?(?:(?:actually|well|um|uh|ah|hang on(?: a second)?|hold on(?: a second)?|wait(?: a second)?|one second|just a second|sorry|so)(?:[.!?, ]+|$))+$/i.test(String(text||'').trim()));
 }
 function spokenBudgetPause(text,base){
  if(!unifiedMode)return base;
@@ -2025,7 +2031,7 @@ function spokenBudgetPause(text,base){
  // A short affirmative at a send-review is often followed by a correction
  // ("sure ... but don't email it"). Give that consent-sensitive turn more time.
  if(sellerLookup.stage==='cmaReview'||typeof ownerShowingDraft!=='undefined'&&ownerShowingDraft.stage==='review')return Math.max(base,4500);
- if(/^(?:actually|well|um|uh|ah|hang on|hold on|wait|so|yeah|no)[.!?, ]*$/i.test(text)&&!/^(?:yeah|no)[.!?, ]*$/i.test(text)||/\b(?:actually|well|um|uh|and|with|between|from|to|or|but|like|looking for|looking to|looking at|thinking about|the one on|the home on|can|could|i want to)\s*$/i.test(text))return Math.max(base,4000);
+ if(/^(?:actually|well|um|uh|ah|hang on|hold on|wait|so|yeah|no)[.!?, ]*$/i.test(text)&&!/^(?:yeah|no)[.!?, ]*$/i.test(text)||/\b(?:actually|well|um|uh|and|with|between|from|to|or|but|like|looking for|looking to|looking at|thinking about|the one on|the home on|can|could|i want to|because|if|can we take|going to be|what if the (?:buyer|seller)|the one that i liked)\s*$/i.test(text))return Math.max(base,4000);
  if(/\b(?:the one on|the home on|the house on|the property on)\b/i.test(text)&&!/\b(?:showing|schedule|tour|see it|visit|view it)\b/i.test(text))return Math.max(base,3200);
  if(typeof ownerShowingActive!=='undefined'&&ownerShowingActive)return Math.max(base,2800);
  if((spokenBudgetContext(text)||!sellerLookup.stage&&typeof unifiedConversation!=='undefined'&&['buyer','both'].includes(unifiedConversation.goal))&&/\b(?:looking for|looking to|single[- ]story|one[- ]story|two[- ]story|bedrooms?|pool|garage|budget|price range|between)\b/i.test(text))return Math.max(base,3200);

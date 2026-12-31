@@ -1,7 +1,8 @@
 import type { NextRequest } from "next/server";
+import { authorizedBetaCookie, BETA_ACE_COOKIE, type PrivateEnv } from "../idx-showing-auth";
 import { ORB_HTML,CHAT_HTML } from "./pages";
 import { fullActive,sessionCookie } from "./public-gates";
-export function renderFullAce(req:NextRequest,child=false,verifiedOwnerQa=false){
+export function renderFullAce(req:NextRequest,child=false,verifiedOwnerQa=false,verifiedBeta=false){
  if(!fullActive(req))return new Response("Not found",{status:404});
  const headers:Record<string,string>={
   "Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store, max-age=0","X-Robots-Tag":"noindex, nofollow, noarchive","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff",
@@ -10,6 +11,7 @@ export function renderFullAce(req:NextRequest,child=false,verifiedOwnerQa=false)
   "Content-Security-Policy":"default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-src 'self'"+(child?" https://aceseller.adtrealtyaz.com":"")+"; form-action 'none'; base-uri 'none'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors "+(child?"'self'":"'none'")
  };
  const cookie=sessionCookie(req);if(cookie&&!child)headers["Set-Cookie"]=cookie;
- const html=child?CHAT_HTML:ORB_HTML.replace('<body>','<body data-owner-qa="'+(verifiedOwnerQa?'1':'0')+'" data-owner-google-voice="'+(verifiedOwnerQa&&process.env.ACE_OWNER_GOOGLE_VOICE_ENABLED==='1'?'1':'0')+'">').replace('sandbox="allow-forms allow-scripts','sandbox="'+(verifiedOwnerQa?'allow-same-origin ':'')+'allow-forms allow-scripts');
+ const childBeta=child&&authorizedBetaCookie(req.cookies.get(BETA_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
+ const html=child?CHAT_HTML.replace("<body>",'<body data-beta-qa="'+(childBeta?"1":"0")+'">'):ORB_HTML.replace('<body>','<body data-owner-qa="'+(verifiedOwnerQa?'1':'0')+'" data-beta-qa="'+(verifiedBeta?'1':'0')+'" data-owner-google-voice="'+((verifiedOwnerQa||verifiedBeta)&&process.env.ACE_OWNER_GOOGLE_VOICE_ENABLED==='1'?'1':'0')+'">').replace('sandbox="allow-forms allow-scripts','sandbox="'+((verifiedOwnerQa||verifiedBeta)?'allow-same-origin ':'')+'allow-forms allow-scripts');
  return new Response(html,{status:200,headers});
 }

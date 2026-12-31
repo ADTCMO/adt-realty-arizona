@@ -1,4 +1,5 @@
 // Proposed app/ask-ace/route.ts. This candidate is not deployed.
+import {authorizedBetaCookie,redeemBetaInvitation,BETA_ACE_COOKIE,type PrivateEnv} from "../../lib/idx-showing-auth";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { allowedIdxHost } from "../../lib/spark-idx";
@@ -28,15 +29,17 @@ const login=(invalid=false)=>layout('<div class="login"><h2>Private Ask ACE prev
 export async function GET(req:NextRequest){
  if(!publicActive(req))return response("Not found",404);
  const qa=active(req)&&authorized(req);
+ const beta=!qa&&authorizedBetaCookie(req.cookies.get(BETA_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
  if(req.nextUrl.searchParams.get("qa")==="1"&&!qa&&active(req))return response(login(),200);
- if(fullAceActive(req))return renderFullAce(req,false,qa);
+ if(fullAceActive(req))return renderFullAce(req,false,qa,beta);
  const view=ACE_SEARCH_MARKUP.replace('id="shell"','id="shell" data-qa="'+(qa?"1":"0")+'"').replace(/<p class="smallprint">[\s\S]*?<\/p>/,qa?'<p class="smallprint">Private showing-request QA · Device voice. No appointments confirmed.</p>':'<p class="smallprint">ACE home search · Voice or text. Information without obligation.</p>');
  const html=layout(view+'<script>'+script+'</script>').replace("Ask ACE · Private IDX test",qa?"Ask ACE · Private showing test":"Ask ACE").replace("Ask ACE — ADT Realty Arizona private test",qa?"Ask ACE — Private showing test":"Ask ACE — ADT Realty Arizona");
  return response(html);
 }
 export async function POST(req:NextRequest){
  if(!active(req)||req.headers.get("origin")!==BROKER)return response("Not found",404);
- let pw="",grant="";try{const f=await req.formData();const p=f.get("password"),g=f.get("grant");if(typeof p==="string"&&p.length<=100)pw=p;if(typeof g==="string"&&g.length<=180)grant=g;}catch{return response(login(true),403)}
+ let pw="",grant="",betaGrant="";try{const f=await req.formData();const p=f.get("password"),g=f.get("grant"),b=f.get("betaGrant");if(typeof b==="string"&&b.length<=180)betaGrant=b;if(typeof p==="string"&&p.length<=100)pw=p;if(typeof g==="string"&&g.length<=180)grant=g;}catch{return response(login(true),403)}
+ if(betaGrant){const cookie=redeemBetaInvitation(betaGrant,req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());if(!cookie)return response("Beta invitation invalid or expired.",403);return new Response(null,{status:303,headers:{...headersForPage,Location:PATH,"Set-Cookie":cookie}});}
  let allowed=same(pw,process.env.IDX_PREVIEW_PASSWORD!);
  if(grant){const [exp,nonce,sig,...extra]=grant.split(".");const n=Number(exp);allowed=!extra.length&&/^\d{13}$/.test(exp)&&/^[a-f0-9]{24}$/.test(nonce||"")&&!!sig&&n>Date.now()&&n<=Date.now()+7200000&&n<=Date.parse(process.env.IDX_PRIVATE_EXPIRES_AT!)&&same(sig,createHmac("sha256",process.env.IDX_PREVIEW_PASSWORD!).update("adt-private-ace-grant:"+exp+"."+nonce).digest("base64url"));}
  if(!allowed)return response(login(true),403);

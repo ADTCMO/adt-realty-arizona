@@ -29,3 +29,30 @@ export function verifyShowingTicket(ticket:unknown,cookie:string,password:string
  if(extra.length||!isRequestId(id)||signedKey!==key||!/^\d{13}$/.test(exp)||n<=now||n>now+30*60*1000||n>Number(cookie.split(".")[0])||!sig)return null;
  return same(sig,hmac(password,"adt-private-showing-v1:"+cookie+":"+id+"."+signedKey+"."+exp))?id:null;
 }
+
+// External beta testers receive a different, time-limited capability. It never
+// creates or satisfies the owner QA cookie and cannot authorize CRM writes.
+export const BETA_ACE_COOKIE="adt_ace_beta";
+const maxBetaMs=8*60*60*1000;
+function betaTokenValid(value:string,domain:string,origin:string,host:string,env:PrivateEnv,now:number){
+ if(!privateAceActive(origin,host,env,now))return false;
+ const [exp,nonce,sig,...rest]=String(value||"").split(".");
+ const n=Number(exp);
+ if(rest.length||!/^\d{13}$/.test(exp)||!/^[a-f0-9]{24}$/.test(nonce||"")||!sig||n<=now||n>now+maxBetaMs||n>Date.parse(env.IDX_PRIVATE_EXPIRES_AT!))return false;
+ return same(sig,hmac(env.IDX_PREVIEW_PASSWORD!,domain+exp+"."+nonce));
+}
+export function authorizedBetaCookie(cookie:string,origin:string,host:string,env:PrivateEnv,now:number){
+ return betaTokenValid(cookie,"adt-ace-beta-cookie:",origin,host,env,now);
+}
+export function redeemBetaInvitation(grant:string,origin:string,host:string,env:PrivateEnv,now:number){
+ if(!betaTokenValid(grant,"adt-ace-beta-invite:",origin,host,env,now))return null;
+ const [exp,nonce]=grant.split(".");
+ return BETA_ACE_COOKIE+"="+exp+"."+nonce+"."+hmac(env.IDX_PREVIEW_PASSWORD!,"adt-ace-beta-cookie:"+exp+"."+nonce)+"; Path=/ask-ace; Secure; HttpOnly; SameSite=Strict; Max-Age="+Math.floor((Number(exp)-now)/1000);
+}
+// Keep owner authorization separate for every submission endpoint.
+export function conversationalAceCookie(req:{cookies:{get:(key:string)=>{value:string}|undefined},nextUrl:{origin:string},headers:{get:(key:string)=>string|null}},env:PrivateEnv,now:number){
+ const origin=req.nextUrl.origin,host=req.headers.get("host")||"";
+ const owner=req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"";
+ const beta=req.cookies.get(BETA_ACE_COOKIE)?.value||"";
+ return authorizedAceCookie(owner,origin,host,env,now)||authorizedBetaCookie(beta,origin,host,env,now);
+}

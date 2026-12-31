@@ -1,6 +1,6 @@
 import { createHmac,timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { authorizedAceCookie,PRIVATE_ACE_COOKIE,type PrivateEnv } from "../idx-showing-auth";
+import { conversationalAceCookie,PRIVATE_ACE_COOKIE,BETA_ACE_COOKIE,type PrivateEnv } from "../idx-showing-auth";
 import { modelStatus,privateText } from "./public-gates";
 import phrases from "./owner-voice-phrases.json";
 export const VOICE="en-US-Wavenet-J";
@@ -30,10 +30,10 @@ export function pronunciation(text:string,variant:BrokerPronunciationVariant="ph
 
 const sessions=new Map<string,{count:number,chars:number,until:number}>();
 export function ownerVoiceEnabled(req:NextRequest){
- return modelStatus(req)&&process.env.ACE_UNIFIED_OWNER_QA_ENABLED==="1"&&ownerVoiceSelected()&&Date.now()<Math.min(Date.parse(process.env.ACE_OWNER_GOOGLE_VOICE_EXPIRES_AT||""),Date.parse("2027-03-31T00:00:00Z"))&&authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
+ return modelStatus(req)&&process.env.ACE_UNIFIED_OWNER_QA_ENABLED==="1"&&ownerVoiceSelected()&&Date.now()<Math.min(Date.parse(process.env.ACE_OWNER_GOOGLE_VOICE_EXPIRES_AT||""),Date.parse("2027-03-31T00:00:00Z"))&&conversationalAceCookie(req,process.env as PrivateEnv,Date.now());
 }
 function signed(req:NextRequest,expires:number,text:string){
- return createHmac("sha256",process.env.ACE_PUBLIC_SESSION_SECRET!).update("ace-owner-voice-v1\0"+(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"")+"\0"+String(expires)+"\0"+text).digest("base64url");
+ return createHmac("sha256",process.env.ACE_PUBLIC_SESSION_SECRET!).update("ace-owner-voice-v1\0"+(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||req.cookies.get(BETA_ACE_COOKIE)?.value||"")+"\0"+String(expires)+"\0"+text).digest("base64url");
 }
 function spoken(text:string){return text.replace(/\*\*/g,"").replace(/https?:\/\/\S+/g,"source available on screen").trim();}
 function safeModelReply(text:unknown):text is string{

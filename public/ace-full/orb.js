@@ -3,7 +3,8 @@
 const $=id=>document.getElementById(id),frame=$('aceFrame'),welcome=$('welcome'),workspace=$('workspace'),results=$('results'),status=$('orbStatus'),orb=$('chatOrb');
 const welcomeOrb=$('welcomeOrb'),tap=$('tapHere'),welcomeKey=document.body.dataset.ownerGoogleVoice==='1'?'ace-welcome-seen-wavenet-j-v1':'ace-welcome-seen-public-v1';
 const ownerQa=document.body.dataset.ownerQa==='1';
-const ownerGoogleVoice=ownerQa&&document.body.dataset.ownerGoogleVoice==='1';
+const betaQa=document.body.dataset.betaQa==='1',testerQa=ownerQa||betaQa;
+const ownerGoogleVoice=testerQa&&document.body.dataset.ownerGoogleVoice==='1';
 const WELCOME_AUDIO=ownerGoogleVoice?'/ask-ace/full/api/voice':'/ace-full/ace-full-welcome-v51-cache.mp3';
 const WELCOME_FALLBACK='Hi, I’m ACE with Ay Dee Tee Realty Arizona. Ask me anything about real estate. Looking to buy? You can search for homes here. Thinking of selling? We can help you understand your home’s value. Or just ask your real estate question, and I’ll do my best to answer.';
 let pending=null,observer=null,attempt=0,greetingPlayed=false,greetingActive=false,greetingEpoch=0,greetingAudio=null,frameReady=true,welcomePlayedThisPage=false;
@@ -12,7 +13,7 @@ function rememberWelcome(){greetingPlayed=true;try{localStorage.setItem(welcomeK
 function sendEvent(type,data={}){frame.contentWindow.postMessage({type,...data},location.origin)}
 function stopGreeting(){if(!greetingActive)return;greetingActive=false;greetingEpoch++;if(greetingAudio){greetingAudio.onended=null;greetingAudio.onerror=null;greetingAudio.pause();greetingAudio=null;}if(window.speechSynthesis)speechSynthesis.cancel();welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';sendEvent('ace-widget-greeting-end')}
 function showChat(){welcome.hidden=true;workspace.hidden=false;$('reset').hidden=false;document.body.classList.add('active')}
-function begin(prompt='',voice=false){rememberWelcome();stopGreeting();showChat();if(ownerQa){attempt=0;if(voice)status.textContent='Opening microphone…';}pending={prompt,voice};forward()}
+function begin(prompt='',voice=false){rememberWelcome();stopGreeting();showChat();if(testerQa){attempt=0;if(voice)status.textContent='Opening microphone…';}pending={prompt,voice};forward()}
 function greetAndTalk(){
  if(greetingActive){stopGreeting();begin('',true);return}
  if(greetingPlayed&&(!ownerGoogleVoice||welcomePlayedThisPage)){begin('',true);return}
@@ -34,7 +35,7 @@ function greetAndTalk(){
 }
 function forward(){
  if(!pending)return;let doc;try{doc=frame.contentDocument}catch{return}
- if(ownerQa&&!frameReady||!doc||!doc.getElementById('composer')||doc.getElementById('aiBadge')?.textContent.includes('Checking')){if(++attempt<65)setTimeout(forward,120);return}
+ if(testerQa&&!frameReady||!doc||!doc.getElementById('composer')||doc.getElementById('aiBadge')?.textContent.includes('Checking')){if(++attempt<65)setTimeout(forward,120);return}
  const p=pending;pending=null;attempt=0;
  if(p.voice){sendEvent('ace-widget-start-voice',{skipGreeting:true});return}
  const input=doc.getElementById('prompt');input.value=p.prompt;doc.getElementById('composer').requestSubmit();input.focus();
@@ -54,13 +55,13 @@ const ownerVoiceStatus=(text)=>{
 };
 function monitor(){
  observer?.disconnect();const doc=frame.contentDocument,el=doc?.getElementById('voiceStatus');if(!el)return;frameReady=true;
- const update=()=>{const text=el.textContent||'';if(ownerQa){const [st,label]=ownerVoiceStatus(text);orb.dataset.state=st;status.textContent=label;$('chatVoice').setAttribute?.('aria-label',st==='speaking'?'Interrupt ACE':'Start or stop ACE voice');return;}const st=/thinking|preparing/i.test(text)?'thinking':/listening|microphone/i.test(text)&&!/blocked|paused/i.test(text)?'listening':/speaking|welcoming/i.test(text)?'speaking':'ready';orb.dataset.state=st;status.textContent=st==='thinking'?'Thinking…':st==='listening'?'Listening…':st==='speaking'?'Speaking…':'Ready to help'};
+ const update=()=>{const text=el.textContent||'';if(testerQa){const [st,label]=ownerVoiceStatus(text);orb.dataset.state=st;status.textContent=label;$('chatVoice').setAttribute?.('aria-label',st==='speaking'?'Interrupt ACE':'Start or stop ACE voice');return;}const st=/thinking|preparing/i.test(text)?'thinking':/listening|microphone/i.test(text)&&!/blocked|paused/i.test(text)?'listening':/speaking|welcoming/i.test(text)?'speaking':'ready';orb.dataset.state=st;status.textContent=st==='thinking'?'Thinking…':st==='listening'?'Listening…':st==='speaking'?'Speaking…':'Ready to help'};
  observer=new MutationObserver(update);observer.observe(el,{subtree:true,childList:true,characterData:true});update();forward();
 }
 frame.addEventListener('load',monitor);$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
 $('orbVoice').onclick=greetAndTalk;$('startVoice').onclick=greetAndTalk;$('chatVoice').onclick=()=>frame.contentDocument?.getElementById('handsFree')?.click();
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>begin(b.dataset.prompt));
-function reset(){$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;if(ownerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
+function reset(){$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;if(testerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
 $('reset').onclick=$('returnWelcome').onclick=reset;
 $('mobileCopyChat').onclick=()=>{
  const copy=frame.contentDocument?.getElementById('copyTestChat'),dialog=frame.contentDocument?.getElementById('testChatDialog');
@@ -195,7 +196,7 @@ function ownerVisibleListingFacts(doc,keys){
 }
 let ownerReadbackSequence=0;
 function ownerListingReadback(nonce,keys,reference=''){
- if(!ownerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9||!Array.isArray(keys)||!keys.length||keys.length>4||keys.some(k=>!Object.hasOwn(OWNER_READBACK_FIELDS,k))||typeof reference!=='string'||reference.length>120)return;
+ if(!testerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9||!Array.isArray(keys)||!keys.length||keys.length>4||keys.some(k=>!Object.hasOwn(OWNER_READBACK_FIELDS,k))||typeof reference!=='string'||reference.length>120)return;
  const sequence=++ownerReadbackSequence;
  const reply=(status,facts=[],detail=null)=>{if(sequence!==ownerReadbackSequence)return;const key=detail&&ownerHomesLink(detail);const listingUrl=key?location.origin+'/homes?listing='+encodeURIComponent(key):undefined;sendEvent('ace-widget-owner-listing-facts-result',{nonce,status,facts,...(listingUrl?{listingUrl}:{})});};
  if(results.hidden){reply('select');return;}
@@ -275,7 +276,7 @@ window.addEventListener('message',e=>{
  $('resultSummary').textContent='Live ARMLS results on ADT Realty Arizona';const first=results.hidden;results.hidden=false;workspace.classList.add('has-results');document.body.classList.add('results-active');
  // Never hide or reload the active owner conversation when listings arrive.
  // It owns ongoing playback, microphone state and the local transcript.
- if(ownerQa){
+ if(testerQa){
   frame.contentDocument?.body?.classList.add('owner-mobile-results');
   const compact=document.querySelector?.('.chat-close-text');if(compact)compact.textContent='Compact chat';
   if(first&&window.matchMedia('(max-width:720px)').matches)window.requestAnimationFrame?.(()=>frame.contentWindow?.scrollLatest?.());
@@ -285,7 +286,14 @@ window.addEventListener('message',e=>{
 
 // The existing signed fragment grant is minted and verified by the brokerage.
 // This script never decides QA access; the server supplies the owner-only flag.
-const grant=new URLSearchParams(location.hash.slice(1)).get('qa');
+const fragment=new URLSearchParams(location.hash.slice(1));
+const betaGrant=fragment.get('beta');
+if(betaGrant)history.replaceState(null,'',location.pathname+location.search);
+if(betaGrant&&!testerQa&&/^[0-9]{13}\.[a-f0-9]{24}\.[A-Za-z0-9_-]+$/.test(betaGrant)){
+ const form=new FormData();form.set('betaGrant',betaGrant);
+ fetch('/ask-ace',{method:'POST',body:form,credentials:'same-origin',redirect:'follow'}).then(r=>{if(r.ok)location.replace('/ask-ace');else $('orbStatus').textContent='Beta invitation expired. Ask Mike for a new link.'}).catch(()=>{$('orbStatus').textContent='Beta access could not be verified.'});
+}
+const grant=fragment.get('qa');
 if(grant)history.replaceState(null,'',location.pathname+location.search);
 if(grant&&!ownerQa&&/^[0-9]{13}\.[a-f0-9]{24}\.[A-Za-z0-9_-]+$/.test(grant)){
  const form=new FormData();form.set('grant',grant);
@@ -305,7 +313,7 @@ window.addEventListener('message',async e=>{
  if(!f||typeof f!=='object'||Array.isArray(f)||Object.keys(f).some(k=>!Object.hasOwn(limits,k))||f.leadType!=='IDX Property Inquiry')return reply(400);
  const body=new FormData();for(const [k,max] of Object.entries(limits)){if(f[k]===undefined)continue;if(typeof f[k]!=='string'||f[k].length>max)return reply(400);body.set(k,f[k]);}
  if(!f.name?.trim()||!f.email?.trim()||!f.property?.trim()||!f.message?.trim())return reply(400);
- if(ownerQa)return reply(412);if(idxInquiryInFlight)return reply(409);idxInquiryInFlight=true;
+ if(testerQa)return reply(412);if(idxInquiryInFlight)return reply(409);idxInquiryInFlight=true;
  try{const r=await fetch('/api/leads',{method:'POST',body,credentials:'same-origin',redirect:'error'});const j=await r.json().catch(()=>null);reply(r.status,r.ok&&j?.ok===true);}
  catch{reply(503)}finally{idxInquiryInFlight=false}
 });

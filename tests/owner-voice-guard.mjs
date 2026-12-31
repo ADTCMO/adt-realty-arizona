@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 let src=readFileSync(new URL('../lib/ace-full/owner-voice.ts',import.meta.url),'utf8');
 const staticPhrases=JSON.parse(readFileSync(new URL('../lib/ace-full/owner-voice-phrases.json',import.meta.url),'utf8'));
-src=src.replace(/import \{ authorizedAceCookie[^\n]+\n/,"const PRIVATE_ACE_COOKIE='owner'; const authorizedAceCookie=(value,origin,host)=> value==='verified'&&origin==='https://www.adtrealtyaz.com'&&host==='www.adtrealtyaz.com';\n")
+src=src.replace(/import \{ conversationalAceCookie[^\n]+\n/,"const PRIVATE_ACE_COOKIE='owner', BETA_ACE_COOKIE='beta'; const conversationalAceCookie=(req)=> req.cookies.get('owner').value==='verified'&&req.nextUrl.origin==='https://www.adtrealtyaz.com'&&req.headers.get('host')==='www.adtrealtyaz.com';\n")
 .replace(/import \{ modelStatus,privateText \}[^\n]+\n/,"const modelStatus=req=>req.model; const privateText=text=>/@|\\b\\d+ .+ Drive/i.test(text);\n")
 .replace(/import phrases from[^\n]+\n/, 'const phrases='+JSON.stringify(staticPhrases)+';\n');
 const code=stripTypeScriptTypes(src);

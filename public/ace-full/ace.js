@@ -284,6 +284,7 @@ function ownerShowingContactChoice(text){
 }
 function routeOwnerShowing(t){
  if(!widgetMode||!unifiedMode||!sellerCmaQaEnabled)return false;
+ if(sellerBetaQa){if(ownerShowingIntent(t)==='open'){sellerTurn(t);sellerReply('Showing requests are preview only in this beta. Nothing was submitted or booked.');return true;}return false;}
  // An unrelated contract education question must not refill or re-arm a
  // showing review even if it contains words such as "provide" or "need".
  if(ownerShowingActive&&/\b(?:what|when|how|why|can|do i|does|should|must|tell me|explain)\b/i.test(t)&&/\b(?:spds|spuds|spsd|seller disclosure|earnest money|binsr|inspection|appraisal|contract|escrow|contingenc(?:y|ies))\b/i.test(t)&&!/\b(?:showing|tour|appointment|viewing)\b/i.test(t)){
@@ -514,8 +515,8 @@ function revealEstimateResult(frame){
 }
 function sellerWaiting(flag){busy=flag;const button=q('composer').querySelector('button[type=submit]');const locked=flag&&!ownerLookupInterruptible();button.disabled=locked;button.textContent=locked?'Looking up…':'Send';}
 // Server verifies signed owner QA cookie before exposing any test contact flow.
-let sellerCmaQaEnabled=false;
-fetch('/ask-ace/full/api/cma-demo',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(r=>{sellerCmaQaEnabled=r?.enabled===true;}).catch(()=>{sellerCmaQaEnabled=false;});
+let sellerBetaQa=document.body.dataset.betaQa==='1',sellerCmaQaEnabled=sellerBetaQa;
+fetch('/ask-ace/full/api/cma-demo',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(r=>{sellerCmaQaEnabled=r?.enabled===true;sellerBetaQa=r?.betaPreviewOnly===true;}).catch(()=>{sellerCmaQaEnabled=false;});
 function advanceSellerDetails(first=false){
  const next=nextSellerFact(sellerLookup.facts);
  if(!next){sellerLookup.detailKey=null;openRprLookup(sellerLookup.address);return;}
@@ -661,6 +662,7 @@ async function routeCmaAgentReview(t){
 
 async function submitCmaDemo(){
  if(busy||sellerLookup.stage!=='cmaReview'||!sellerLookup.cma||state.cmaConsentPaused)return;
+ if(sellerBetaQa){sellerLookup.stage=null;sellerLookup.cma=null;sellerLookup.cmaDisposition='held';sellerLookup.agentReview=null;sellerReply('Your beta market analysis request is previewed. Nothing was submitted or emailed. Thanks for testing.');return;}
  if(!sellerCmaQaEnabled){showPublicCmaHandoff();return;}
  if(sellerLookup.cma.email!=='nigeltest@example.invalid'){askCmaName('Please use the reserved owner QA email. ');return;}
  const d=sellerLookup.cma;const requestId=d.requestId,body={demo:true,consent:true,reconcileOnly:d.reconcileOnly===true,requestId,name:d.name,email:d.email,address:sellerLookup.address,improvements:sellerIntakeNotes(sellerLookup.facts,sellerLookup.improvements,sellerLookup.systemAges,sellerLookup),status:sellerLookup.status||'not_checked'};
@@ -2165,7 +2167,7 @@ if(widgetMode){
  q('copyTestChat').hidden=false;
  q('copyTestChat').onclick=()=>{if(handsFree)stopHandsFree('Voice paused for chat review.');q('testChatText').value=localTestChatText();q('testChatCopyStatus').textContent='Review the transcript before sharing it.';q('testChatDialog').showModal();};
  q('closeTestChat').onclick=()=>q('testChatDialog').close();
- q('copyReviewedTestChat').onclick=async()=>{const field=q('testChatText');try{await navigator.clipboard.writeText(field.value);q('testChatCopyStatus').textContent='Copied. Paste it into your conversation with Nigel.';}catch{field.focus();field.select();let copied=false;try{copied=document.execCommand('copy')===true;}catch{}q('testChatCopyStatus').textContent=copied?'Copied. Paste it into your conversation with Nigel.':'Select and copy the text, then paste it into your conversation with Nigel.';}};
+ q('copyReviewedTestChat').onclick=async()=>{const field=q('testChatText');try{await navigator.clipboard.writeText(field.value);q('testChatCopyStatus').textContent='Copied. Paste it into an email to Mike or your conversation with Nigel.';}catch{field.focus();field.select();let copied=false;try{copied=document.execCommand('copy')===true;}catch{}q('testChatCopyStatus').textContent=copied?'Copied. Paste it into an email to Mike or your conversation with Nigel.':'Select and copy the text, then paste it into an email to Mike or your conversation with Nigel.';}};
  q('testChatDialog').addEventListener('close',()=>{q('testChatText').value='';});
 }
 

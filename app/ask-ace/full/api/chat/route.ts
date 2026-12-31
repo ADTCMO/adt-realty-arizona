@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { unifiedInput,unifiedConverse,boundedUnifiedGateway } from "../../../../../lib/ace-full/unified-brain.js";
-import {authorizedAceCookie,PRIVATE_ACE_COOKIE,type PrivateEnv} from "../../../../../lib/idx-showing-auth";
+import {authorizedAceCookie,conversationalAceCookie,PRIVATE_ACE_COOKIE,type PrivateEnv} from "../../../../../lib/idx-showing-auth";
 import { sanitize,converse } from "../../../../../lib/ace-full/chat.js";
 import { apiResponse,boundedFetcher,modelStatus,privateText,readModelRequest } from "../../../../../lib/ace-full/public-gates";
 import {ownerVoiceEnabled,ownerVoiceSelected,ownerSpeechTicket} from "../../../../../lib/ace-full/owner-voice";
@@ -11,11 +11,12 @@ export const dynamic="force-dynamic";
 // after this candidate is deployed, unless a future explicitly reviewed
 // release changes these gates. Never accept a client-side flag as authority.
 function ownerUnified(req:NextRequest){
- return modelStatus(req)&&process.env.ACE_UNIFIED_OWNER_QA_ENABLED==="1"&&authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
+ return modelStatus(req)&&process.env.ACE_UNIFIED_OWNER_QA_ENABLED==="1"&&conversationalAceCookie(req,process.env as PrivateEnv,Date.now());
 }
-export async function GET(req:NextRequest){return apiResponse({enabled:modelStatus(req),unified:ownerUnified(req),ownerSpeechSelected:ownerVoiceSelected()&&authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now()),ownerSpeechEnabled:ownerVoiceEnabled(req)})}
+export async function GET(req:NextRequest){return apiResponse({enabled:modelStatus(req),unified:ownerUnified(req),ownerSpeechSelected:ownerVoiceSelected()&&conversationalAceCookie(req,process.env as PrivateEnv,Date.now()),ownerSpeechEnabled:ownerVoiceEnabled(req)})}
 export async function POST(req:NextRequest){
- const input=await readModelRequest(req,ownerUnified(req));if("response" in input)return input.response;
+ const owner=authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
+ const input=await readModelRequest(req,owner&&ownerUnified(req));if("response" in input)return input.response;
  try{
   const request=input.body as {unified?:unknown;prompt?:unknown;context?:unknown;history?:Array<{content?:unknown}>};
   if(request?.unified===true){

@@ -153,5 +153,6 @@
   "I’ve put the listing information in our conversation.",
   "Open the home you mean, then I can read the information shown on that listing.",
   "That information is not shown on the selected listing, so I don’t want to guess.",
-  "Days on market isn’t shown on this listing. I don’t want to guess."
+  "Days on market isn’t shown on this listing. I don’t want to guess.",
+  "Features and condition matter. An agent compares similar nearby homes with and without the feature, along with condition, layout and recent sales. It is not a fixed dollar adjustment."
 ]

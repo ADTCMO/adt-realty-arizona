@@ -131,14 +131,14 @@ function collectSellerFacts(raw,facts={},expected=''){
  else if(/\bunfinished\s+basement\b/.test(t))put('basement','Unfinished');
  else if(/\bbasement\b/.test(t)&&!/\b(?:basement homes?|what is|do you|does it|is there)\b/.test(t))put('basement',next.basement||'Yes; finish not confirmed');
 
- if(/\b(?:no|without|doesn.t have|do not have|don.t have|not a)\s+(?:(?:a|private|swimming)\s+)*pool\b|\b(?:only|just)\s+(?:a\s+)?(?:community|shared|hoa) pool\b/.test(t))put('pool','No');
+ if(/\b(?:no|without|doesn.t have|do not have|don.t have|not a)\s+(?:(?:a|private|swimming)\s+)*pool\b|\b(?:only|just)\s+(?:a\s+)?(?:community|shared|hoa) pool\b/.test(t)||expected==='pool'&&/\b(?:community|shared|hoa) pool\b/.test(t)&&!/\b(?:private|our own|my own) pool\b/.test(t))put('pool','No');
  else if(/\b(?:has|have|with|yes(?:,? it has)?)\s+(?:(?:a|private|swimming)\s+)*pool\b|\b(?:private|swimming|heated|diving|play) pool\b/.test(t))put('pool','Yes');
  if(/\bno (?:car )?garage\b|\bno garage spaces?\b|\bstreet parking only\b/.test(t))put('garage','0');
  else count(t.match(/\b(\d{1,2})\s*(?:-\s*)?(?:car(?:s)?\s+(?:garage|spaces?)|garage\s+spaces?|carport\s+spaces?)\b/),'garage',20);
  if(expected==='bedsBaths'&&!next.beds&&!next.baths){const m=t.match(/^\s*(\d{1,2})(?:\s*(?:and|,|\/|by)\s*)(\d{1,2}(?:\.\d+)?)\s*[.!?]?$/);if(m){put('beds',m[1]);put('baths',m[2]);}}
  if(expected==='bedsBaths'&&/^(?:\s*\d{1,2}\s*[.!]?\s*)$/.test(t)&&!next.beds)put('beds',t.match(/\d+/)[0]);
  if(['beds','baths','stories','garage'].includes(expected)&&/^\s*\d{1,2}(?:\.\d+)?\s*(?:cars?|spaces?|floors?|levels?)?\s*[.!]?\s*$/.test(t)&&!next[expected])put(expected,t.match(/\d{1,2}(?:\.\d+)?/)[0]);
- if(expected==='pool'&&!next.pool){if(/^\s*(?:yes|yep|yeah|we do|i do|pool|there is|absolutely|(?:as|has|have|with) (?:a )?pool|a pool)\b/.test(t))put('pool','Yes');else if(/^\s*(?:no|nope|we don.t|i don.t|not currently|none)\b/.test(t))put('pool','No');}
+ if(expected==='pool'&&!next.pool){if(/^\s*(?:yes|yep|yup|yeah|we do|we sure do|i do|you bet|pool|there is|absolutely|(?:as|has|have|with) (?:a )?pool|a pool)\b/.test(t))put('pool','Yes');else if(/^\s*(?:no|nope|nah|we don.t|i don.t|not currently|not anymore|no longer|none)\b/.test(t))put('pool','No');}
  if(expected==='garage'&&!next.garage){if(/^\s*(?:no|none|nope)\b/.test(t))put('garage','0');else count(t.match(/^\s*(\d{1,2})\s*[- ]?\s*car\b/),'garage',20);}
  if(expected==='stories'&&!next.stories){
   // Speech recognition can hear "single story" as "single store". Only

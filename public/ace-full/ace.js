@@ -1369,29 +1369,49 @@ const OWNER_VOICE_PHRASES=new Set(["Days on market isn’t shown on this listing
 // During owner QA, a second recognition session listens only for a genuine
 // interruption. Reject likely ACE echo; never submit a bare interruption cue.
 function voiceBargeCandidate(heard,spoken){
+ const raw=String(heard||'').trim(),clean=stripPromotedEcho(raw,spoken).trim();
  const words=v=>String(v||'').toLowerCase().replace(/['’]/g,'').match(/[a-z0-9]+/g)||[];
- const a=words(heard),b=words(spoken),as=a.join(' '),bs=b.join(' ');if(!a.length||!b.length)return null;
+ const a=words(clean),b=words(spoken),as=a.join(' '),bs=b.join(' ');if(!a.length||!b.length)return null;
  const cue=/^(?:wait|hold on|hang on|stop|actually|excuse me|sorry|one second|just a second|hang on a second|no wait|no stop|wait a second|stop talking|please stop|shush|wait wait)$/i.test(as);
  const phrase=(x,y)=>(' '+x+' ').includes(' '+y+' ');
  if(phrase(bs,as))return null;
  if(cue)return {prefix:'',cue:true};
- // Speech recognition can mistake the assistant's output for the user. A
- // transcript must contain at least two new substantive words before barge-in.
- const stop=new Set(['i','me','my','you','your','the','a','an','to','and','or','of','for','in','on','is','it','that','this','are','be','we','can','would','could','do','did','what','so','want','please']);
- const known=new Set(b);const distinct=[...new Set(a.filter(x=>x.length>2&&!stop.has(x)&&!known.has(x)))];
+ // In a guarded intake, a bare yes/no can be speaker echo and must not
+ // authorize an action. An explicit interruption followed by clearly new,
+ // substantive words is different: preserve the completed user phrase.
+ const stop=new Set(['i','me','my','you','your','the','a','an','to','and','or','of','for','in','on','is','it','that','this','are','be','we','can','would','could','do','did','what','so','want','please','yes','yeah','yep','no','nope','ok','okay']);
+ const known=new Set(b),unique=x=>[...new Set(x.filter(w=>w.length>2&&!stop.has(w)&&!known.has(w)))];
+ const cuePrefix=as.match(/^(?:hang on a second|hold on a second|wait a second|just a second|one second|excuse me|no wait|no stop|stop talking|please stop|hang on|hold on|actually|sorry|wait|stop|shush)\s+(.+)$/i);
+ if(cuePrefix){
+  const suffix=cuePrefix[1],fresh=unique(words(suffix));
+  const shortCorrection=/^(?:no )?(?:chandler|gilbert|mesa|tempe|scottsdale|queen creek|san tan valley|phoenix|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{2,7})$/i.test(suffix);
+  const suffixWords=words(suffix),suffixOverlap=suffixWords.filter(x=>known.has(x)).length/Math.max(1,suffixWords.length);
+  if((fresh.length>=2&&(clean!==raw||suffixOverlap<=.70))||shortCorrection&&fresh.length>=1)return {prefix:clean,cue:false,explicit:true};
+ }
+ // A recognition result containing an ACE echo and no explicit interruption
+ // is too ambiguous to treat as user speech while ACE is still talking.
+ if(clean!==raw)return null;
  const overlap=a.filter(x=>known.has(x)).length/a.length;
- if(a.length<3||distinct.length<2||overlap>.65)return null;
- return {prefix:String(heard||'').trim(),cue:false};
+ if(a.length<3||unique(a).length<2||overlap>.65)return null;
+ return {prefix:clean,cue:false};
 }
 let bargeRec=null,bargeRetry=null,bargeStarted=false,bargeResultCount=0,bargeSpoken="";
 function stopVoiceBarge(){clearTimeout(bargeRetry);bargeRetry=null;const r=bargeRec;bargeRec=null;bargeStarted=false;bargeResultCount=0;bargeSpoken="";if(r)try{r.abort()}catch{}}
-function interruptAceSpeech(prefix=''){
+function interruptAceSpeech(prefix='',promoteInterim=false){
  if(!handsFree||!unifiedMode||!hfSpeech||document.hidden)return false;
+ // A genuine interim hesitation can be the start of one uninterrupted
+ // sentence. Reuse the active desktop recognizer instead of dropping the
+ // next words during the mic restart. All other interrupts keep the clean
+ // restart, and Android remains manual half-duplex.
+ const promoted=promoteInterim&&bargeRec?{rec:bargeRec,offset:bargeResultCount,echo:bargeSpoken}:null;
+ if(promoted){clearTimeout(bargeRetry);bargeRetry=null;bargeRec=null;bargeStarted=false;bargeResultCount=0;bargeSpoken="";}
  // Clear identity before cancel() so stale onerror/end cannot end the call.
  stopVoiceBarge();cancelAceSpeech();hfCarry=String(prefix||'').trim();hfLastSpeechAt=hfCarry?Date.now():0;
  q('prompt').value=hfCarry;q('voiceStatus').textContent='Opening microphone…';
  q('handsFree').textContent='End voice';
- const epoch=hfEpoch;setTimeout(()=>{if(handsFree&&epoch===hfEpoch&&!hfRec&&!hfSpeech)listenHandsFree(epoch)},120);return true;
+ const epoch=hfEpoch;
+ if(promoted){listenHandsFree(epoch,promoted.rec,promoted.offset,true,promoted.echo,true);return true;}
+ setTimeout(()=>{if(handsFree&&epoch===hfEpoch&&!hfRec&&!hfSpeech)listenHandsFree(epoch)},120);return true;
 }
 function privateAndroidHalfDuplex(){return unifiedMode&&/Android/i.test(globalThis.navigator?.userAgent||'');}
 function startVoiceBarge(epoch,spoken,cueOnly=false){
@@ -1408,7 +1428,10 @@ function startVoiceBarge(epoch,spoken,cueOnly=false){
   rec.onresult=e=>{if(!valid())return;bargeResultCount=Array.from(e.results).filter(r=>r.isFinal).length;const last=e.results[e.results.length-1];const text=last?.[0]?.transcript||'';
    // Allow a short, clear interrupt cue before finalization. For ordinary
    // speech wait for non-echo evidence; do not pass raw audio to another service.
-   const candidate=voiceBargeCandidate(text,spoken);if(candidate&&(candidate.cue||!cueOnly&&last?.isFinal===true))interruptAceSpeech(candidate.prefix);
+   const candidate=voiceBargeCandidate(text,spoken);if(candidate&&(candidate.cue||last?.isFinal===true&&(!cueOnly||candidate.explicit===true))){
+    const interimHesitation=candidate.cue&&last?.isFinal!==true&&/^(?:actually|hang on(?: a second)?|hold on(?: a second)?|wait(?: a second)?|one second|just a second|sorry)[.!?, ]*$/i.test(stripPromotedEcho(text,spoken).trim());
+    interruptAceSpeech(candidate.prefix,interimHesitation);
+   }
   };
   rec.onerror=()=>{if(bargeRec===rec){bargeRec=null;bargeStarted=false;}};
   rec.onend=()=>{if(bargeRec!==rec)return;bargeRec=null;bargeStarted=false;if(handsFree&&epoch===hfEpoch&&hfSpeech&&!document.hidden)bargeRetry=setTimeout(()=>startVoiceBarge(epoch,spoken,cueOnly),250);};
@@ -1620,7 +1643,7 @@ function routeSpokenBudget(text){
 // A hesitation on its own is not a request. Keep waiting for a meaningful
 // continuation, even when the browser restarts recognition during the pause.
 function voiceHesitationOnly(text){
- return unifiedMode&&/^(?:(?:yeah|yes|okay|ok|yep)[, ]+)?(?:(?:actually|well|um|uh|ah|hang on(?: a second)?|hold on(?: a second)?|wait(?: a second)?|one second|just a second|so)(?:[.!?, ]+|$))+$/i.test(String(text||'').trim());
+ return unifiedMode&&/^(?:(?:yeah|yes|okay|ok|yep)[, ]+)?(?:(?:actually|well|um|uh|ah|hang on(?: a second)?|hold on(?: a second)?|wait(?: a second)?|one second|just a second|sorry|so)(?:[.!?, ]+|$))+$/i.test(String(text||'').trim());
 }
 function spokenBudgetPause(text,base){
  if(!unifiedMode)return base;
@@ -1668,7 +1691,10 @@ function finishHandsFreeTurn(epoch,text){
  if(routeSpokenBudget(text))return;
  ask(text);
 }
-function listenHandsFree(epoch,reuse=null,offset=0,alreadyStarted=false,echo=''){
+function voiceAmbiguousConsentOnly(text){
+ return /^(?:(?:yes|yeah|yep|sure|okay|ok|absolutely|right|correct|perfect|great|please|go ahead|sounds good|that sounds good|that works|you got it|that(?:'d|’d| would) be great|that(?:'s|’s| is) (?:right|correct))(?:[,. ]+please)?)[.!?, ]*$/i.test(String(text||'').trim());
+}
+function listenHandsFree(epoch,reuse=null,offset=0,alreadyStarted=false,echo='',promotedInterim=false){
  if(!handsFree||epoch!==hfEpoch)return;if(widgetGreetingActive)return;if(document.hidden||Date.now()-hfStart>300000){stopHandsFree('Voice paused. Tap Talk with ACE to resume.');return;}
  if(busy){setTimeout(()=>listenHandsFree(epoch),50);return;}if(hfRec||hfSpeech||hfVoiceAbort)return;
  const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Rec){stopHandsFree('Hands-free speech is not supported by this browser.');return;}
@@ -1704,7 +1730,11 @@ function listenHandsFree(epoch,reuse=null,offset=0,alreadyStarted=false,echo='')
   rec.onspeechend=()=>{if(!valid()||stopping)return;if(total()){hfLastSpeechAt=Date.now();scheduleFinish();}};
   rec.onresult=e=>{
    if(!valid())return;const finals=[],all=[];
-   for(let i=offset;i<e.results.length;i++){let part=(e.results[i][0]?.transcript||'').trim();if(!part)continue;if(echo&&i===offset&&Date.now()-promotedAt<8000)part=stripPromotedEcho(part,echo);if(!part)continue;all.push(part);if(e.results[i].isFinal)finals.push(part);}
+   for(let i=offset;i<e.results.length;i++){let part=(e.results[i][0]?.transcript||'').trim();if(!part)continue;if(echo&&i===offset&&Date.now()-promotedAt<8000)part=stripPromotedEcho(part,echo);
+    // A partially recognized interruption may later be revised to a bare
+    // affirmative (or echo plus yes). Do not treat that revision as consent.
+    // A later, separately finalized utterance is still collected normally.
+    if(!part||promotedInterim&&i===offset&&voiceAmbiguousConsentOnly(part))continue;all.push(part);if(e.results[i].isFinal)finals.push(part);}
    const next=voiceTurnText('',all);finalText=voiceTurnText('',finals);
    if(next!==shown){shown=next;hfLastSpeechAt=Date.now();hfIdleSince=hfLastSpeechAt;}
    q('prompt').value=total();q('voiceStatus').textContent='Listening now — take your time.';resetIdle();

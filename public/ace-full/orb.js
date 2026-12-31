@@ -169,6 +169,7 @@ function ownerShowingOpen(nonce,reference){
 // No raw MLS record, DOM dump, property ID or fact enters the model or cloud TTS.
 const OWNER_READBACK_FIELDS={
  dom:{label:'Days on market',valid:/^(?:\d{1,5}|\d{1,2},\d{3})$/},
+ onmarket:{label:'On market date',valid:/^\d{4}-\d{2}-\d{2}$/},
  price:{label:'List price',selector:'article.detail #overview h1.price',valid:/^\$[\d,]{1,14}$/},
  beds:{label:'Bedrooms',quick:'beds',valid:/^\d{1,3}$/},
  baths:{label:'Bathrooms',quick:'baths',valid:/^\d{1,3}(?:\.\d{1,2})?$/},

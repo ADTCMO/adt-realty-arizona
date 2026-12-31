@@ -148,3 +148,14 @@ test('visible listing facts read only approved labels, no arbitrary text, no con
  c.fakeDoc={querySelector:()=>null,querySelectorAll:s=>s.endsWith('.infoRow')?[{querySelector:k=>({textContent:k==='dt'?'Days on market':'19'})},{querySelector:k=>({textContent:k==='dt'?'Private remarks':'Never share me'})},{querySelector:k=>({textContent:k==='dt'?'Days on market':'20'})}]:[]};
  assert.equal(vm.runInContext('ownerVisibleListingFacts(fakeDoc,["dom"]).length',c),0);
 });
+test('when DOM is not displayable, read the authorized on-market date, never compute a count',async()=>{
+ const a=fake();await ready();a.setCurrent(origin+'/homes?embed=ace&qa=1&listing='+key,[],'123 E 94th Street, Chandler');vm.runInContext("state.idxPrepared=true;unifiedConversation.goal='buyer'",a.c);
+ const d=a.homesFrame.contentDocument,old=d.querySelectorAll.bind(d);
+ d.querySelectorAll=s=>s==='article.detail #facts .infoRow'?[{querySelector:k=>({textContent:k==='dt'?'On market date':'2026-12-12'})}]:old(s);
+ const b=a.models.length;
+ const answer=await a.ask('how many days on market');
+ assert.match(answer,/Days on market isn’t shown on this listing/);
+ assert.match(answer,/on-market date of December 12, 2026/);
+ assert.doesNotMatch(answer,/\d+ days on market/);
+ assert.equal(a.models.length,b);
+});

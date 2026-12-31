@@ -1,11 +1,11 @@
 // Public-facing residential details. Never select private remarks, contact details,
 // occupant/seller data, documents, access instructions, or raw custom fields.
-type Kind="text"|"number"|"money"|"yesno"|"list"|"remarks";
+type Kind="text"|"number"|"money"|"yesno"|"list"|"remarks"|"date";
 type Spec={key:string;label:string;group:string;kind:Kind;addressOnly?:boolean;suffix?:string};
 const f=(key:string,label:string,group:string,kind:Kind="text",suffix?:string,addressOnly=false):Spec=>({key,label,group,kind,suffix,addressOnly});
 export const DETAIL_SPECS:Spec[]=[
  f("PublicRemarks","About this home","Overview","remarks"),
- f("PropertySubType","Property type","Overview","list"),f("YearBuilt","Year built","Overview","number"),f("DaysOnMarket","Days on market","Overview","number"),
+ f("PropertySubType","Property type","Overview","list"),f("YearBuilt","Year built","Overview","number"),f("DaysOnMarket","Days on market","Overview","number"),f("OnMarketDate","On market date","Overview","date"),
  f("LotSizeSquareFeet","Lot size","Overview","number"," sq ft"),f("LotSizeAcres","Lot size","Overview","number"," acres"),
  f("LivingArea","Living area","Overview","number"," sq ft"),f("SubdivisionName","Subdivision","Overview","text",undefined,true),
  f("PostalCode","ZIP code","Overview","text",undefined,true),f("NewConstructionYN","New construction","Overview","yesno"),
@@ -60,7 +60,11 @@ export function projectDetailFields(raw:unknown,fields:DetailField[],labels:Labe
   let value:string|undefined;let plain:number|undefined;
   if(meta.HasList===true||spec.kind==="list"){value=listValue(val,labels.get(spec.key),pt);}
   else if(spec.kind==="yesno"){const b=bool(val);if(b!==undefined)value=b?"Yes":"No";}
-  else if(spec.kind==="money"||spec.kind==="number"){
+  else if(spec.kind==="date"){
+   // Preserve the source calendar day; do not compute a restricted DOM count.
+   const m=typeof val==="string"?val.match(/^(\d{4}-\d{2}-\d{2})(?:T.*)?$/):null;
+   if(m){const dt=new Date(m[1]+"T00:00:00Z");if(Number.isFinite(dt.getTime())&&dt.toISOString().slice(0,10)===m[1])value=m[1];}
+  }else if(spec.kind==="money"||spec.kind==="number"){
    if(typeof val==="number"&&Number.isFinite(val)&&val>=0){plain=val;value=(spec.kind==="money"?"$":"")+(spec.key==="YearBuilt"||spec.key==="TaxYear"?String(val):val.toLocaleString("en-US",{minimumFractionDigits:0,maximumFractionDigits:2}))+(spec.suffix||"");}
   }else value=clean(val,300);
   if(!value)continue;

@@ -1113,8 +1113,8 @@ function resumeKnownSeller(t){
 }
 // Read back only the currently displayed listing's explicitly requested fact.
 // This route precedes search-filter and model interpretation; output is local.
-const LISTING_FACT_NAMES={dom:'Days on market',price:'List price',beds:'Bedrooms',baths:'Bathrooms',sqft:'Living area',year:'Year built',pool:'Private pool',garage:'Garage spaces',hoa:'HOA fee',taxes:'Annual property taxes'};
-const LISTING_FACT_VALUE={dom:/^(?:\d{1,5}|\d{1,2},\d{3})$/,price:/^\$[\d,]{1,14}$/,beds:/^\d{1,3}$/,baths:/^\d{1,3}(?:\.\d{1,2})?$/,sqft:/^[\d,]{1,12}(?: sq ft)?$/,year:/^\d{4}$/,pool:/^(?:Yes|No)$/,garage:/^\d{1,3}(?:\.\d{1,2})?$/,hoa:/^\$[\d,]{1,12}(?:\.\d{1,2})?$/,taxes:/^\$[\d,]{1,12}(?:\.\d{1,2})?$/};
+const LISTING_FACT_NAMES={dom:'Days on market',onmarket:'On market date',price:'List price',beds:'Bedrooms',baths:'Bathrooms',sqft:'Living area',year:'Year built',pool:'Private pool',garage:'Garage spaces',hoa:'HOA fee',taxes:'Annual property taxes'};
+const LISTING_FACT_VALUE={dom:/^(?:\d{1,5}|\d{1,2},\d{3})$/,onmarket:/^\d{4}-\d{2}-\d{2}$/,price:/^\$[\d,]{1,14}$/,beds:/^\d{1,3}$/,baths:/^\d{1,3}(?:\.\d{1,2})?$/,sqft:/^[\d,]{1,12}(?: sq ft)?$/,year:/^\d{4}$/,pool:/^(?:Yes|No)$/,garage:/^\d{1,3}(?:\.\d{1,2})?$/,hoa:/^\$[\d,]{1,12}(?:\.\d{1,2})?$/,taxes:/^\$[\d,]{1,12}(?:\.\d{1,2})?$/};
 const LISTING_READ_SCREEN='I’ve put the listing information in our conversation.';
 const LISTING_READ_SELECT='Open the home you mean, then I can read the information shown on that listing.';
 const LISTING_READ_MISSING='That information is not shown on the selected listing, so I don’t want to guess.';
@@ -1124,6 +1124,7 @@ function requestedListingFacts(t){
  if(!/\b(?:how (?:many|much|long|old|big)|what(?:'s|’s| is| are| was)?|when was|does (?:it|this|that)|is there|tell me|do (?:we|you) know|can you tell me)\b|\?$/i.test(t))return [];
  const fields=[];
  if(/\b(?:days on (?:the )?market|how (?:long|many days).{0,45}(?:listed|on (?:the )?market)|how long has (?:it|this|that|the (?:house|home|property)) been (?:up|for sale)|\bDOM\b)/i.test(t))fields.push('dom');
+ if(/\b(?:when (?:did|was|has).{0,35}(?:listed|go on (?:the )?market|put on (?:the )?market)|on market date|listing date)\b/i.test(t))fields.push('onmarket');
  if(/\b(?:asking price|list price|price of (?:it|this|that|the home)|how much (?:is|are they asking)|what(?:'s|’s| is) (?:the )?price)\b/i.test(t))fields.push('price');
  if(/\b(?:how many (?:bedrooms?|beds)|(?:number of|what are the) (?:bedrooms?|beds))\b/i.test(t))fields.push('beds');
  if(/\b(?:how many (?:bathrooms?|baths)|number of (?:bathrooms?|baths)|how many (?:bedrooms?|beds) and (?:bathrooms?|baths))\b/i.test(t))fields.push('baths');
@@ -1138,6 +1139,7 @@ function requestedListingFacts(t){
 async function routeOwnerListingFacts(t){
  if(!unifiedMode||!widgetMode||!state.idxPrepared||sellerLookup.stage||unifiedConversation.goal==='seller'||ownerShowingActive)return false;
  const keys=requestedListingFacts(t);if(!keys.length)return false;
+ if(keys.includes('dom')&&!keys.includes('onmarket')&&keys.length<4)keys.push('onmarket');
  sellerTurn(t);busy=true;
  const nonce=++listingReadNonce;
  const result=await new Promise(resolve=>{
@@ -1149,10 +1151,11 @@ async function routeOwnerListingFacts(t){
  const values=result.facts||[],sentences=[];
  for(const key of keys){const fact=values.find(x=>x.key===key&&typeof x.value==='string'&&LISTING_FACT_VALUE[key].test(x.value));if(!fact)continue;
   if(key==='dom')sentences.push('The listing shows '+Number(fact.value.replace(/,/g,''))+' '+(Number(fact.value.replace(/,/g,''))===1?'day':'days')+' on market.');
+  else if(key==='onmarket'){const date=new Date(fact.value+'T00:00:00Z');if(Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===fact.value)sentences.push('The listing shows an on-market date of '+date.toLocaleDateString('en-US',{timeZone:'UTC',year:'numeric',month:'long',day:'numeric'})+'.');}
   else sentences.push(LISTING_FACT_NAMES[key]+': '+fact.value+(key==='sqft'&&!/sq ft$/.test(fact.value)?' sq ft':'')+'.');
  }
- if(sentences.length){const missing=keys.filter(k=>!values.some(x=>x.key===k&&typeof x.value==='string'&&LISTING_FACT_VALUE[k].test(x.value)));sellerReply(sentences.join(' ')+(missing.length?' '+missing.map(k=>LISTING_FACT_NAMES[k]).join(', ')+' not shown.':'')+' Source: the displayed ARMLS listing.',{localListingFact:true,spokenFallback:LISTING_READ_SCREEN});}
- else sellerReply(result.status==='select'||result.status==='not_found'?LISTING_READ_SELECT:keys.length===1&&keys[0]==='dom'?'Days on market isn’t shown on this listing. I don’t want to guess.':LISTING_READ_MISSING);
+ if(sentences.length){const missing=keys.filter(k=>!values.some(x=>x.key===k&&typeof x.value==='string'&&LISTING_FACT_VALUE[k].test(x.value)));sellerReply((missing.includes('dom')?'Days on market isn’t shown on this listing. ':'')+sentences.join(' ')+(missing.some(k=>k!=='dom'&&k!=='onmarket')?' '+missing.filter(k=>k!=='dom'&&k!=='onmarket').map(k=>LISTING_FACT_NAMES[k]).join(', ')+' not shown.':'')+' Source: the displayed ARMLS listing.',{localListingFact:true,spokenFallback:LISTING_READ_SCREEN});}
+ else sellerReply(result.status==='select'||result.status==='not_found'?LISTING_READ_SELECT:keys.includes('dom')&&keys.every(k=>['dom','onmarket'].includes(k))?'Days on market isn’t shown on this listing. I don’t want to guess.':LISTING_READ_MISSING);
  return true;
 }
 function handleOwnerListingFacts(e){
@@ -1318,7 +1321,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }catch{q('voiceStatus').textContent='Live AI temporarily unavailable.';say('Sorry, I couldn’t get a live response just now. Please try again.',{choices:[['Retry',()=>ask(t)]]});scrollLatest()}
  finally{busy=false;q('composer').querySelector('button[type=submit]').disabled=false;q('composer').querySelector('button[type=submit]').textContent='Send'}
 }
-fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v16':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
+fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v17':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
 q('composer').onsubmit=e=>{e.preventDefault();submitComposerTurn();};
 q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposerTurn();}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));

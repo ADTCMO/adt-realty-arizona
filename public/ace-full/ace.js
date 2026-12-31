@@ -1492,6 +1492,20 @@ function requestedListingFacts(t){
 function ownerPropertyStatusIntent(raw){
  const text=cleanSellerAddress(raw),t=String(raw||'').trim().replace(/[’‘]/g,"'");
  if(!(/\b(?:up for sale|on (?:the )?market|for sale|currently listed|still listed|active listing|still available|currently available|is listed|is available|available for purchase)\b/i.test(t)||/\b(?:is|was|check if|see if|know if)\b.{0,135}\b(?:listed|active|available)[?.! ]*$/i.test(t))||/\b(?:not for sale|don't want to (?:buy|sell)|do not want to (?:buy|sell)|put (?:my|our) (?:home|house|property) (?:up )?for sale|list (?:my|our) (?:home|house|property))\b/i.test(t))return null;
+ // Extract the address span independently of whether the user puts the
+ // availability question before, after, or in a separate sentence.
+ const street=ownerShowingAddress(text);if(street&&/^[1-9]\d{0,7}\s/.test(street)){
+  const tail=text.slice(text.indexOf(street)+street.length).replace(/^[, .!?]+/,'').replace(/^(?:in|located in)\s+/i,'');
+  const city=globalThis.ACE_IDX_LINK.cities.slice().sort((a,b)=>b.length-a.length).find(x=>new RegExp('^'+x+'(?:\\b|$)','i').test(tail));
+  if(city){
+   const region=tail.slice(city.length).trim().replace(/^,\s*/,'');
+   const state=region.match(/^(?:([A-Z]{2})(?:\b|$)|([A-Za-z ]+)(?:,|\d{5}|[.!?]|$))/);
+   // If a recognized US state follows the city, don't assume Arizona.
+   const st=state&&String(state[1]||state[2]||'').trim().toLowerCase();
+   if(st&&((Object.values(US).map(x=>x.toLowerCase()).includes(st)&&st!=='az')||(Object.hasOwn(US,st)&&US[st]!=='AZ')))return {invalid:true};
+   return {street,city};
+  }
+ }
  const cut=text.replace(/\s+(?:(?:is|was|still|currently|already|now)\s+)*(?:up for sale|on (?:the )?market|for sale|currently listed|still listed|active listing|still available|currently available|listed|active|available for purchase|available)\b.*$/i,'').trim();
  const clean=cut.replace(/[?.!, ]+$/,'').replace(/\s+(?:in|located in)\s+/i,', ');
  const full=parseSellerAddress(clean)||parseSellerAddress(clean+', Arizona');

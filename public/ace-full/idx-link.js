@@ -1,7 +1,7 @@
 // Criteria-only adapter. Never fetches, stores, receives or forwards listing data.
 (function(root){
   const origin='https://www.adtrealtyaz.com';
-  const cities=['Chandler','Gilbert','Mesa','Tempe','Scottsdale','Queen Creek','San Tan Valley','Phoenix'];
+  const cities=["Chandler","Gilbert","Mesa","Tempe","Scottsdale","Queen Creek","San Tan Valley","Phoenix","Apache Junction","Anthem","Avondale","Buckeye","Carefree","Cave Creek","El Mirage","Fountain Hills","Gila Bend","Glendale","Goodyear","Guadalupe","Litchfield Park","Paradise Valley","Peoria","Sun City","Sun City West","Surprise","Tolleson","Wickenburg","Youngtown","Aguila","Arlington","Fort McDowell","Laveen","Morristown","New River","Rio Verde","Sun Lakes","Tonopah","Waddell","Wittmann","Arizona City","Casa Grande","Coolidge","Eloy","Florence","Gold Canyon","Kearny","Maricopa","Mammoth","Marana","Oracle","Queen Valley","Superior","Stanfield","San Manuel"];
   const numberFields=[['min','minPrice',1,25000000],['max','maxPrice',1,25000000],['beds','beds',1,10],['baths','baths',1,10],['story','stories',1,2],['garage','garage',1,10],['minSqft','minSqft',100,30000],['maxSqft','maxSqft',100,30000],['minYear','minYear',1800,2100],['maxYear','maxYear',1800,2100],['minLotSqft','minLotSqft',100,10000000]];
   const features=['mountain','golf','basement','guestHouse','waterfront','rvGarage'];
   const advancedKeys=['minSqft','maxSqft','minYear','maxYear','minLotSqft',...features];
@@ -150,17 +150,22 @@
   }
   function unsupportedCity(text=''){
     const t=String(text||'').toLowerCase();
+    // A supported city anywhere in an explicit replacement is valid. In
+    // particular, "add Chandler as the city to search in" contains no target
+    // after 'to': it already supplied Chandler.
+    const mentions=ownerCityMentions(t);
     const explicit=t.match(/\b(?:change|switch|set|move|update)\b[^.!?]{0,28}?\b(?:city|location|area)\b[^.!?]{0,35}?\bto\s+([^.!?]+)/i)||t.match(/\b(?:city|location|area)\s+(?:to|is|should be)\s+([^.!?]+)/i);
     if(explicit){
       const target=explicit[1].trim();
-      if(!cities.some(c=>new RegExp('^'+c.toLowerCase()+'\\b').test(target))&&!/^(?:the )?(?:east valley|any city|all cities|anywhere)\b/i.test(target))return true;
+      if(!cities.some(c=>new RegExp('^'+c.toLowerCase()+'\\b').test(target))&&!/^(?:the )?(?:east valley|any city|all cities|anywhere|maricopa county|pinal county|search in|look in)\b/i.test(target))return true;
     }
-    const known=/\b(?:tucson|flagstaff|sedona|goodyear|peoria|surprise|glendale|avondale|buckeye|maricopa|casa grande|sun city(?: west)?|fountain hills|anthem|apache junction|florence|prescott|yuma|sierra vista|show low|payson|safford|lake havasu|kingman|fort wayne|scottsdale heights)\b/i;
-    return known.test(t)&&/\b(?:show|find|search|look|browse|city|change|switch|instead|how about|what about|try|homes?|houses?|listings?|move|now)\b/i.test(t);
+    const outside=/\b(?:tucson|flagstaff|sedona|prescott|yuma|sierra vista|show low|payson|safford|lake havasu|kingman|fort wayne|scottsdale heights)\b/i;
+    if(outside.test(t)&&/\b(?:show|find|search|look|browse|city|change|switch|instead|how about|what about|try|homes?|houses?|listings?|move|now)\b/i.test(t))return true;
+    return false;
   }
   function explainUnsupported(text=''){
     const bath=fractionalBath(text);if(bath)return 'The live IDX currently accepts a whole-number minimum for bathrooms. Did you want at least '+bath[0]+' or at least '+bath[1]+' bathrooms? I’ll keep the prior search unchanged until you choose.';
-    if(unsupportedCity(text))return 'That city is not in our currently supported IDX search area. I’ll keep your previous search unchanged. Choose Chandler, Gilbert, Mesa, Tempe, Scottsdale, Queen Creek, San Tan Valley or Phoenix.';
+    if(unsupportedCity(text))return 'That city is not in our currently supported IDX search area. I’ll keep your previous search unchanged. Choose a city in the Maricopa or Pinal area. Available listings depend on our licensed IDX feed.';
     if(marketTimeFilter(text))return 'Days on market and listing-date recency are not available as searchable filters in this IDX feed. I will keep your prior search unchanged and can use the other verified filters.';
     const a=advancedExtract(text);
     if(a.issues.length)return a.issues[0];
@@ -261,6 +266,11 @@
     if(!prior.city||financeQuestion(t)||paused(t)&&!ownerPoolIntent(t))return t;
     t=t.replace(/\b(the|my|our|a|is|to|bedrooms?|bathrooms?|baths?|garage|price|budget)\s+\1\b/gi,'$1');
     t=t.replace(/\bmake\s+those\b/gi,'make that');
+    const featureSwitch=t.match(/\b(?:change|switch|replace|swap)\b.{0,22}\bfrom\s+(.+?)\s+to\s+(.+)$/i);
+    if(featureSwitch){const from=Object.keys(featurePatterns).filter(k=>featurePatterns[k].test(featureSwitch[1]));const to=Object.keys(featurePatterns).filter(k=>featurePatterns[k].test(featureSwitch[2]));if(from.length===1&&to.length===1&&from[0]!==to[0])t='remove '+featureNames[from[0]]+' filter; require '+featureNames[to[0]];}
+    const loc=ownerCityMentions(t);
+    if(loc.length===1&&/\b(?:same (?:parameters|criteria|filters|requirements)|add .{0,50} as (?:the |my )?city|i said|switch (?:it )?to|look in)\b/i.test(t)&&!Object.keys(extract(t)).some(k=>k!=='city'&&k!=='area'))t='switch to '+loc[0].city;
+
     t=t.replace(/^(?:\s*(?:please|actually|okay|yeah)[,. ]+)?(?:make|change|set|update)\s+(?:the\s+)?(?:baths?|bathrooms?)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:baths?|bathrooms?)[.! ]*$/i,'$1 bathrooms');
     t=t.replace(/\b(one|two|1|2)[ -]levels?\b/gi,'$1 story');
     t=t.replace(/\b(?:drop|remove|clear)\s+(?:(?:the|my|our)\s+)?bath(?:s)?\s+(?:filter|requirement)\b/gi,'remove bathroom filter');
@@ -286,7 +296,9 @@
     return t;
   }
   function ownerCityMentions(text=''){
-    return cities.flatMap(c=>[...text.matchAll(new RegExp('\\b'+c+'\\b','gi'))].map(m=>({city:c,index:m.index,text:m[0]}))).sort((a,b)=>a.index-b.index);
+    const t=String(text||'');
+    const hits=cities.flatMap(c=>[...t.matchAll(new RegExp('\\b'+c+'\\b','gi'))].filter(m=>!(c==='Maricopa'&&/^\s+county\b/i.test(t.slice(m.index+m[0].length)))).map(m=>({city:c,index:m.index,text:m[0]})));
+    return hits.sort((a,b)=>a.index-b.index||b.text.length-a.text.length).filter((m,i,all)=>!all.slice(0,i).some(x=>x.index<=m.index&&x.index+x.text.length>=m.index+m.text.length));
   }
   function ownerRefinementIssue(text='',prior={}){
     if(!prior.city||paused(text)||financeQuestion(text))return '';
@@ -325,7 +337,7 @@
   function ownerSearchConfirmation(text=''){
     const t=String(text||'').trim().replace(/^\s*(?:(?:uh|um|er|well)[,. ]+)+/i,'');
     if(/^(?:(?:yeah|yes|yep|okay|ok|sure)[,. ]+)?(?:that(?:'d|’d| would) be great|sounds good|that sounds good|go ahead)[,. ]+(?:please )?show me (?:the |matching )?(?:homes|houses|listings)[.!?, ]*$/i.test(t))return true;
-    return /^(?:(?:yeah|yes|yep|okay|ok|sure)[,. ]+)?(?:sounds good|you got it|that sounds good|that(?:'s|’s| is) (?:right|correct|good|fine|perfect)|that(?:'d|’d| would) be great|that works|looks good|correct|right|exactly|perfect)[.!?, ]*$/i.test(t)||/^(?:(?:yes|yeah|yep|sure|okay|ok|of course|absolutely|sounds good|go ahead|i(?:'d|’d| would) love to|show me|please do|please|why not|that works|that(?:'d|’d| would) be great)(?:[,.! ]+please)?|(?:yes|yeah|yep|sure|okay|ok)[,.! ]+(?:go ahead|show me|please do))[.!?, ]*$/i.test(t);
+    return /^(?:(?:yeah|yes|yep|okay|ok|sure|absolutely|of course)[,. ]+)?(?:sounds good|you got it|that sounds good|that(?:'s|’s| is) (?:right|correct|good|fine|perfect)|that(?:'d|’d| would) be great|that works|looks good|correct|right|exactly|perfect)[.!?, ]*$/i.test(t)||/^(?:(?:yes|yeah|yep|sure|okay|ok|of course|absolutely|sounds good|go ahead|i(?:'d|’d| would) love to|show me|please do|please|why not|that works|that(?:'d|’d| would) be great)(?:[,.! ]+please)?|(?:yes|yeah|yep|sure|okay|ok)[,.! ]+(?:go ahead|show me|please do))[.!?, ]*$/i.test(t);
   }
   function ownerSearchDecline(text=''){
     const t=String(text||'').trim().replace(/^\s*(?:(?:uh|um|er|well)[,. ]+)+/i,'');
@@ -399,7 +411,7 @@
     return {criteria,issue:issues[0]||''};
   }
   function extract(text=''){
-    const t=text.toLowerCase().replace(/\b(\d+)\.0+\s*[- ]?(bathrooms?|baths?)\b/g,'$1 $2'),a=advancedExtract(text),f={...a.criteria};const hit=cities.filter(c=>new RegExp('\\b'+c.toLowerCase()+'\\b').test(t));
+    const t=text.toLowerCase().replace(/\b(\d+)\.0+\s*[- ]?(bathrooms?|baths?)\b/g,'$1 $2'),a=advancedExtract(text),f={...a.criteria};const hit=[...new Set(ownerCityMentions(t).map(x=>x.city))];
     if(hit.length===1)f.city=hit[0];else if(hit.length>1)f.area='East Valley';
     if(/\beast valley\b/.test(t)&&!f.city)f.area='East Valley';
     const matches=(p)=>t.match(p);

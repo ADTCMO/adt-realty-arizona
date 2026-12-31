@@ -132,7 +132,7 @@ function collectSellerFacts(raw,facts={},expected=''){
  else if(/\bbasement\b/.test(t)&&!/\b(?:basement homes?|what is|do you|does it|is there)\b/.test(t))put('basement',next.basement||'Yes; finish not confirmed');
 
  if(/\b(?:no|without|doesn.t have|do not have|don.t have|not a)\s+(?:(?:a|private|swimming)\s+)*pool\b|\b(?:only|just)\s+(?:a\s+)?(?:community|shared|hoa) pool\b/.test(t)||expected==='pool'&&/\b(?:community|shared|hoa) pool\b/.test(t)&&!/\b(?:private|our own|my own) pool\b/.test(t))put('pool','No');
- else if(/\b(?:has|have|with|yes(?:,? it has)?)\s+(?:(?:a|private|swimming)\s+)*pool\b|\b(?:private|swimming|heated|diving|play) pool\b/.test(t))put('pool','Yes');
+ else if(/\b(?:has|have|with|yes(?:,? it has)?)\s+(?:(?:a|private|swimming)\s+)*pool\b|\b(?:private|swimming|heated|diving|play) pool\b|\b(?:has|have|with)\b[^.!?]{0,90}\b(?:and|plus|also)\s+(?:a\s+)?pool\b/.test(t)&&!/\b(?:community|shared|hoa) pool\b/.test(t))put('pool','Yes');
  if(/\bno (?:car )?garage\b|\bno garage spaces?\b|\bstreet parking only\b/.test(t))put('garage','0');
  else count(t.match(/\b(\d{1,2})\s*(?:-\s*)?(?:car(?:s)?\s+(?:garage|spaces?)|garage\s+spaces?|carport\s+spaces?)\b/),'garage',20);
  if(expected==='bedsBaths'&&!next.beds&&!next.baths){const m=t.match(/^\s*(\d{1,2})(?:\s*(?:and|,|\/|by)\s*)(\d{1,2}(?:\.\d+)?)\s*[.!?]?$/);if(m){put('beds',m[1]);put('baths',m[2]);}}

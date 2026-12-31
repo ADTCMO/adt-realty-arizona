@@ -38,7 +38,7 @@ function extractFilters(t){t=t.toLowerCase();const f={};if(/\beast valley\b/.tes
  if(lo>=50&&lo<5000&&!rng[2]&&hi>=50000&&hi<=5000000&&lo*1000<=hi)lo*=1000;
  if(hi>=50&&hi<5000&&!rng[4]&&lo>=50000&&lo<=5000000&&hi*1000>=lo)hi*=1000;
  if(lo>=50000&&hi<=5000000&&hi>=lo){f.min=lo;f.max=hi;}}
-else{const m=t.match(/(?:under|below|up to|maximum|max|budget(?: is)?|around|about|approximately)\s*\$?([\d,.]+)\s*([km])?/);if(m&&num(m[1],m[2])>=50000)f.max=num(m[1],m[2]);}return typeof idxMode!=='undefined'&&idxMode?{...f,...globalThis.ACE_IDX_LINK.extract(t)}:f}
+else{const m=t.match(/(?:under|below|up to|maximum|max|budget(?: is)?|around|about|approximately)\s*\$?([\d,.]+)\s*([km])?/);if(m&&num(m[1],m[2])>=50000)f.max=num(m[1],m[2]);}return typeof idxMode!=='undefined'&&idxMode?globalThis.ACE_IDX_LINK.extract(t):f}
 function matches(h,f){return (!f.city||h.city===f.city)&&(!f.min||h.price>=f.min)&&(!f.max||h.price<=f.max)&&(!f.story||h.story===f.story)&&(!f.beds||h.beds>=f.beds)&&(!f.garage||h.garage>=f.garage)&&(!f.pool||f.pool==='any'&&h.pool!=='none'||h.pool===f.pool)}
 function search(t){state.mode='search';state.topics.add('Home search');
 if(idxMode){
@@ -1454,6 +1454,41 @@ function ownerHumanSearchCorrection(raw){
  return false;
 }
 
+
+function ownerContextualSearchTurn(raw){
+ if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||sellerLookup.stage||ownerShowingActive||state.paymentPlan?.active||ownerSellerPropertyTopic(raw))return false;
+ const idx=globalThis.ACE_IDX_LINK;
+ const prior=state.idxPrepared?{...state.filters}:{...buyerProfile.preferences};
+ if(!prior.city||!['buyer','both'].includes(unifiedConversation.goal))return false;
+ const t=String(raw||'').trim(),n=t.toLowerCase().replace(/[’‘]/g,"'");
+ const issue=reply=>{sellerTurn(raw);sellerReply(reply);return true;};
+ const run=criteria=>{
+  const valid=idx.link(criteria);if(valid.error)return issue(valid.error);
+  state.idxPendingSearch=null;unifiedConversation={...unifiedConversation,goal:'buyer',pending:'none',searchPrepared:true};buyerProfile.pausedSearch=false;
+  sellerTurn(raw);sellerReply('I’ll show the homes matching your search alongside our conversation.',{render:box=>renderIdxLink(box,valid.criteria)});return true;
+ };
+ // Read-only display confirmation is safe, but only against the actual pending search.
+ if((state.idxPendingSearch||unifiedConversation.pending==='search')&&idx.ownerSearchConfirmation(t))return run(state.idxPendingSearch||buyerProfile.preferences);
+ if(!state.idxPrepared||idx.financeQuestion(t))return false;
+ const scoped=idx.buyerCriteriaText(t);if(!scoped)return false;
+ const normalized=idx.ownerRefinementText(scoped,prior);
+ // Distinguish references to one property's factual fields from plural filter requests.
+ const pluralFilter=/\b(?:which ones|which (?:homes|houses|properties|listings)|narrow (?:it|them|those|the results)|ones that|only (?:want|ask for|show)|same (?:parameters|criteria|filters)|change (?:it|them|that)|switch (?:it|them|that)|add .{0,50} as (?:the |my )?city|i said|look in|take .{0,40} away|remove .{0,40} filter)\b/i.test(scoped);
+ if(!pluralFilter&&requestedListingFacts(t).length)return false;
+ if(!pluralFilter&&!idx.refineIntent(normalized,prior))return false;
+ if(/\b(?:maricopa|pinal) county\b/i.test(scoped)&&!idx.extract(scoped).city)return issue('Which city or community in that county would you like to search? I can keep your other filters.');
+ const refusal=idx.ownerPoolIntent(normalized);
+ if(idx.paused(normalized)&&refusal!=='remove')return false;
+ const problem=idx.ownerRefinementIssue(normalized,prior)||idx.explainUnsupported(normalized);
+ if(problem)return issue(problem);
+ if(['exclude','community'].includes(refusal))return issue('The live search supports a private-pool filter or no pool filter. Which would you prefer?');
+ const changes=idx.extract(normalized),clears=idx.clearedFilters(normalized);
+ if(!Object.keys(changes).length&&!clears.length&&refusal!=='remove')return false;
+ const criteria=idx.mergeCriteria(prior,normalized,changes);
+ if(refusal==='remove')delete criteria.pool;
+ return run(criteria);
+}
+
 function ownerReviewSafety(t){
  if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||busy)return false;
  const n=String(t).toLowerCase().replace(/[’‘]/g,"'");
@@ -1523,6 +1558,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  if(resumeKnownSeller(t))return;
  if((spokenBudgetDraft||spokenBudgetRetry)&&routeSpokenBudget(t))return;
  if(ownerHumanSearchCorrection(t))return;
+ if(ownerContextualSearchTurn(t))return;
  if(await routeOwnerListingFacts(t))return;
  if(routeOwnerShowing(t))return;
  if(await askUnified(t))return;

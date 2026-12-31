@@ -50,3 +50,5 @@ test('calculator narration remains fixed and does not share private figures',()=
  assert.equal(mod.allowedOwnerSpeech(req(),{text:'Your personal down payment is $29,000.'}),null);
 });
 test('brief distraction responses are fixed, private, and non-identifying',()=>{for(const text of ['Take your time. We can pick up where we left off.','Welcome back. The previous question is still in our conversation.']){assert.equal(mod.allowedOwnerSpeech(req(),{text}),text);assert.equal(mod.allowedOwnerSpeech(req('no'),{text}),null);assert.equal(mod.allowedOwnerSpeech(req(),{text:text+' 123 Main Drive'}),null);}});
+
+test('clarification and loop recovery use fixed private, non-identifying speech',()=>{for(const text of ["Sorry, I didn’t understand that. Could you say it again?","I’m sorry, I’m caught in a loop. Let me regroup. You can type your answer or ask me to switch topics."]){assert.equal(mod.allowedOwnerSpeech(req(),{text}),text);assert.equal(mod.allowedOwnerSpeech(req('no'),{text}),null);assert.equal(mod.allowedOwnerSpeech(req(),{text:text+' 123 Main Drive'}),null);}});

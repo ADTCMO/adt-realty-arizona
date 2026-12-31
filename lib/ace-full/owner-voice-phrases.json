@@ -174,5 +174,7 @@
   "Got it. That’s your monthly housing target, not a purchase price. Would you like to explore affordability?",
   "Possibly. ADT can help negotiate a seller credit toward closing costs, subject to the seller agreeing and your lender’s program limits. Would you like to explore those costs?",
   "Take your time. We can pick up where we left off.",
-  "Welcome back. The previous question is still in our conversation."
+  "Welcome back. The previous question is still in our conversation.",
+  "Sorry, I didn’t understand that. Could you say it again?",
+  "I’m sorry, I’m caught in a loop. Let me regroup. You can type your answer or ask me to switch topics."
 ]

@@ -133,7 +133,7 @@ function discoveryReply(t,a){document.body.classList.add('active-chat');state.qu
 // Only remember explicit buyer representation; never infer a signed agreement
 // from a question about it, or solicit an already represented buyer.
 function rememberBuyerRepresentation(t){
- const buyerContext=state.idxPrepared||buyerProfile.preferences?.city||/\b(?:buy(?:ing|er)?|tour|showing)\b/i.test(t)||dialogue.slice(-10).some(x=>x.role==='user'&&/\b(?:buy(?:ing|er)?|tour|showing)\b/i.test(x.content||''));
+ const buyerContext=ownerShowingActive||state.idxPrepared||buyerProfile.preferences?.city||/\b(?:buy(?:ing|er)?|tour|showing)\b/i.test(t)||dialogue.slice(-10).some(x=>x.role==='user'&&/\b(?:buy(?:ing|er)?|tour|showing)\b/i.test(x.content||''));
  if(!buyerContext||/^[\s]*(?:what|why|how|if|do|does|would|can|should|is|are)\b/i.test(t))return;
  if(/\b(?:i|we)\s+(?:don['’]t|do not)\s+(?:currently\s+)?(?:have|work with)\s+(?:an?|any|a buyer['’]s)\s+(?:real estate )?(?:agent|realtor)\b|\b(?:i(?:['’]m| am)|we(?:['’]re| are))\s+not\s+(?:working with|represented by)\s+(?:an?|any)\s+(?:agent|realtor)\b|\b(?:i|we)\s+(?:no longer|used to but don['’]t)\s+(?:have|work with)\s+(?:an?|our)\s+(?:agent|realtor)\b/i.test(t)){buyerProfile.represented=false;return;}
  if(/\b(?:i|we)\s+(?:already\s+|currently\s+)?(?:have|work with)\s+(?:an?|my|our|a buyer['’]s)\s+(?:real estate )?(?:agent|realtor)\b|\b(?:i(?:['’]m| am)|we(?:['’]re| are))\s+(?:already\s+|currently\s+)?(?:working with|represented by)\s+(?:an?|my|our)\s+(?:agent|realtor)\b|\b(?:i|we)(?:['’]ve| have)?\s+(?:already\s+)?signed\s+(?:a|the|my|our)\s+buyer[- ]broker\s+agreement\b/i.test(t))buyerProfile.represented=true;
@@ -944,6 +944,9 @@ async function routeDay2Education(t){
 }
 // The single conversational engine is the front door, unless the visitor is
 // actively entering private tool data. Those values must never enter AI chat.
+function ownerSellerBuyerPivot(t){
+ return sellerBuyerPivot(t)||Boolean(unifiedMode&&sellerCmaQaEnabled&&!explicitOwnerValuation(t)&&!/\b(?:before (?:I|we) sell|buy before selling|sell before buying|buy and sell|sell and buy)\b/i.test(t)&&(/\b(?:now|actually|instead|want|would like|looking|can we|can you|let.s)\b.{0,60}\b(?:look(?:ing)? (?:at|for)\s+(?:homes?|houses?|listings?)|buy(?:ing)?\s+(?:in|around|near)\s+(?:Chandler|Gilbert|Mesa|Tempe|Scottsdale|Queen Creek|San Tan Valley|Phoenix|the East Valley))\b/i.test(t)));
+}
 function unifiedLocalTurn(t){
  const stage=sellerLookup.stage;
  const captured=extractCmaContact(t);
@@ -954,10 +957,10 @@ function unifiedLocalTurn(t){
  if(stage==='cmaOffer'){
   // Only a clear response to the specific offer goes to the intake adapter.
   // Mixed answers, objections, or educational follow-ups stay conversational.
-  return !sellerBuyerPivot(t)&&(/^(?:yes|yeah|yep|sure|okay|ok|please|please do|go ahead|sounds good|absolutely|that(?:'d| would) be great|no|no thanks|no thank you|not now|not yet|cancel|stop)[.! ]*$/i.test(t)||wantsCmaRequest(t)&&!/[?]/.test(t));
+  return !ownerSellerBuyerPivot(t)&&(/^(?:yes|yeah|yep|sure|okay|ok|please|please do|go ahead|sounds good|absolutely|that(?:'d| would) be great|no|no thanks|no thank you|not now|not yet|cancel|stop)[.! ]*$/i.test(t)||wantsCmaRequest(t)&&!/[?]/.test(t));
  }
  if(stage){
-  if(sellerBuyerPivot(t))return false;
+  if(ownerSellerBuyerPivot(t))return false;
   if(sellerCmaQaEnabled&&stage==='addressConfirm'&&!/[?]$/.test(t))return true;
   if(sellerConsentHold(t)||/^(?:stop|cancel|never mind|skip|no thanks)[.! ]*$/i.test(t))return true;
   // Contact and address slots are unconditionally local; the existing tool
@@ -1002,7 +1005,7 @@ async function askUnified(t){
  const followupQuestion=/\b(?:what|why|how|explain|tell me|want to know|need to know|wondering)\b/i.test(t)||/[?]$/.test(t);
  // The visible RPR result may have offered a CMA itself, without creating any
  // model pending state. A composite decline still closes that local offer.
- if(sellerLookup.stage==='cmaOffer'&&!followupQuestion&&!sellerBuyerPivot(t)&&(sellerCmaOfferDecision(t)==='decline'||/\b(?:not ready to (?:talk|speak|meet)(?: to| with)?|just curious|only curious|no agent|no follow.up)\b/i.test(t))){
+ if(sellerLookup.stage==='cmaOffer'&&!followupQuestion&&!ownerSellerBuyerPivot(t)&&(sellerCmaOfferDecision(t)==='decline'||/\b(?:not ready to (?:talk|speak|meet)(?: to| with)?|just curious|only curious|no agent|no follow.up)\b/i.test(t))){
   sellerTurn(t);sellerBrainPause('seller');sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';unifiedConversation.pending='none';sellerReply('No problem. You can keep the estimate and come back anytime.');return true;
  }
  const completedCourtesy=sellerCompletedAcknowledgement(t,sellerLookup);
@@ -1013,7 +1016,7 @@ async function askUnified(t){
   unifiedConversation.pending='none';return false;
  }
  // Reconcile a buyer/seller goal switch without discarding known property data.
- if(sellerBuyerPivot(t)&&sellerLookup.stage){
+ if(ownerSellerBuyerPivot(t)&&sellerLookup.stage){
   if(sellerLookup.stage==='addressConfirm'&&sellerLookup.pendingAddress&&!sellerLookup.addressNumberConflict){
    const a=sellerLookup.pendingAddress,pre=t.replace(/[’‘]/g,"'").split(/\b(?:but|actually|hold off|now i|let's)\b/i)[0].trim();
    // Voice transcription may echo ACE's question and repeat the answer.
@@ -1111,6 +1114,17 @@ function resumeKnownSeller(t){
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  const t=String(raw||'').trim();if(!t||busy)return;
  if(unifiedMode&&/^(?:who (?:do|are) you (?:work(?:ing)? for|with)|who (?:owns|runs) ACE|what (?:company|brokerage) (?:are you with|do you work for))[?! .]*$/i.test(t)){sellerTurn(t);sellerReply(ACE_BROKER_REPLY);return;}
+ // An explicit report withdrawal cannot become a contact field, and a
+ // hesitation while taking a name must never advance to the review stage.
+ if(unifiedMode&&sellerCmaQaEnabled&&/^cma/.test(sellerLookup.stage||'')){
+  const withdrawal=/^(?:no thanks|no thank you|cancel(?: the request)?|(?:actually[, ]+)?i changed my mind|no[, ]+i just want the estimate|i don.t want (?:a|the) cma)[.! ]*$/i.test(t);
+  if(withdrawal){const uncertain=sellerLookup.cma?.reconcileOnly===true;
+   sellerTurn(t);sellerBrainPause('seller');sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';unifiedConversation.pending='none';
+   sellerReply(uncertain?'I won’t retry it. The earlier request status is not confirmed.':'No problem. Nothing was sent.');return;}
+  if(sellerLookup.stage==='cmaName'&&/^(?:uh+|um+|hold on|hang on|wait(?: a second)?|one second|let me think|give me a minute|okay|yeah|sure)[.! ]*$/i.test(t)){
+   sellerTurn(t);sellerReply('Please provide a sample name for the test request.');return;
+  }
+ }
  if(ownerSellerOpening(t))return;
  if(resumeKnownSeller(t))return;
  if((spokenBudgetDraft||spokenBudgetRetry)&&routeSpokenBudget(t))return;
@@ -1253,7 +1267,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }catch{q('voiceStatus').textContent='Live AI temporarily unavailable.';say('Sorry, I couldn’t get a live response just now. Please try again.',{choices:[['Retry',()=>ask(t)]]});scrollLatest()}
  finally{busy=false;q('composer').querySelector('button[type=submit]').disabled=false;q('composer').querySelector('button[type=submit]').textContent='Send'}
 }
-fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v11':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
+fetch('/ask-ace/full/api/chat',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{ownerSpeechSelected=x?.ownerSpeechSelected===true;ownerSpeechEnabled=x?.ownerSpeechEnabled===true;if(x?.enabled){aiMode=true;unifiedMode=x.unified===true;q('aiBadge').textContent=unifiedMode?'Private QA · Unified ACE brain · Voice J v12':idxMode?'Live AI · Brokerage IDX search':'Live AI · Fictional home data';}else q('aiBadge').textContent='Guided tools · AI conversation not enabled'}).catch(()=>{q('aiBadge').textContent='Guided tools · AI conversation not enabled'});
 q('composer').onsubmit=e=>{e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)};
 q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const value=q('prompt').value;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);q('prompt').value='';ask(value)}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));

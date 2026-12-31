@@ -354,6 +354,10 @@ function ownerShowingFill(nonce,fields,submit,attempt=0,sequence=null){
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
  if(e.data?.type==='ace-widget-copy-review'&&testerQa){openAceCopyReview();return;}
+ if(e.data?.type==='ace-widget-selected-property-reference'&&testerQa&&Number.isSafeInteger(e.data.nonce)&&e.data.nonce>0&&e.data.nonce<=1e9){
+  let address='';try{const f=$('homesFrame'),u=new URL(f.contentWindow.location.href),doc=f.contentDocument;if(!results.hidden&&ownerHomesLink(u)&&doc&&new URL(doc.URL).href===u.href){const visible=doc.querySelector('article.detail #overview p.address')?.textContent?.trim();if(typeof visible==='string'&&visible.length<=180&&normalizeOwnerStreet(visible))address=visible;}}catch{/* no verified displayed property */}
+  sendEvent('ace-widget-selected-property-reference-result',{nonce:e.data.nonce,address});return;
+ }
  if(e.data?.type==='ace-widget-property-status-link'&&testerQa&&typeof e.data.key==='string'&&/^\d{20,32}$/.test(e.data.key)){
   ++ownerReadbackSequence;++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;
   const u=new URL('/homes',location.origin);u.searchParams.set('listing',e.data.key);u.searchParams.set('embed','ace');u.searchParams.set('qa','1');$('homesFrame').src=u.pathname+u.search;

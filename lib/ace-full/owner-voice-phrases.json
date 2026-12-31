@@ -232,5 +232,11 @@
   "I couldn’t find an active, displayable IDX listing for that exact address. That doesn’t necessarily mean it isn’t for sale.",
   "I found more than one matching listing. Could you confirm the full address, including any unit number?",
   "I couldn’t verify that listing in the live IDX right now. I don’t want to guess.",
-  "What is the full street address and Arizona city of the home you want to check?"
+  "What is the full street address and Arizona city of the home you want to check?",
+  "I’ll use the address you already gave me. How many bedrooms and bathrooms does the home have?",
+  "I’ll use the address you already gave me. Is it a single-story or two-story home?",
+  "I’ll use the address you already gave me. Does it have a private pool?",
+  "I’ll use the address you already gave me. How many garage spaces does it have?",
+  "Your automated estimate for that property is already shown in the conversation.",
+  "Which property would you like me to check? Open the home or tell me its address."
 ]

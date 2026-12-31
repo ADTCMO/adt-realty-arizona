@@ -44,6 +44,8 @@ const ownerVoiceStatus=(text)=>{
  if(/^(?:ACE is )?(?:speaking|welcoming)/i.test(text))return ["speaking","Speaking…"];
  if(/^Listening(?: now|\u2026|\.{3})/i.test(text))return ["listening","Listening…"];
  if(/^(?:Starting|Opening) microphone/i.test(text)||/^Still listening/i.test(text))return ["ready","Opening microphone…"];
+ if(/(?:private voice test limit is reached|voice limit is reached)/i.test(text))return ["ready","Voice test limit reached — type instead."];
+ if(/(?:ACE voice is (?:temporarily )?unavailable|voice playback unavailable|voice test limit)/i.test(text))return ["ready","Voice unavailable — type or tap to retry."];
  if(/(?:microphone permission is blocked|microphone could not start|no microphone|no speech (?:received|detected)|voice paused|voice recognition interrupted|not supported|does not support dictation)/i.test(text))return ["ready",/blocked|not supported|does not support/i.test(text)?"Voice unavailable — type instead.":"Voice paused — tap the orb to retry or type."];
  return ["ready","Ready to help"];
 };
@@ -204,7 +206,15 @@ window.addEventListener('message',e=>{
  const u=new URL(r.url);if(u.origin!==location.origin||u.pathname!=='/homes')return;
  u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');$('homesFrame').src=u.pathname+u.search;
  // Public listings iframe stays opaque; private selection reads only its URL.
- $('resultSummary').textContent='Live ARMLS results on ADT Realty Arizona';const first=results.hidden;results.hidden=false;workspace.classList.add('has-results');document.body.classList.add('results-active');if(first&&!window.matchMedia('(max-width:720px)').matches)results.scrollIntoView({block:'start',behavior:'smooth'});
+ $('resultSummary').textContent='Live ARMLS results on ADT Realty Arizona';const first=results.hidden;results.hidden=false;workspace.classList.add('has-results');document.body.classList.add('results-active');
+ // Never hide or reload the active owner conversation when listings arrive.
+ // It owns ongoing playback, microphone state and the local transcript.
+ if(ownerQa){
+  frame.contentDocument?.body?.classList.add('owner-mobile-results');
+  const compact=document.querySelector?.('.chat-close-text');if(compact)compact.textContent='Compact chat';
+  if(first&&window.matchMedia('(max-width:720px)').matches)window.requestAnimationFrame?.(()=>frame.contentWindow?.scrollLatest?.());
+ }
+ if(first&&!window.matchMedia('(max-width:720px)').matches)results.scrollIntoView({block:'start',behavior:'smooth'});
 });
 
 // The existing signed fragment grant is minted and verified by the brokerage.

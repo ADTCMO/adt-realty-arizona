@@ -157,6 +157,7 @@
   "Please use the ADT Realty contact form for your contact details.",
   "Please use the ADT Realty website to view a listing or contact us directly if you choose. Nothing was submitted.",
   "Possibly. ADT can help negotiate a seller credit toward closing costs, subject to the seller agreeing and your lender’s program limits. Would you like to explore those costs?",
+  "Selling the entire property and transferring your own interest are different. It depends on how title is held, whether the estate has distributed the property, and any agreement or court restrictions. Co-owners may negotiate a buyout or a sale together, and Arizona law also has a court partition process. Have an Arizona real estate or probate attorney review the title and estate documents before deciding. This is general information, not legal advice.",
   "Shall we use a 30-year fixed term?",
   "Since you already have an agent, ask them to arrange the showing. Nothing is booked here.",
   "Since you already have an agent, please ask them to arrange the showing. No appointment or request was made here.",
@@ -251,5 +252,15 @@
   "Your test showing request is recorded. No appointment is booked or confirmed.",
   "Your test showing request was previewed. Nothing was sent or booked.",
   "Your test showing request was previewed. Nothing was sent or booked. Are there any other homes you’d like to see?",
-  "Your test showing request was previewed. Nothing was sent or booked. Have you spoken with a lender yet, or have you already been pre-approved?"
+  "Your test showing request was previewed. Nothing was sent or booked. Have you spoken with a lender yet, or have you already been pre-approved?",
+  "I don’t quote mortgage rates. A licensed mortgage lender can provide current rates and terms for your situation.",
+  "What interest rate would you like me to use for your illustration?",
+  "I don’t quote mortgage rates. A licensed mortgage lender can provide current rates and terms for your situation. What interest rate would you like me to use for your illustration?",
+  "An introductory payment is not necessarily your long-term payment. Your lender should confirm the actual terms and full payment. I’ve put the details in our conversation.",
+  "I don’t quote mortgage rates for individual borrowers. A licensed mortgage lender can provide current rates and terms for your situation.",
+  "Every situation is different, so I recommend speaking with a licensed loan expert. Would you like us to connect you with a loan officer?",
+  "Published national averages are not your individual rate. Every situation is different, so I recommend speaking with a licensed loan expert. Would you like us to connect you with a loan officer?",
+  "Published national averages are not your individual rate. A licensed loan expert can explain your options.",
+  "No problem. We can keep exploring financing or homes without speaking with a loan officer.",
+  "You can request a loan-officer introduction using our contact option. Choose what information to share. Nothing has been sent or arranged."
 ]

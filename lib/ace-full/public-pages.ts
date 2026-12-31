@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { authorizedBetaCookie, BETA_ACE_COOKIE, type PrivateEnv } from "../idx-showing-auth";
 import { ORB_HTML,CHAT_HTML } from "./pages";
+import { withAceAiAvatar } from "./aceai-avatar";
 import { fullActive,sessionCookie } from "./public-gates";
 export function renderFullAce(req:NextRequest,child=false,verifiedOwnerQa=false,verifiedBeta=false){
  if(!fullActive(req))return new Response("Not found",{status:404});
@@ -13,5 +14,5 @@ export function renderFullAce(req:NextRequest,child=false,verifiedOwnerQa=false,
  const cookie=sessionCookie(req);if(cookie&&!child)headers["Set-Cookie"]=cookie;
  const childBeta=child&&authorizedBetaCookie(req.cookies.get(BETA_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
  const html=child?CHAT_HTML.replace("<body>",'<body data-beta-qa="'+(childBeta?"1":"0")+'">'):ORB_HTML.replace('<body>','<body data-owner-qa="'+(verifiedOwnerQa?'1':'0')+'" data-beta-qa="'+(verifiedBeta?'1':'0')+'" data-owner-google-voice="'+((verifiedOwnerQa||verifiedBeta)&&process.env.ACE_OWNER_GOOGLE_VOICE_ENABLED==='1'?'1':'0')+'">').replace('sandbox="allow-forms allow-scripts','sandbox="'+((verifiedOwnerQa||verifiedBeta)?'allow-same-origin ':'')+'allow-forms allow-scripts');
- return new Response(html,{status:200,headers});
+ return new Response(child?html:withAceAiAvatar(html,verifiedOwnerQa||verifiedBeta),{status:200,headers});
 }

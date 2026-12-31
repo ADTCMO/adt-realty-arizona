@@ -2,9 +2,10 @@ import type { NextRequest } from "next/server";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { unifiedInput,unifiedConverse,boundedUnifiedGateway } from "../../../../../lib/ace-full/unified-brain.js";
 import {authorizedAceCookie,conversationalAceCookie,PRIVATE_ACE_COOKIE,type PrivateEnv} from "../../../../../lib/idx-showing-auth";
-import { sanitize,converse } from "../../../../../lib/ace-full/chat.js";
+import { sanitize,converse,mortgageRateRequest } from "../../../../../lib/ace-full/chat.js";
 import { apiResponse,boundedFetcher,modelStatus,privateText,readModelRequest } from "../../../../../lib/ace-full/public-gates";
 import {ownerVoiceEnabled,ownerVoiceSelected,ownerSpeechTicket} from "../../../../../lib/ace-full/owner-voice";
+import { readPublicBenchmark } from "../../../../../lib/ace-full/mortgage-benchmark.js";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 // Owner-only trial. The public site remains on its existing engine even
@@ -18,7 +19,7 @@ export async function POST(req:NextRequest){
  const owner=authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
  const input=await readModelRequest(req,owner&&ownerUnified(req));if("response" in input)return input.response;
  try{
-  const request=input.body as {unified?:unknown;prompt?:unknown;context?:unknown;history?:Array<{content?:unknown}>};
+  const request=input.body as {unified?:unknown;prompt?:unknown;context?:unknown;history?:Array<{content?:unknown}>;publicBenchmarkOffer?:unknown};
   if(request?.unified===true){
    if(!ownerUnified(req))return apiResponse({error:"The private unified ACE test is not enabled for this session."},403);
    // The unified path is separately gated. It receives only safe public context
@@ -27,8 +28,10 @@ export async function POST(req:NextRequest){
    const d=unifiedInput(input.body);
    if(privateText(d.context))d.context="";
    d.history=d.history.filter(h=>!privateText(h.content));
-   const token=await getVercelOidcToken();if(!token)return apiResponse({error:"AI temporarily unavailable."},503);
-   const result=await unifiedConverse(token,d,boundedUnifiedGateway());
+   const directBenchmark=mortgageRateRequest(d.prompt);
+   const publicBenchmark=directBenchmark?await readPublicBenchmark():null;
+   const token=directBenchmark?"":await getVercelOidcToken();if(!directBenchmark&&!token)return apiResponse({error:"AI temporarily unavailable."},503);
+   const result=await unifiedConverse(token,{...d,...(directBenchmark?{publicBenchmark,publicBenchmarkOffer:request.publicBenchmarkOffer===true}:{})},boundedUnifiedGateway());
    return apiResponse({...result,voiceTicket:ownerSpeechTicket(req,result.reply)});
   }
   const data=sanitize(input.body);

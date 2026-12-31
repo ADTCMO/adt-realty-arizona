@@ -355,6 +355,13 @@
     if(/^(?:(?:yeah|yes|yep|okay|ok|sure)[,. ]+)?(?:that(?:'d|’d| would) be great|sounds good|that sounds good|go ahead)[,. ]+(?:please )?show me (?:the |matching )?(?:homes|houses|listings)[.!?, ]*$/i.test(t))return true;
     return /^(?:(?:yeah|yes|yep|okay|ok|sure|absolutely|of course)[,. ]+)?(?:sounds good|you got it|that sounds good|that(?:'s|’s| is) (?:right|correct|good|fine|perfect)|that(?:'d|’d| would) be great|that works|looks good|correct|right|exactly|perfect)[.!?, ]*$/i.test(t)||/^(?:(?:yes|yeah|yep|sure|okay|ok|of course|absolutely|sounds good|go ahead|i(?:'d|’d| would) love to|show me|please do|please|why not|that works|that(?:'d|’d| would) be great)(?:[,.! ]+please)?|(?:yes|yeah|yep|sure|okay|ok)[,.! ]+(?:go ahead|show me|please do))[.!?, ]*$/i.test(t);
   }
+  // Browsing is read-only. Its conversational assent can be broader than
+  // the tightly scoped assent used for CMA/showing review and submission.
+  function searchOfferAcceptance(text=''){
+    if(ownerSearchConfirmation(text))return true;
+    const t=String(text||'').trim().toLowerCase().replace(/[’‘]/g,"'").replace(/[.!?, ]+$/,'').replace(/^(?:(?:uh|um|er|well|yeah|yes|yep|sure|okay|ok|absolutely|of course)[,. ]+)+/,'');
+    return /^(?:please )?(?:(?:go ahead(?: and)? |let's )?(?:(?:show|pull) (?:me(?: (?:them|those|what you (?:have|got)))?|them|those)(?: up)?|(?:see|look at|browse) (?:them|those|the (?:homes|houses|listings|results)|what you (?:have|got))|do (?:that|it))|why not)(?: please)?$/.test(t);
+  }
   function ownerSearchDecline(text=''){
     const t=String(text||'').trim().replace(/^\s*(?:(?:uh|um|er|well)[,. ]+)+/i,'');
     return /^(?:(?:no|nope|nah)[,. ]*(?:thanks|thank you|not (?:right )?now|not today|not yet|maybe later|i changed my mind|just browsing)?|not (?:right )?now|not today|not yet|maybe later|rather not|i(?:'m|’m| am) just browsing|just browsing|no thanks maybe later)[.!?, ]*$/i.test(t);
@@ -519,5 +526,5 @@
     for(const key of clearedFilters(text))delete f[key];
     return f;
   }
-  root.ACE_IDX_LINK={link,cities,canonicalCities,multiCityPhrase,reply,embeddedReply,contextualPriceText,ownerSearchPriceText,ownerPoolIntent,ownerRefinementText,ownerRefinementIssue,buyerCriteriaText,ownerSearchConfirmation,ownerSearchDecline,contextualBrowse,unsupported,explainUnsupported,marketTimeFilter,fractionalBath,resolveBathChoice,unsupportedCity,priceBounds,extract,advancedExtract,advancedKeys,features,clearedFilters,resetSearch,financeQuestion,paused,refineIntent,mergeCriteria};
+  root.ACE_IDX_LINK={link,cities,canonicalCities,multiCityPhrase,reply,embeddedReply,contextualPriceText,ownerSearchPriceText,ownerPoolIntent,ownerRefinementText,ownerRefinementIssue,buyerCriteriaText,ownerSearchConfirmation,searchOfferAcceptance,ownerSearchDecline,contextualBrowse,unsupported,explainUnsupported,marketTimeFilter,fractionalBath,resolveBathChoice,unsupportedCity,priceBounds,extract,advancedExtract,advancedKeys,features,clearedFilters,resetSearch,financeQuestion,paused,refineIntent,mergeCriteria};
 })(globalThis);

@@ -1477,7 +1477,7 @@ function ownerContextualSearchTurn(raw){
   sellerTurn(raw);sellerReply('I’ll show the homes matching your search alongside our conversation.',{render:box=>renderIdxLink(box,valid.criteria)});return true;
  };
  // Read-only display confirmation is safe, but only against the actual pending search.
- if((state.idxPendingSearch||unifiedConversation.pending==='search')&&idx.ownerSearchConfirmation(t))return run(state.idxPendingSearch||buyerProfile.preferences);
+ if((state.idxPendingSearch||unifiedConversation.pending==='search')&&idx.searchOfferAcceptance(t))return run(state.idxPendingSearch||buyerProfile.preferences);
  // Explicit browsing with retained preferences is not a model decision.
  // Do not re-ask criteria just because a model supplied an unrelated response.
  if(!state.idxPrepared&&!idx.financeQuestion(t)&&!idx.paused(t)&&!/\b(?:how|why|whether)\b.{0,25}\b(?:see|show|search|browse|look)\b/i.test(t)&&/\b(?:show|see|browse|find|search|look at|pull up)\b.{0,30}\b(?:homes|houses|listings|properties|matches|options)\b/i.test(t)){

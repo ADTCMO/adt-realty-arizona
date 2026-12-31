@@ -20,12 +20,12 @@ const AMOUNT="\\$[1-9]\\d{0,2}(?:,\\d{3}){1,2}";
 const budgetSpeech=new RegExp("^I heard "+ "(?:a home price range of "+AMOUNT+" to "+AMOUNT+"|a home price maximum of "+AMOUNT+"|a home price minimum of "+AMOUNT+")\\. Is that correct\\?$");
 const isBudgetSpeech=(text:string)=>budgetSpeech.test(text)&&[...text.matchAll(/\$[\d,]+/g)].every(m=>{const v=Number(m[0].replace(/[$,]/g,""));return Number.isInteger(v)&&v>=50000&&v<=25000000;});
 export const BROKER_PRONUNCIATION_SAMPLE="I work for ADT Realty Arizona.";
-export type BrokerPronunciationVariant="ipa"|"letters"|"spaced";
-export function brokerPronunciationVariant(value:unknown):BrokerPronunciationVariant|null{return value==="ipa"||value==="letters"||value==="spaced"?value:null;}
-export function pronunciation(text:string,variant:BrokerPronunciationVariant="letters"){
+export type BrokerPronunciationVariant="ipa"|"letters"|"spaced"|"phonetic";
+export function brokerPronunciationVariant(value:unknown):BrokerPronunciationVariant|null{return value==="ipa"||value==="letters"||value==="spaced"||value==="phonetic"?value:null;}
+export function pronunciation(text:string,variant:BrokerPronunciationVariant="phonetic"){
  const escaped=text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
- const letters=variant==="letters"?'<say-as interpret-as="characters">A</say-as><break time="100ms"/><say-as interpret-as="characters">D</say-as><break time="100ms"/><say-as interpret-as="characters">T</say-as>':variant==="spaced"?'A, D, T':'<phoneme alphabet="ipa" ph="ˈeɪ">A</phoneme> <break time="60ms"/> <phoneme alphabet="ipa" ph="ˈdiː">D</phoneme> <break time="60ms"/> <phoneme alphabet="ipa" ph="ˈtiː">T</phoneme>';
- return "<speak>"+escaped.replace(/\b(?:ADT|A D T|Ay Dee Tee)\b/gi,letters)+"</speak>";
+ const letters=variant==="letters"?'<say-as interpret-as="characters">A</say-as><break time="100ms"/><say-as interpret-as="characters">D</say-as><break time="100ms"/><say-as interpret-as="characters">T</say-as>':variant==="phonetic"?'Ay, Dee, Tee':variant==="spaced"?'A, D, T':'<phoneme alphabet="ipa" ph="ˈeɪ">A</phoneme> <break time="60ms"/> <phoneme alphabet="ipa" ph="ˈdiː">D</phoneme> <break time="60ms"/> <phoneme alphabet="ipa" ph="ˈtiː">T</phoneme>';
+ return "<speak>"+escaped.replace(/\b(?:ADT|A[ .-]+D[ .-]+T|Ay Dee Tee)\b/gi,letters).replace(/\b(?:SPDS|SPSD|S[ .-]+P[ .-]+(?:D[ .-]+S|S[ .-]+D))\b/gi,"spuds")+"</speak>";
 }
 
 const sessions=new Map<string,{count:number,chars:number,until:number}>();
@@ -84,7 +84,7 @@ async function accessToken(base:typeof fetch,identity:()=>Promise<string>):Promi
  })();
  try{return await tokenInFlight;}finally{tokenInFlight=null;}
 }
-export async function renderOwnerSpeech(text:string,base:typeof fetch=fetch,identity:()=>Promise<string>=oidcToken,variant:BrokerPronunciationVariant="letters"){
+export async function renderOwnerSpeech(text:string,base:typeof fetch=fetch,identity:()=>Promise<string>=oidcToken,variant:BrokerPronunciationVariant="phonetic"){
  const token=await accessToken(base,identity);
  const result=await base("https://texttospeech.googleapis.com/v1/text:synthesize",{
   method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,"x-goog-user-project":PROJECT},

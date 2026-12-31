@@ -24,7 +24,7 @@ export type BrokerPronunciationVariant="ipa"|"letters"|"spaced"|"phonetic";
 export function brokerPronunciationVariant(value:unknown):BrokerPronunciationVariant|null{return value==="ipa"||value==="letters"||value==="spaced"||value==="phonetic"?value:null;}
 export function pronunciation(text:string,variant:BrokerPronunciationVariant="phonetic"){
  const escaped=text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
- const letters=variant==="letters"?'<say-as interpret-as="characters">A</say-as><break time="100ms"/><say-as interpret-as="characters">D</say-as><break time="100ms"/><say-as interpret-as="characters">T</say-as>':variant==="phonetic"?'Ay, Dee, Tee':variant==="spaced"?'A, D, T':'<phoneme alphabet="ipa" ph="ˈeɪ">A</phoneme> <break time="60ms"/> <phoneme alphabet="ipa" ph="ˈdiː">D</phoneme> <break time="60ms"/> <phoneme alphabet="ipa" ph="ˈtiː">T</phoneme>';
+ const letters=variant==="letters"?'<say-as interpret-as="characters">A</say-as><break time="100ms"/><say-as interpret-as="characters">D</say-as><break time="100ms"/><say-as interpret-as="characters">T</say-as>':variant==="phonetic"?'<phoneme alphabet="ipa" ph="ˌeɪdiːˈtiː">ADT</phoneme>':variant==="spaced"?'A, D, T':'<phoneme alphabet="ipa" ph="ˈeɪ">A</phoneme> <break time="60ms"/> <phoneme alphabet="ipa" ph="ˈdiː">D</phoneme> <break time="60ms"/> <phoneme alphabet="ipa" ph="ˈtiː">T</phoneme>';
  return "<speak>"+escaped.replace(/\b(?:ADT|A[ .-]+D[ .-]+T|Ay Dee Tee)\b/gi,letters).replace(/\b(?:SPDS|SPSD|S[ .-]+P[ .-]+(?:D[ .-]+S|S[ .-]+D))\b/gi,"spuds")+"</speak>";
 }
 

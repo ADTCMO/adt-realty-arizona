@@ -1,7 +1,7 @@
 // Draft only. No credentials, MLS data or network requests.
 export const EAST_VALLEY_CITIES = ["Chandler", "Gilbert", "Mesa", "Tempe", "Scottsdale", "Queen Creek", "San Tan Valley", "Phoenix", "Apache Junction", "Anthem", "Avondale", "Buckeye", "Carefree", "Cave Creek", "El Mirage", "Fountain Hills", "Gila Bend", "Glendale", "Goodyear", "Guadalupe", "Litchfield Park", "Paradise Valley", "Peoria", "Sun City", "Sun City West", "Surprise", "Tolleson", "Wickenburg", "Youngtown", "Aguila", "Arlington", "Fort McDowell", "Laveen", "Morristown", "New River", "Rio Verde", "Sun Lakes", "Tonopah", "Waddell", "Wittmann", "Arizona City", "Casa Grande", "Coolidge", "Eloy", "Florence", "Gold Canyon", "Kearny", "Maricopa", "Mammoth", "Marana", "Oracle", "Queen Valley", "Superior", "Stanfield", "San Manuel"] as const;
 export const PRICE_OPTIONS = [200000,250000,300000,350000,400000,450000,500000,550000,600000,650000,700000,750000,800000,900000,1000000,1250000,1500000,2000000];
-export type SearchCriteria = { city?: string; minPrice?: number; maxPrice?: number; beds?: number; baths?: number; stories?: number; pool?: "private"; garage?: number; minSqft?:number; maxSqft?:number; minYear?:number; maxYear?:number; minLotSqft?:number; minDOM?:number; mountain?:true; golf?:true; basement?:true; guestHouse?:true; waterfront?:true; rvGarage?:true };
+export type SearchCriteria = { city?: string; minPrice?: number; maxPrice?: number; beds?: number; baths?: number; stories?: number; pool?: "private"|"none"; garage?: number; minSqft?:number; maxSqft?:number; minYear?:number; maxYear?:number; minLotSqft?:number; minDOM?:number; mountain?:true; golf?:true; basement?:true; guestHouse?:true; waterfront?:true; rvGarage?:true };
 export function parseSearchCriteria(params: Record<string,string|string[]|undefined>): { criteria: SearchCriteria; errors: string[] } {
   const criteria: SearchCriteria = {};
   const errors: string[] = [];
@@ -24,7 +24,7 @@ export function parseSearchCriteria(params: Record<string,string|string[]|undefi
     criteria[field] = Number(raw);
   }
   const pool = take("pool");
-  if (pool === "private") criteria.pool = pool;
+  if (pool === "private" || pool === "none") criteria.pool = pool;
   else if (pool) errors.push("Choose a supported pool preference.");
   if (criteria.minPrice && criteria.maxPrice && criteria.minPrice > criteria.maxPrice) errors.push("Minimum price must not exceed maximum price.");
   for(const f of ["mountain","golf","basement","guestHouse","waterfront","rvGarage"] as const){const v=take(f);if(v==="1"||v==="true")criteria[f]=true;else if(v)errors.push("Check "+f+".");}

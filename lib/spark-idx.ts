@@ -48,6 +48,7 @@ function number(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 function isYes(value: unknown): boolean { return value === true || value === 1 || (typeof value==="string" && ["y","yes","true","1"].includes(value.toLowerCase())); }
+function isNo(value: unknown): boolean { return value === false || value === 0 || (typeof value==="string" && ["n","no","false","0"].includes(value.toLowerCase())); }
 function safeImage(value: unknown, hosts: string[]): string | undefined {
   const raw = str(value, 2048); if (!raw) return;
   try { const u = new URL(raw); if (u.protocol === "https:" && !u.username && !u.password && hosts.includes(u.hostname.toLowerCase())) return u.href; } catch { /* Drop invalid metadata. */ }
@@ -94,8 +95,11 @@ export function buildSparkQuery(criteria: SearchCriteria, profile: SparkProfile,
   if(!numeric("ListPrice","Ge",criteria.minPrice) || !numeric("ListPrice","Le",criteria.maxPrice) || !numeric("BedsTotal","Ge",criteria.beds) || !numeric("BathsTotal","Ge",criteria.baths) || !numeric("StoriesTotal","Eq",criteria.stories) || !numeric("GarageSpaces","Ge",criteria.garage)) return;
   if(criteria.minPrice && criteria.maxPrice && criteria.minPrice>criteria.maxPrice) return;
   if(criteria.pool) {
-    if(!profile.poolFilter || criteria.pool!=="private") return;
-    const v=profile.poolFilter.value; terms.push(`${profile.poolFilter.field} Eq ${typeof v==="boolean" ? (v?"true":"false") : quote(v)}`);
+    if(!profile.poolFilter || !["private","none"].includes(criteria.pool)) return;
+    // Exclusion requires a verified boolean private-pool field, not a
+    // missing/unknown value or inversion of an arbitrary string feature.
+    if(criteria.pool==="none"&&(profile.poolFilter.field!=="PoolYN"||profile.poolFilter.value!==true))return;
+    const v=criteria.pool==="none"?false:profile.poolFilter.value; terms.push(`${profile.poolFilter.field} Eq ${typeof v==="boolean" ? (v?"true":"false") : quote(v)}`);
   }
   const extra=advancedTerms(criteria,advanced);if(!extra)return;terms.push(...extra);
   const u = new URL(SPARK+"/listings");
@@ -128,7 +132,7 @@ export function toIdxCard(raw: unknown, profile: SparkProfile): IdxCard | undefi
   const logoUrl = logo?.Type==="Uri" ? safeImage(logo.LogoUri,profile.approvedPhotoHosts) : undefined;
   if(!logoUrl) return;
   const pool = object(get("PoolFeatures"));
-  return {key,listingNumber:str(get("ListingId"),100),city,price,address:isYes(get("VOWAddressDisplayYN"))?str(get("UnparsedFirstLineAddress"),250):undefined,beds:number(get("BedsTotal")),baths:number(get("BathsTotal")),sqft:number(get("BuildingAreaTotal")),office,attribution,officePhone,officeEmail,updatedAt,photo,logoUrl,disclaimer:profile.disclaimer,stories:number(get("StoriesTotal")),garage:number(get("GarageSpaces")),privatePool:get("PoolYN")!==undefined?isYes(get("PoolYN")):pool?pool.Private===true:undefined};
+  return {key,listingNumber:str(get("ListingId"),100),city,price,address:isYes(get("VOWAddressDisplayYN"))?str(get("UnparsedFirstLineAddress"),250):undefined,beds:number(get("BedsTotal")),baths:number(get("BathsTotal")),sqft:number(get("BuildingAreaTotal")),office,attribution,officePhone,officeEmail,updatedAt,photo,logoUrl,disclaimer:profile.disclaimer,stories:number(get("StoriesTotal")),garage:number(get("GarageSpaces")),privatePool:isYes(get("PoolYN"))?true:isNo(get("PoolYN"))?false:pool?.Private===true?true:undefined};
 }
 // ARMLS supplies a dedicated Private Pool Y/N standard field. Verify the current
 // licensed role before projecting/filtering it; generic PoolFeatures is not reliable here.
@@ -160,7 +164,7 @@ export async function searchSparkIdx(criteria: SearchCriteria, host: string, pag
   const token=process.env.SPARK_IDX_ACCESS_TOKEN;
   let profile=parseSparkProfile(process.env.SPARK_IDX_PROFILE);
   if(!token||!profile) return {state:"not_configured"};
-  if(criteria.pool==="private"){const verified=await privatePoolProfile(profile,token,fetcher);if(!verified)return {state:"unsupported_filter"};profile=verified;}
+  if(criteria.pool==="private"||criteria.pool==="none"){const verified=await privatePoolProfile(profile,token,fetcher);if(!verified)return {state:"unsupported_filter"};profile=verified;}
   let url: URL|undefined;
   try { const options=ADVANCED_KEYS.some(k=>criteria[k]!==undefined)?await resolveAdvancedOptions(SPARK,token,profile.mlsId,profile.residentialType,fetcher):EMPTY_ADVANCED;url=buildSparkQuery(criteria,profile,page,options); } catch { return {state:"unsupported_filter"}; }
   if(!url) return {state:"unsupported_filter"};
@@ -177,6 +181,7 @@ export async function searchSparkIdx(criteria: SearchCriteria, host: string, pag
       if(criteria.stories!==undefined&&card.stories!==criteria.stories) return false;
       if(criteria.garage!==undefined&&(card.garage===undefined||card.garage<criteria.garage)) return false;
       if(criteria.pool==="private"&&card.privatePool!==true) return false;
+      if(criteria.pool==="none"&&card.privatePool!==false) return false;
       return true;
     });
     const diagnostics:Record<string,number>={};

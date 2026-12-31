@@ -34,8 +34,8 @@
     if(f.minYear&&f.maxYear&&f.minYear>f.maxYear)return {error:'The starting build year exceeds the ending year. What range should I use?'};
     if(criteria.minDOM!==undefined)return {error:'Days on market is not a supported searchable IDX filter right now.'};
     for(const key of features){if(criteria[key]===undefined||criteria[key]===null)continue;if(criteria[key]!==true)return {error:'This search supports including that feature, not excluding it. Would you like to remove the filter?'};f[key]='1';}
-    if(criteria.pool&&criteria.pool!=='private')return {error:'The live search currently supports a private-pool filter, but not other pool options. Would you like a private pool or no pool filter?'};
-    if(criteria.pool==='private')f.pool='private';
+    if(criteria.pool&&!['private','none'].includes(criteria.pool))return {error:'I can filter for homes with or without a private pool, but not community pools. Which private-pool preference should I use?'};
+    if(['private','none'].includes(criteria.pool))f.pool=criteria.pool;
     const u=new URL('/homes',origin);for(const [k,v] of Object.entries(f))u.searchParams.set(k,String(v));
     return {url:u.href,criteria:Object.fromEntries(Object.entries(criteria).filter(([k])=>['city','area','min','max','beds','baths','story','garage','pool',...advancedKeys].includes(k)))};
   }
@@ -256,7 +256,7 @@
   }
   // Owner-only intent adapter. Kept separate from public extract/refine behavior.
   // Dropping a requirement includes both homes with and without private pools;
-  // asking exclusively for no pool is a distinct unsupported IDX constraint.
+  // asking exclusively for no private pool is a distinct IDX constraint.
   function ownerPoolIntent(raw=''){
     const t=String(raw||'').toLowerCase();
     if(!/\bpools?\b/.test(t)||paused(t)&&!/\bno longer (?:need|require)\s+(?:a\s+|any\s+)?(?:private\s+)?pools?\b/i.test(t)||financeQuestion(t)||/\b(?:don['’]t|do not|never)\s+(?:remove|drop|clear|take|forget)\b/i.test(t))return '';
@@ -265,7 +265,7 @@
     const house='(?:homes?|houses?|properties|listings?|ones|those|them)';
     const noPool='(?:without\\s+(?:(?:a|any|private)\\s+)*pools?|(?:that\\s+)?(?:do not|don[’\']t|does not|doesn[’\']t)\\s+have\\s+(?:(?:a|any|private)\\s+)*pools?|with\\s+no\\s+(?:private\\s+)?pools?)';
     const exactNo=new RegExp('\\b(?:only|exclusively|must\\s+(?:be|have))\\b[^.!?]{0,50}'+noPool+'\\b','i');
-    if(exactNo.test(t)||/\b(?:only|exclusively)\s+(?:homes?\s+with\s+)?no\s+(?:private\s+)?pools?\b|\b(?:i|we)\s+(?:don't|don’t|do not)\s+want\s+(?:a\s+|any\s+)?(?:private\s+)?pools?\b|\b(?:prefer|rather have|rather see)\s+(?:homes?\s+)?(?:without\s+(?:a\s+)?|no\s+)(?:private\s+)?pools?\b|^\s*(?:no|without)\s+(?:(?:a|any|private)\s+)*pools?[.! ]*$/i.test(t))return 'exclude';
+    if(exactNo.test(t)||/\b(?:only|exclusively)\s+(?:homes?\s+with\s+)?no\s+(?:private\s+)?pools?\b|\b(?:i|we)\s+(?:don't|don’t|do not)\s+want\s+(?:a\s+|any\s+)?(?:private\s+)?pools?\b|\b(?:prefer|rather have|rather see)\s+(?:homes?\s+)?(?:without\s+(?:a\s+)?|no\s+)(?:private\s+)?pools?\b|^\s*(?:no|without)\s+(?:(?:a|any|private)\s+)*pools?(?: at all| whatsoever)?[.! ]*$/i.test(t))return 'exclude';
     const drop=/\b(?:remove|drop|clear|ignore|forget)\s+(?:(?:the|my|our|a)\s+)*(?:private\s+)?pools?\b|\btake\s+(?:(?:the|my|our|a)\s+)*(?:private\s+)?pools?\s+(?:away|out|off)\b|\b(?:remove|drop|clear|take)\b[^.!?]{0,35}\bpools?\s+(?:filter|requirement)\b|\b(?:no longer (?:need|require)|don['’]t need|do not need|no need for)\s+(?:a\s+|any\s+)?(?:private\s+)?pools?\b/i.test(t);
     const include=new RegExp('\\b(?:include|add|also show|show also|show both|both)\\b[^.!?]{0,40}'+house+'\\s+'+noPool+'\\b','i');
     const both=/\b(?:with\s+(?:a\s+)?(?:private\s+)?pools?\s+(?:and|or)\s+without|with\s+(?:and|or)\s+without\s+(?:a\s+)?(?:private\s+)?pools?|pools?\s+(?:or|and)\s+no\s+pools?)\b/i.test(t);
@@ -452,7 +452,7 @@
     if(garageFor)f.garage=Number(garageFor[1])||wordNums[garageFor[1]];
     if(/single[- ]stor(?:y|ies)|single[- ]store(?=\s+(?:homes?|houses?|properties|with|and|under|over))|single[- ]level|one[- ]stor(?:y|ies)|one[- ]level|\b1[- ]stor(?:y|ies)\b|\b1[- ]level\b/.test(t))f.story=1;
     if(/two[- ]stor(?:y|ies)|two[- ]level|\b2[- ]stor(?:y|ies)\b|\b2[- ]level\b/.test(t))f.story=2;
-    if(/\bpools?\b/.test(t))f.pool=/\b(?:no\s+(?:private\s+)?pools?|without\s+(?:any\s+|a\s+)?(?:private\s+)?pools?|(?:don't|don’t|do not)\s+(?:want|need)\s+(?:a\s+|any\s+)?(?:private\s+)?pools?)\b/.test(t)?'none':/\b(?:community|shared|public)\s+pools?\b/.test(t)?'community':'private';
+    if(/\bpools?\b/.test(t))f.pool=/\b(?:community|shared|public)\s+pools?\b/.test(t)?'community':/\b(?:no\s+(?:private\s+)?pools?|without\s+(?:any\s+|a\s+)?(?:private\s+)?pools?|(?:don't|don’t|do not)\s+(?:want|need)\s+(?:a\s+|any\s+)?(?:private\s+)?pools?)\b/.test(t)?'none':'private';
     Object.assign(f,priceBounds(a.remaining).criteria);
     if(fractionalBath(text))delete f.baths;
     for(const key of clearedFilters(t))delete f[key];
@@ -494,7 +494,7 @@
   }
   function refineIntent(text='',prior={}){
     if(!prior.city||paused(text)||financeQuestion(text))return false;
-    if(resetSearch(text)||clearedFilters(text).length)return true;
+    if(resetSearch(text)||clearedFilters(text).length||ownerPoolIntent(text)==='exclude')return true;
     const f=extract(text);
     const issue=explainUnsupported(text);
     if(issue)return (!/^(?:what|why|how|is|are|does|do|can|should|would)\b/i.test(text.trim())&&!/\b(?:my|our) (?:home|house|property|listing|agent)\b/i.test(text))||/\b(?:show|find|filter|only|add|change|make it|now|include|require|search)\b/i.test(text);

@@ -57,7 +57,7 @@ const cases=[
  ['pool optional casual','I don’t care about the pool anymore',{pool:null}],
  ['pool inclusive','include homes without a pool too',{pool:null}],
  ['pool reversed correction','no pool actually keep the private pool',{pool:'private'}],
- ['pool explicit exclusion unsupported','only show me homes with no pool',{clarify:true,pool:'private'}],
+ ['pool explicit exclusion','only show me homes with no pool',{pool:'none'}],
  ['budget rejected then cap','I don’t want to spend HIGH, cap it at MID',{max:'MID'}],
  ['budget new max unlabeled','I was thinking HIGH but now I can go to MORE',{max:'MORE'}],
  ['budget reversed correction','I meant MID not HIGH',{max:'MID'}],

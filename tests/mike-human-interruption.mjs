@@ -101,7 +101,7 @@ for(const [spoken,stage] of source)for(const device of [true,'iPhone Safari','iP
   await f.run('speakAce('+JSON.stringify(spoken)+')');
   assert.equal(f.run('bargeRec'),null,'mobile recognition must stay closed during playback');
   const old=f.recs.at(-1);old.result(spoken+' yes',true);assert.deepEqual(f.asks,[]);
-  players.at(-1).onended();f.advance(299);assert.equal(f.run('hfRec'),null);f.advance(1);assert.ok(f.run('hfRec!==null'));
+  players.at(-1).onended();assert.ok(f.run('hfRec!==null'),'mobile recognizer should start at actual playback end, no artificial cooldown');
   const r=f.recs.at(-1);r.onspeechstart();r.result('actually I changed my mind',true);r.onspeechend();f.advance(4500);
   assert.deepEqual(f.asks,['actually I changed my mind']);
  }catch(e){reason=e.message}

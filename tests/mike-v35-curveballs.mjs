@@ -52,7 +52,7 @@ for(const [i,city] of ['Gilbert','Chandler','Mesa','Peoria','Florence','Casa Gra
  ['make garage optional','you know I don’t really care how many garages it has anymore',{garage:undefined}],
  ['tolerate either story','oh wait it can be either one story or two story, no preference',{story:undefined}],
  ['change beds casual','okay go down to three bedrooms instead of four',{beds:3}],
- ['exclude pool not supported','I want only homes with no pool whatsoever',{pool:'private',unchanged:true}],
+ ['exclude private pools','I want only homes with no pool whatsoever',{pool:'none'}],
  ['location same criteria','can we just try '+dest+' instead, leave everything else alone',{city:dest}],
  ['search after joke','oh man my dog is running around hang on a second',{unchanged:true}],
  ['individual listing question','which of these is the one that has a golf course view',{unchanged:true}],

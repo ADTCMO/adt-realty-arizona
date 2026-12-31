@@ -61,11 +61,47 @@ function monitor(){
 frame.addEventListener('load',monitor);$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
 $('orbVoice').onclick=greetAndTalk;$('startVoice').onclick=greetAndTalk;$('chatVoice').onclick=()=>frame.contentDocument?.getElementById('handsFree')?.click();
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>begin(b.dataset.prompt));
-function reset(){++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;if(testerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
+function reset(){if(testerQa&&$('aceCopyReview')?.open)$('aceCopyReview').close();++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;if(testerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
 $('reset').onclick=$('returnWelcome').onclick=reset;
+// In private tests, keep transcript review and clipboard activation in the
+// top-level page, not inside the embedded conversation. No network transfer.
+function openAceCopyReview(){
+ if(!testerQa)return;
+ const el=$('aceCopyReview'),field=$('aceCopyText'),status=$('aceCopyStatus');
+ const doc=frame.contentDocument,conversation=doc?.getElementById('conversation');
+ if(!el||!field||!conversation){$('orbStatus').textContent='Chat is still loading. Please try Copy chat again.';return;}
+ const lines=[...conversation.querySelectorAll('.message')].map(row=>{const body=row.querySelector('.bubble > p');return body?(row.classList.contains('you')?'You: ':'ACE: ')+body.textContent.trim():'';}).filter(Boolean);
+ field.value=['Ask ACE conversation (visible replies only).',...lines].join('\n\n');
+ status.textContent=lines.length?'Review the current '+lines.length+' messages before sharing.':'No conversation messages yet.';
+ el.showModal();
+}
+if(testerQa){
+ $('aceCopyClose').onclick=()=>$('aceCopyReview').close();
+ $('aceCopyReview').addEventListener('close',()=>{$('aceCopyText').value='';$('aceCopyStatus').textContent='';});
+ $('aceCopySelect').onclick=()=>{const field=$('aceCopyText');field.focus();field.select();$('aceCopyStatus').textContent='Text selected. Use your device’s Copy action, or download the transcript.';};
+ $('aceCopyNow').onclick=async()=>{
+  const field=$('aceCopyText'),status=$('aceCopyStatus'),snapshot=field.value;
+  if(!snapshot)return;
+  let written=false,verified=false;
+  try{await navigator.clipboard.writeText(snapshot);written=true;}catch{field.focus();field.select();try{written=document.execCommand('copy')===true;}catch{}}
+  if(written){try{
+    // Avoid a permission prompt. Read back only if this browser already grants it.
+    const permission=await navigator.permissions?.query?.({name:'clipboard-read'});
+    if(permission?.state==='granted')verified=(await navigator.clipboard.readText())===snapshot;
+   }catch{}}
+  status.textContent=verified?'Copied and verified. Paste the current conversation.':written?'Copy requested. If your phone pastes an older chat, use Download transcript.':'Could not copy. Use Download transcript or Select text.';
+ };
+ $('aceCopyDownload').onclick=()=>{
+  const field=$('aceCopyText'),status=$('aceCopyStatus');if(!field.value)return;
+  const blob=new Blob([field.value],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='Ask-ACE-conversation-'+new Date().toISOString().replace(/[:.]/g,'-')+'.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  status.textContent='Transcript download requested. You can attach the text file to your message.';
+ };
+}
 $('mobileCopyChat').onclick=()=>{
  const copy=frame.contentDocument?.getElementById('copyTestChat'),dialog=frame.contentDocument?.getElementById('testChatDialog');
  if(!copy||!dialog||copy.hidden){$('orbStatus').textContent='Chat is still loading. Please try Copy chat again.';return;}
+ if(testerQa){copy.click();return;}
  $('mobileExpandChat').checked=true;
  workspace.classList.add('copy-review');
  // Run the existing local review dialog, never copy or send transcript automatically.
@@ -317,6 +353,7 @@ function ownerShowingFill(nonce,fields,submit,attempt=0,sequence=null){
 }
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
+ if(e.data?.type==='ace-widget-copy-review'&&testerQa){openAceCopyReview();return;}
  if(e.data?.type==='ace-widget-owner-listing-facts'){ownerListingReadback(e.data.nonce,e.data.keys,e.data.reference);return;}
  if(e.data?.type==='ace-widget-owner-showing-open'){ownerShowingOpen(e.data.nonce,e.data.reference);return;}
  if(e.data?.type==='ace-widget-owner-showing-confirm-near'){ownerShowingConfirmNear(e.data.nonce);return;}

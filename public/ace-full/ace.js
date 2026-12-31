@@ -194,7 +194,7 @@ function ownerShowingIntent(t){
  return '';
 }
 function ownerShowingReply(text){sellerReply(text);}
-function resetOwnerShowing(preserveReview=false){if(!preserveReview&&ownerShowingOpened)window.parent.postMessage({type:'ace-widget-owner-showing-cancel'},location.origin);ownerShowingActive=false;ownerShowingOpened=false;ownerShowingPending=null;ownerShowingEditPending=null;ownerShowingNear=false;ownerShowingReference='';ownerShowingWhen='';ownerShowingDraft={};ownerShowingSelectedAddress='';state.showConsentPaused=false;}
+function resetOwnerShowing(preserveReview=false){if(!preserveReview&&ownerShowingOpened)window.parent.postMessage({type:'ace-widget-owner-showing-cancel'},location.origin);ownerShowingActive=false;ownerShowingOpened=false;ownerShowingPending=null;ownerShowingEditPending=null;ownerShowingNear=false;ownerShowingReference='';ownerShowingWhen='';ownerShowingDraft={};ownerShowingSelectedAddress='';state.showConsentPaused=false;state.ownerShowingChoicePending=false;}
 function ownerShowingDateTime(text,now=Date.now(),prior={}){
  let t=String(text).toLowerCase().replace(/\b([ap])\s*\.?\s*m\.?(?=\s|[.!?,;:]|$)/g,'$1m');
  const hourWords={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12};
@@ -270,7 +270,7 @@ function ownerContactName(raw){
  let t=String(raw||'').trim().replace(/[’‘]/g,"'");
  if(/\b(?:no wait|sorry|actually|correction)\b[ ,]+/i.test(t))t=t.split(/\b(?:no wait|sorry|actually|correction)\b[ ,]+/i).at(-1);
  if(/^no not\b/i.test(t)){const m=t.match(/\b(?:it's|it is|my name is)\s+(.+)$/i);if(!m)return '';t=m[1];}
- t=t.replace(/^(?:my (?:test )?name is|use (?:the name )?|put|call me|it's|it is|i am|i'm)\s+/i,'').trim().replace(/[.! ]+$/,'');
+ t=t.replace(/^(?:(?:(?:the|my) (?:test )?)?name (?:is|to|should be)|use (?:the name )?|put|call me|it's|it is|i am|i'm)\s+/i,'').trim().replace(/[.! ]+$/,'');
  if(/\b(?:rather not|do not|don't|not sure|want to|need to|give my name)\b/i.test(t))return '';
  const m=t.match(/^(.+?)\s+not\s+(.+)$/i);if(m)t=m[1];
  if(/\b(?:rather not|don't|do not|can't|cannot|not sure|hold on|hang on|wait|need to|want to|ask my|my (?:wife|husband|spouse|name)|why|what|who|how|that's|give my|no thanks|never mind|not now|no name|not ready|i need|i want|i have|i'll|i just|yes|okay|sure|yeah)\b/i.test(t)||/[?]/.test(t))return '';
@@ -291,7 +291,7 @@ function routeOwnerShowing(t){
   if(ownerShowingDraft.stage==='review')state.showConsentPaused=true;
   return false;
  }
- let intent=ownerShowingIntent(t);const ref=ownerShowingAddress(t),dt=ownerShowingDateTime(t,Date.now(),ownerShowingDraft);
+ let intent=ownerShowingIntent(t);const choice=state.ownerShowingChoicePending&&/^(?:(?:yes|yeah|yep|sure|okay|ok)[,. ]+)?(?:a |the )?(?:showing|tour|viewing|appointment|request (?:a )?showing|schedule (?:a )?showing)(?: please)?[.!?, ]*$/i.test(t);state.ownerShowingChoicePending=false;if(choice)intent='open';const ref=ownerShowingAddress(t),dt=ownerShowingDateTime(t,Date.now(),ownerShowingDraft);
  // Results may still be visible while a seller resumes their valuation. An
  // address in a current seller slot is not a reference to a buyer listing.
  if(unifiedMode&&sellerLookup.brainGoal==='seller'&&sellerLookup.stage&&!intent)return false;
@@ -307,7 +307,7 @@ function routeOwnerShowing(t){
   if(/^(?:no|nope|wrong|not that one)[.! ]*$/i.test(t)){ownerShowingNear=false;sellerTurn(t);ownerShowingReply('Tap the correct home in the search results, or tell me its full street address.');return true;}
  }
  if(!intent&&!continuation&&ref&&!/\b(?:sell|value|estimate|my home|my property)\b/i.test(t)&&state.idxPrepared){
-  ownerShowingReference=ref;if(dt.date||dt.time||dt.ambiguousTime)Object.assign(ownerShowingDraft,dt);ownerShowingWhen=ownerShowingPreference(t)||ownerShowingWhen;sellerTurn(t);ownerShowingReply('Would you like more information about that home, or would you like to request a showing?');return true;
+  ownerShowingReference=ref;state.ownerShowingChoicePending=true;if(dt.date||dt.time||dt.ambiguousTime)Object.assign(ownerShowingDraft,dt);ownerShowingWhen=ownerShowingPreference(t)||ownerShowingWhen;sellerTurn(t);ownerShowingReply('Would you like more information about that home, or would you like to request a showing?');return true;
  }
  if(continuation&&!intent){
   const d=ownerShowingDraft;
@@ -341,7 +341,7 @@ function routeOwnerShowing(t){
   }else if(d.stage==='phone'){
    const phone=t.replace(/\D/g,'');if(!/^20255501\d{2}$/.test(phone)){d.phone='2025550100';}else d.phone=phone;
   }else if(d.stage==='review'){
-   const correctionName=t.match(/^(?:(?:no|actually|sorry)[,. ]+)?(?:my (?:test )?name is|change (?:the |my )?name to|call me|use the name)\s+([\p{L}][\p{L}'’. -]{1,90})[.! ]*$/iu);
+   const correctionName=t.match(/^(?:(?:no|actually|sorry)[,. ]+)?(?:(?:(?:the|my) (?:test )?)?name (?:is|to|should be)|change (?:the |my )?name to|call me|use the name)\s+([\p{L}][\p{L}'’. -]{1,90})[.! ]*$/iu);
    if(correctionName){const name=ownerContactName(correctionName[1]);if(!name){sellerTurn(t);ownerShowingReply(SHOW_NAME);return true;}d.name=name;sellerTurn(t);ownerShowingFill();return true;}
    const correctedChannel=ownerShowingContactChoice(t);
    if(correctedChannel&&/\b(?:instead|actually|change|prefer|use|rather|just|only)\b/i.test(t)&&!/\b(?:send (?:it|the test request)|submit|go ahead and send)\b/i.test(t)){
@@ -1574,6 +1574,7 @@ function ownerReviewSafety(t){
 
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  const t=String(raw||'').trim();if(!t)return;
+ if(state.ownerShowingChoicePending&&!/^(?:(?:yes|yeah|yep|sure|okay|ok)[,. ]+)?(?:a |the )?(?:showing|tour|viewing|appointment|request (?:a )?showing|schedule (?:a )?showing)(?: please)?[.!?, ]*$/i.test(t))state.ownerShowingChoicePending=false;
  if(ownerReviewSafety(t))return;
  if(unifiedMode&&widgetMode&&sellerCmaQaEnabled&&!busy){
   const unclear=/^\s*[\[<(](?:unintelligible|inaudible|background noise|noise|speech unclear)[\]>)][.! ]*$/i.test(t);

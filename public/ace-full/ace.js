@@ -706,7 +706,7 @@ async function routePropertyMemoryValuation(raw){
  // If a visitor clicked a listing but never spoke its address, resolve only
  // the currently selected, licensed, visible property, never a result grid.
  if(!own&&!explicitAddress&&valueIntent&&ref&&state.idxPrepared&&(!m?.focus||m.records[m.focus]?.kind==='listing')){
-  const turn=propertyMemoryTurn,snapshot=state,address=await readSelectedPropertyReference();
+  const turn=propertyMemoryTurn,snapshot=state;sellerWaiting(true);const address=await readSelectedPropertyReference();sellerWaiting(false);
   if(state!==snapshot||propertyMemoryTurn!==turn)return true;
   if(address){rememberProperty(address,'listing');m=state.propertyMemory;}
   else if(!m?.focus){sellerTurn(raw);sellerReply('Which property would you like me to check? Open the home or tell me its address.');return true;}
@@ -1650,14 +1650,14 @@ async function routeOwnerListingFacts(t){
   sellerTurn(t);sellerReply('I couldn’t verify an active listing for that property, so I can’t confirm its listing details.');return true;
  }
  if(keys.includes('dom')&&!keys.includes('onmarket')&&keys.length<4)keys.push('onmarket');
- sellerTurn(t);busy=true;
+ sellerTurn(t);sellerWaiting(true);
  const nonce=++listingReadNonce;
  const result=await new Promise(resolve=>{
   const timer=setTimeout(()=>{if(listingReadPending?.nonce===nonce){listingReadPending=null;resolve({status:'missing',facts:[]});}},6500);
   listingReadPending={nonce,keys,resolve:r=>{clearTimeout(timer);resolve(r);}};
   window.parent.postMessage({type:'ace-widget-owner-listing-facts',nonce,keys,reference:ownerShowingAddress(t)||(focused?.kind==='lookup'&&focused.lookupState==='found'?focused.address.split(',')[0]:'')},location.origin);
  });
- busy=false;
+ sellerWaiting(false);
  const values=result.facts||[],sentences=[];const source=result.listingUrl?{label:'View full listing and ARMLS disclosures',url:result.listingUrl}:undefined;
  for(const key of keys){const fact=values.find(x=>x.key===key&&typeof x.value==='string'&&LISTING_FACT_VALUE[key].test(x.value));if(!fact)continue;
   if(key==='dom')sentences.push('The listing shows '+Number(fact.value.replace(/,/g,''))+' '+(Number(fact.value.replace(/,/g,''))===1?'day':'days')+' on market.');
@@ -1727,7 +1727,7 @@ function ownerIncidentalTurn(t){
 function ownerConversationRecall(raw){
  if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||busy||ownerShowingActive||state.paymentPlan?.active)return false;
  const t=String(raw||'').trim(),n=t.toLowerCase().replace(/[’‘]/g,"'");
- if(!/\b(?:what|how many|which|remind|repeat|read back|recap|summarize)\b/.test(n)||!/\b(?:did i|i (?:said|told|gave|asked)|(?:my|our) (?:search|criteria|preferences|filters|budget)|remember|remind me|repeat|read back|recap|summarize)\b/.test(n))return false;
+ if(!/\b(?:what|how many|which|remind|repeat|read back|recap|summarize)\b/.test(n)||(!asksAddressReadback(n)&&!/\b(?:did i|i (?:said|told|gave|asked)|(?:my|our) (?:search|criteria|preferences|filters|budget)|remember|remind me|repeat|read back|recap|summarize)\b/.test(n)))return false;
  const own=/\b(?:my|our) (?:current |existing |own )?(?:home|house|property)\b/.test(n)&&!/\b(?:home|house|property) search\b/.test(n);
  const memory=state.propertyMemory,ownerRecord=own&&memory?.records[memory.owner],differentOwner=ownerRecord&&propertyKey(sellerLookup.address)!==memory.owner;
  const unowned=own&&!ownerRecord&&sellerLookup.propertyRole==='other';

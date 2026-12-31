@@ -12,8 +12,10 @@ export function parseSearchCriteria(params: Record<string,string|string[]|undefi
   };
   const city = take("city");
   if (city) {
-    const match = EAST_VALLEY_CITIES.find(c => c.toLowerCase() === city.toLowerCase());
-    if (match) criteria.city = match; else errors.push("Choose a supported city.");
+    const parts=city.split(",").map(v=>v.trim());
+    const matched=parts.map(v=>EAST_VALLEY_CITIES.find(c=>c.toLowerCase()===v.toLowerCase()));
+    if(parts.length>=1&&parts.length<=5&&matched.every(Boolean)&&new Set(matched).size===matched.length)criteria.city=matched.join(",");
+    else errors.push("Choose up to five supported cities.");
   }
   for (const [field, min, max] of [["minPrice",1,25000000],["maxPrice",1,25000000],["beds",1,10],["baths",1,10],["stories",1,2],["garage",1,10],["minSqft",100,30000],["maxSqft",100,30000],["minYear",1800,2100],["maxYear",1800,2100],["minLotSqft",100,10000000],["minDOM",0,10000]] as const) {
     const raw = take(field);

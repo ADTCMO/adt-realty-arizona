@@ -1429,7 +1429,8 @@ function ownerHumanSearchCorrection(raw){
  const cityHits=idx.cities.flatMap(city=>[...n.matchAll(new RegExp('\\b'+city.toLowerCase()+'\\b','g'))].map(m=>({city,m}))).sort((a,b)=>a.m.index-b.m.index);
  if(cityHits.length===2&&cityHits[0].city!==cityHits[1].city){
   const [a,b]=cityHits,before=n.slice(0,a.m.index),middle=n.slice(a.m.index+a.m[0].length,b.m.index);
-  if(/\b(?:either|or)\b/.test(n))return reply('Which city should I use? I’ll keep the search unchanged until you choose.');
+  if(/\beither\b/.test(n)&&!/\b(?:show|search|both|include)\b/.test(n))return reply('Which city should I use? I’ll keep the search unchanged until you choose.');
+  if(idx.multiCityPhrase(n)&&/\bor\b/.test(n))return edit('show homes in '+cityHits.map(x=>x.city).join(' or '));
   if(/\b(?:not|no not)\s*$/.test(before)||/\b(?:no wait|actually|sorry|correction|switch to|change to)\b/.test(middle))return edit('switch to '+b.city);
   if(/\b(?:not|instead of|rather than)\s*$/.test(middle))return edit('switch to '+a.city);
  }
@@ -1477,6 +1478,11 @@ function ownerContextualSearchTurn(raw){
  };
  // Read-only display confirmation is safe, but only against the actual pending search.
  if((state.idxPendingSearch||unifiedConversation.pending==='search')&&idx.ownerSearchConfirmation(t))return run(state.idxPendingSearch||buyerProfile.preferences);
+ // Explicit browsing with retained preferences is not a model decision.
+ // Do not re-ask criteria just because a model supplied an unrelated response.
+ if(!state.idxPrepared&&!idx.financeQuestion(t)&&!idx.paused(t)&&!/\b(?:how|why|whether)\b.{0,25}\b(?:see|show|search|browse|look)\b/i.test(t)&&/\b(?:show|see|browse|find|search|look at|pull up)\b.{0,30}\b(?:homes|houses|listings|properties|matches|options)\b/i.test(t)){
+  const scoped=idx.buyerCriteriaText(t);if(scoped){const issueText=idx.explainUnsupported(scoped);if(issueText)return issue(issueText);return run(idx.mergeCriteria(prior,scoped,idx.extract(scoped)));}
+ }
  if(!state.idxPrepared||idx.financeQuestion(t))return false;
  const scoped=idx.buyerCriteriaText(t);if(!scoped)return false;
  const normalized=idx.ownerRefinementText(scoped,prior);

@@ -90,7 +90,7 @@ export function buildSparkQuery(criteria: SearchCriteria, profile: SparkProfile,
     if (!fields.has(key) || !Number.isSafeInteger(n) || n<1 || n>25000000) return false;
     terms.push(`${key} ${op} ${n}`); return true;
   }
-  if(criteria.city) { if (!fields.has("City")) return; terms.push(`City Eq ${quote(criteria.city)}`); }
+  if(criteria.city) { if (!fields.has("City")) return; const selected=criteria.city.split(",");if(!selected.length||selected.length>5)return;const cityTerms=selected.map(c=>`City Eq ${quote(c)}`);terms.push(cityTerms.length===1?cityTerms[0]:"("+cityTerms.join(" Or ")+")"); }
   if(!numeric("ListPrice","Ge",criteria.minPrice) || !numeric("ListPrice","Le",criteria.maxPrice) || !numeric("BedsTotal","Ge",criteria.beds) || !numeric("BathsTotal","Ge",criteria.baths) || !numeric("StoriesTotal","Eq",criteria.stories) || !numeric("GarageSpaces","Ge",criteria.garage)) return;
   if(criteria.minPrice && criteria.maxPrice && criteria.minPrice>criteria.maxPrice) return;
   if(criteria.pool) {
@@ -170,7 +170,7 @@ export async function searchSparkIdx(criteria: SearchCriteria, host: string, pag
     const json=object(await res.json()), data=object(json?.D);
     if(data?.Success!==true||!Array.isArray(data.Results)) return {state:"unavailable"};
     const cards=data.Results.slice(0,24).map(r=>toIdxCard(r,profile)).filter((r):r is IdxCard=>!!r).filter(card=>{
-      if(criteria.city && card.city.toLowerCase()!==criteria.city.toLowerCase()) return false;
+      if(criteria.city && !criteria.city.split(",").some(c=>c.toLowerCase()===card.city.toLowerCase())) return false;
       if(criteria.minPrice!==undefined&&card.price<criteria.minPrice || criteria.maxPrice!==undefined&&card.price>criteria.maxPrice) return false;
       if(criteria.beds!==undefined&&(card.beds===undefined||card.beds<criteria.beds)) return false;
       if(criteria.baths!==undefined&&(card.baths===undefined||card.baths<criteria.baths)) return false;

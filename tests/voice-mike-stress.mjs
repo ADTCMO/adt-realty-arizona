@@ -73,3 +73,36 @@ for(const [status,label] of [[429,'Voice test limit reached'],[403,'Voice access
  const f=fake();f.c.AbortController=AbortController;f.c.Blob=Blob;f.c.fetch=async()=>status===200?new Response(new Blob(['audio'],{type:'audio/mpeg'}),{headers:{'content-type':'audio/mpeg'}}):new Response('',{status});f.c.Audio=class{play(){return Promise.reject(Object.assign(new Error('blocked'),{name:'NotAllowedError'}))}pause(){}};
  f.run('ownerSpeechSelected=true;ownerSpeechEnabled=true;startHandsFree()');await f.run('speakAce("What city are you thinking?")');assert.equal(f.run('handsFree'),false);assert.match(f.q('voiceStatus').textContent,new RegExp(label,'i'));assert.notEqual(f.run('ownerVoiceStatus('+JSON.stringify(f.q('voiceStatus').textContent)+')[1]'),'Ready to help');
 });
+
+function googleFake(){
+ const f=fake(),players=[];f.c.AbortController=AbortController;f.c.Blob=Blob;f.c.fetch=async()=>new Response(new Blob(['audio'],{type:'audio/mpeg'}),{headers:{'content-type':'audio/mpeg'}});
+ f.c.Audio=class{constructor(src){this.src=src;this.currentTime=0;players.push(this)}play(){this.onplay?.();return Promise.resolve()}pause(){this.paused=true}};
+ f.c.ACE_BROKER_REPLY='I work for ADT Realty Arizona.';f.c.state.idxPendingSearch={city:'Gilbert'};f.run('ownerSpeechSelected=true;ownerSpeechEnabled=true;startHandsFree()');return {f,players};
+}
+test('Android silent playback with no ended/error event restores listening within eight seconds',async()=>{
+ const {f,players}=googleFake();await f.run('speakAce("Would you like me to show you matching homes now?")');
+ const a=players[0];assert.match(f.q('voiceStatus').textContent,/speaking/);f.tick(8000);
+ assert.equal(a.paused,true);assert.equal(f.run('hfSpeech===null && hfVoiceAbort===null && handsFree'),true);assert.match(f.q('voiceStatus').textContent,/Listening now/);a.onended();a.onerror();assert.equal(f.run('handsFree'),true);
+ f.recs.at(-1).result("yeah that'd be great",true);f.run('finishHandsFreeTurn(hfEpoch,q("prompt").value)');assert.deepEqual(f.asks,["yeah that'd be great"]);
+});
+test('Google voice never starts: stalled play promise cannot freeze an active call',async()=>{
+ const {f,players}=googleFake();f.c.Audio.prototype.play=function(){return new Promise(()=>{})};f.c.fetch=async()=>({ok:true,blob:async()=>new Blob(["audio"],{type:"audio/mpeg"})});
+ void f.run('speakAce("What city are you thinking?")');await new Promise(r=>setImmediate(r));assert.equal(players.length,1);f.tick(8000);assert.match(f.q('voiceStatus').textContent,/Listening now/);
+});
+test('Google voice fetch never resolves: recover and abort the request',async()=>{
+ const {f}=googleFake();let signal;f.c.fetch=(_url,o)=>{signal=o.signal;return new Promise(()=>{})};void f.run('speakAce("What city are you thinking?")');f.tick(10000);assert.equal(signal.aborted,true);assert.match(f.q('voiceStatus').textContent,/Listening now/);
+});
+test('normal time updates extend watchdog, end clears it; explicit stop never restarts mic',async()=>{
+ const {f,players}=googleFake();await f.run('speakAce("What city are you thinking?")');const a=players[0];const before=[...f.timers].find(([,t])=>t.ms===8000)[0];a.currentTime=1;a.ontimeupdate();assert.equal(f.timers.has(before),false);a.onended();assert.equal([...f.timers].some(([,t])=>t.ms===8000),false);
+ await f.run('speakAce("Would you like me to show you matching homes now?")');f.run('stopHandsFree()');f.tick(8000);assert.equal(f.run('handsFree'),false);
+});
+test('recognizer which never starts releases the call instead of showing opening microphone indefinitely',()=>{
+ const f=fake();f.c.SpeechRecognition.prototype.start=function(){};f.run('startHandsFree()');f.tick(8000);assert.equal(f.run('handsFree'),false);assert.match(f.q('voiceStatus').textContent,/Microphone did not start/);
+});
+test('Android audio-focus stall retries same clip once without concurrent recognizer then resumes',async()=>{
+ const {f,players}=googleFake();f.c.navigator.userAgent='Android Chrome';let requests=0;
+ f.c.fetch=async()=>{requests++;return {ok:true,blob:async()=>new Blob(['audio'],{type:'audio/mpeg'})}};
+ await f.run('speakAce("Would you like me to show you matching homes now?")');const a=players[0];const barge=f.recs.at(-1);f.tick(8000);
+ assert.equal(barge.aborted,true);assert.equal(requests,1);assert.equal(f.run('bargeRec'),null);assert.equal(f.run('handsFree'),true);
+ a.currentTime=2;a.ontimeupdate();a.onended();assert.match(f.q('voiceStatus').textContent,/Listening now/);assert.equal(requests,1);
+});

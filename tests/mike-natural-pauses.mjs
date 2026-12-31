@@ -12,6 +12,7 @@ function fake(owner=true){const recs=[],utts=[],timers=new Map(),asks=[],nodes=n
 // Real recognizer event order and virtual-time gaps, no cloned audio, network or
 // actual microphone. We intercept the completed transcript, not the timer logic.
 const scenarios=[
+ {start:'I want to keep it under 800,000 I want a single story four bedroom with a',rest:'private pool',gap:3500,buyer:true},
  {start:'actually',rest:'I want to look at homes in Gilbert',gap:4700},
  {start:'hang on',rest:'let’s go back to the value of my home',gap:4600},
  {start:'um',rest:'I would like to see the one on Eagle Lane on Friday',gap:4500},

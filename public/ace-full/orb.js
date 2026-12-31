@@ -61,7 +61,7 @@ function monitor(){
 frame.addEventListener('load',monitor);$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
 $('orbVoice').onclick=greetAndTalk;$('startVoice').onclick=greetAndTalk;$('chatVoice').onclick=()=>frame.contentDocument?.getElementById('handsFree')?.click();
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>begin(b.dataset.prompt));
-function reset(){$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;if(testerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
+function reset(){++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;if(testerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
 $('reset').onclick=$('returnWelcome').onclick=reset;
 $('mobileCopyChat').onclick=()=>{
  const copy=frame.contentDocument?.getElementById('copyTestChat'),dialog=frame.contentDocument?.getElementById('testChatDialog');
@@ -103,7 +103,9 @@ function matchesOwnerStreet(address,requested){
  const strip=x=>x.replace(/^\d+\s+/,'').replace(/^(?:n|s|e|w)\s+/,'').replace(/\s+(?:n|s|e|w)$/,'');
  return strip(norm)===strip(requested);
 }
-let ownerShowingLastReference="",ownerShowingFormKey="",ownerShowingNear=null;
+let ownerShowingLastReference="",ownerShowingFormKey="",ownerShowingNear=null,ownerShowingSelection=null,ownerShowingFillSequence=0;
+function ownerShowingPanel(visible){results.hidden=!visible;if(visible){workspace.classList.add("has-results");document.body.classList.add("results-active");}else{workspace.classList.remove("has-results");document.body.classList.remove("results-active");}}
+function cancelOwnerShowing(){++ownerShowingFillSequence;const selected=ownerShowingSelection;ownerShowingSelection=null;ownerShowingFormKey="";ownerShowingNear=null;ownerShowingLastReference="";if(selected?.loading){$("homesFrame").src=selected.source;$("resultTitle").textContent="Homes matching your search";$("resultSummary").textContent="Live ARMLS results on ADT Realty Arizona";ownerShowingPanel(true);}}
 function nearOwnerStreet(address,requested){
  const a=normalizeOwnerStreet(address),b=requested;
  if(!a||!b||a===b)return false;
@@ -132,7 +134,15 @@ function ownerShowingOpen(nonce,reference){
    const one=(key,value)=>u.searchParams.getAll(key).length===1&&u.searchParams.get(key)===value;
    const ids=u.searchParams.getAll('listing');
    let selected=null,returnTo=null;
-   if(u.origin===location.origin&&u.pathname==='/ask-ace/showing'&&one('embed','ace')&&ids.length===1&&/^\d{20,32}$/.test(ids[0])){status=!requested||requested===ownerShowingLastReference?'already':'not_found';if(status==='already')ownerShowingFormKey=ids[0];}
+   if(u.origin===location.origin&&u.pathname==='/ask-ace/showing'&&one('embed','ace')&&ids.length===1&&/^\d{20,32}$/.test(ids[0])){status=!requested||requested===ownerShowingLastReference?'already':'not_found';if(status==='already'){
+    ownerShowingFormKey=ids[0];
+    if(!ownerShowingSelection){
+      let from=new URL(u.searchParams.get('returnTo')||'/homes',location.origin);
+      if(from.origin!==location.origin||from.pathname!=='/homes')from=new URL('/homes?embed=ace&qa=1',location.origin);
+      ownerShowingSelection={key:ids[0],source:from.pathname+from.search,form:u.pathname+u.search,loading:true,review:false};
+      ownerShowingPanel(false);
+    }
+   }}
    else if(u.origin===location.origin&&u.pathname==='/homes'&&one('embed','ace')&&one('qa','1')){
     // Verify the actual live document is the expected same-origin URL. Read
     // ONLY card address/anchor (or selected detail address), never full DOM.
@@ -157,9 +167,11 @@ function ownerShowingOpen(nonce,reference){
      else status=matches.length>1||nearMatches.length>1?'ambiguous':'not_found';
     }
     if(selected){
-     f.src='/ask-ace/showing?listing='+encodeURIComponent(selected)+'&embed=ace&returnTo='+encodeURIComponent(returnTo);
-     ownerShowingLastReference=requested;ownerShowingFormKey=selected;status='opened';$('resultSummary').textContent='Private showing request · not confirmed';
-     if(window.matchMedia('(max-width:720px)').matches)results.scrollIntoView({block:'start',behavior:'smooth'});
+     // Select the home but leave the browsing frame alone until the chat
+     // has captured every field. No partial form replaces the listing.
+     ++ownerShowingFillSequence;
+     ownerShowingSelection={key:selected,source:u.pathname+u.search,form:'/ask-ace/showing?listing='+encodeURIComponent(selected)+'&embed=ace&returnTo='+encodeURIComponent(returnTo),loading:false,review:false};
+     ownerShowingLastReference=requested;ownerShowingFormKey=selected;status='opened';
     }
    }
   }catch{/* Opaque, navigating, or foreign frame: no selection verified. */}
@@ -231,22 +243,42 @@ function ownerListingReadback(nonce,keys,reference=''){
 // Local same-origin form bridge. Never send listing/contact details to the AI.
 // Only an explicit reviewed user request can submit; the existing server still
 // validates the signed ticket, consent, test contact and representation.
-function ownerShowingFill(nonce,fields,submit,attempt=0){
+function ownerShowingFill(nonce,fields,submit,attempt=0,sequence=null){
  if(!ownerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9||!fields||typeof fields!=='object'||Array.isArray(fields)||Object.keys(fields).some(k=>!['date','time','representation','name','contact','phone'].includes(k)))return;
  const valid={date:v=>/^\d{4}-\d{2}-\d{2}$/.test(v),time:v=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v),representation:v=>['unrepresented','unsure'].includes(v),name:v=>/^[\p{L}][\p{L}'’. -]{1,90}$/u.test(v),contact:v=>['email','call','text'].includes(v),phone:v=>/^20255501\d{2}$/.test(v)};
  if(Object.entries(fields).some(([k,v])=>typeof v!=='string'||!valid[k](v)))return;
  const reply=status=>sendEvent('ace-widget-owner-showing-fill-result',{nonce,status});
+ if(sequence===null)sequence=++ownerShowingFillSequence;
+ if(sequence!==ownerShowingFillSequence)return;
+ const selected=ownerShowingSelection,complete=Boolean(fields.date&&fields.time&&fields.name&&fields.contact&&fields.representation&&(fields.contact==='email'||fields.phone));
  try{
-  const f=$('homesFrame'),u=new URL(f.contentWindow.location.href);
-  if(u.origin!==location.origin||u.pathname!=='/ask-ace/showing'||u.searchParams.get('embed')!=='ace'||u.searchParams.getAll('listing').length!==1||u.searchParams.get('listing')!==ownerShowingFormKey)throw Error('wrong form');
+  const f=$('homesFrame');
+  let u=new URL(f.contentWindow.location.href);
+  if(!selected||selected.key!==ownerShowingFormKey||u.origin!==location.origin)throw Error('selection changed');
+  const formLocation=new URL(selected.form,location.origin);
+  if(!selected.loading){
+   if(u.pathname+u.search!==selected.source)throw Error('selection changed');
+   if(submit)throw Error('review required');
+   if(!complete){reply('filled');return;}
+   selected.loading=true;selected.review=false;ownerShowingPanel(false);
+   f.src=selected.form;u=new URL(f.contentWindow.location.href);
+  }
+  if(submit&&!selected.review)throw Error('review required');
   const doc=f.contentDocument,form=doc?.getElementById?.('showingForm');
-  if(!form||new URL(doc.URL).href!==u.href){if(attempt<25){setTimeout(()=>ownerShowingFill(nonce,fields,submit,attempt+1),180);return;}throw Error('form not ready');}
+  // Browsers keep the previous document during navigation. Retry only the
+  // selected, trusted URL while it loads, never write to another document.
+  if(u.href!==formLocation.href||!form||new URL(doc.URL).href!==u.href){
+   if(!submit&&attempt<30&&(u.href===formLocation.href||u.pathname+u.search===selected.source)){setTimeout(()=>ownerShowingFill(nonce,fields,submit,attempt+1,sequence),180);return;}
+   throw Error('form not ready');
+  }
+  if(u.searchParams.getAll('listing').length!==1||u.searchParams.get('listing')!==ownerShowingFormKey)throw Error('wrong form');
   if(form.querySelector('[name=listing]')?.value!==ownerShowingFormKey)throw Error('wrong listing');
   for(const [k,v] of Object.entries(fields)){const input=form.querySelector('[name='+k+']');if(!input)throw Error('field missing');input.value=v;input.dispatchEvent(new Event('change',{bubbles:true}));if(input.value!==v)throw Error('field rejected');}
   if(fields.contact==='email'){const phone=form.querySelector('[name=phone]');if(phone){phone.value='';phone.dispatchEvent(new Event('change',{bubbles:true}));}}
   if(!submit){
    // At complete review, show the actual confirmation control, not the top of an already-filled form.
-   if(fields.date&&fields.time&&fields.name&&fields.contact&&fields.representation&&(fields.contact==='email'||fields.phone)){
+   if(complete){
+    selected.review=true;$('resultTitle').textContent='Review your showing request';$('resultSummary').textContent='Verify the completed details · not confirmed';ownerShowingPanel(true);
     const button=form.querySelector('button[type=submit]'),consent=form.querySelector('[name=consent]');
     if(button?.scrollIntoView)button.scrollIntoView({block:'end',behavior:'smooth'});
     else consent?.scrollIntoView?.({block:'center',behavior:'smooth'});
@@ -259,21 +291,22 @@ function ownerShowingFill(nonce,fields,submit,attempt=0){
   let sent=false;
   const onload=()=>{if(sent)return;sent=true;try{const page=f.contentDocument;const header=page?.querySelector('h1')?.textContent?.trim();if(header==='Test showing request recorded')reply('recorded');else if(header==='Showing-request preview')reply('preview');else reply('not_confirmed');}catch{reply('not_confirmed');}};
   f.addEventListener('load',onload,{once:true});form.requestSubmit();
- }catch{reply('not_ready');}
+ }catch{if(!submit&&selected?.loading&&!selected.review)cancelOwnerShowing();reply('not_ready');}
 }
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
  if(e.data?.type==='ace-widget-owner-listing-facts'){ownerListingReadback(e.data.nonce,e.data.keys,e.data.reference);return;}
  if(e.data?.type==='ace-widget-owner-showing-open'){ownerShowingOpen(e.data.nonce,e.data.reference);return;}
  if(e.data?.type==='ace-widget-owner-showing-confirm-near'){ownerShowingConfirmNear(e.data.nonce);return;}
+ if(e.data?.type==='ace-widget-owner-showing-cancel'){cancelOwnerShowing();return;}
  if(e.data?.type==='ace-widget-owner-showing-fill'){ownerShowingFill(e.data.nonce,e.data.fields,e.data.submit===true);return;}
  if(e.data?.type==='ace-widget-cancel-greeting'){stopGreeting();return}
  if(e.data?.type!=='ace-widget-idx-link')return;
- ++ownerReadbackSequence;ownerShowingNear=null;const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
+ ++ownerReadbackSequence;++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
  const u=new URL(r.url);if(u.origin!==location.origin||u.pathname!=='/homes')return;
  u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');$('homesFrame').src=u.pathname+u.search;
  // Public listings iframe stays opaque; private selection reads only its URL.
- $('resultSummary').textContent='Live ARMLS results on ADT Realty Arizona';const first=results.hidden;results.hidden=false;workspace.classList.add('has-results');document.body.classList.add('results-active');
+ $('resultTitle').textContent='Homes matching your search';$('resultSummary').textContent='Live ARMLS results on ADT Realty Arizona';const first=results.hidden;results.hidden=false;workspace.classList.add('has-results');document.body.classList.add('results-active');
  // Never hide or reload the active owner conversation when listings arrive.
  // It owns ongoing playback, microphone state and the local transcript.
  if(testerQa){

@@ -85,7 +85,7 @@ function publicContactCard(box,kind){
  const a=elem('a','',kind==='estimate'?'Open the home-value section':'Contact an ADT Realty agent');a.href=kind==='estimate'?'/#sellers':'/#contact';a.target='_top';a.rel='noopener noreferrer';box.append(a);
 }
 function openHandoff(request){
- if(request==='Buyer brief'){say('Your current preferences: '+(labelFilter({...state.filters,...buyerProfile.preferences})||'None entered yet')+'. You can keep exploring, or contact an agent when you choose.');return;}
+ if(request==='Buyer brief'){say('Your current preferences: '+(labelFilter(buyerProfile.preferences||state.filters)||'None entered yet')+'. You can keep exploring, or contact an agent when you choose.');return;}
  say(request==='Showing request'?'Choose a home shown in your search, then use its showing request option or contact an agent. No appointment has been booked.':'If you choose, use the ADT Realty contact form. Nothing has been sent from this conversation.',{render:box=>publicContactCard(box)});
 }
 
@@ -146,7 +146,7 @@ function rememberBuyer(t){
  if(idxMode){const idx=globalThis.ACE_IDX_LINK;const prior=buyerProfile.preferences||{};const last=dialogue.at(-1);const previous=last?.role==='assistant'?last.content:'';const ownerActive=unifiedMode&&unifiedConversation.searchPrepared&&['buyer','both'].includes(unifiedConversation.goal)&&prior.city;const ownerRaw=ownerActive?idx.ownerRefinementText(t,prior):t;const ownerText=unifiedMode?idx.ownerSearchPriceText(ownerRaw,prior,previous):t;const normalized=idx.contextualPriceText(ownerText,prior,previous);const ownerPoolAction=ownerActive?idx.ownerPoolIntent(ownerRaw):'';const ownerIssue=ownerActive?idx.ownerRefinementIssue(normalized,prior):'';if(ownerIssue||['exclude','community'].includes(ownerPoolAction)||idx.financeQuestion(t)||idx.paused(t)&&ownerPoolAction!=='remove'||idx.explainUnsupported(normalized))return;buyerProfile.preferences=idx.mergeCriteria(prior,normalized,extractFilters(normalized));if(ownerPoolAction==='remove')delete buyerProfile.preferences.pool;return;}
  const f=extractFilters(t);const prefs=buyerProfile.preferences||=( {} );if(/(?:anywhere|any city|all cities)/i.test(t)){delete prefs.city;delete prefs.area;}if(/(?:any garage|garage does not matter)/i.test(t))delete prefs.garage;if(f.city&&!f.area)delete prefs.area;if(f.area&&!f.city)delete prefs.city;Object.assign(prefs,f);
 }
-function contextSummary(){return [buyerProfile.represented===true?'Buyer stated they already have an agent. Direct tours to their existing agent.':buyerProfile.represented===false?'Buyer stated they do not have an agent.':'',state.combinedMove?.sequence?'Combined purchase and sale: '+state.combinedMove.sequence+(state.combinedMove.equity?' ; sale equity needed: '+state.combinedMove.equity:'')+(state.combinedMove.listing?' ; sale status: '+state.combinedMove.listing:''):'',labelFilter({...state.filters,...buyerProfile.preferences}),buyerProfile.saved?'Buyer stated savings '+money(buyerProfile.saved):'',buyerProfile.monthly?'Buyer stated desired monthly budget '+money(buyerProfile.monthly):'',state.home?'Selected fictional home '+state.home.n:'',state.idxPrepared?'Previously prepared live IDX search; no listing facts or results shared with ACE.':state.results.length?'Previously displayed fictional results in order: '+state.results.slice(0,8).map(h=>h.n+' '+money(h.price)).join(', '):'',buyerProfile.pausedSearch?'Buyer asked to pause home search':'',state.mode?'Flow: '+state.mode:'',buyerProfile.localDtiUsed?'Buyer used the private DTI worksheet; figures stay local. A follow-up may ask whether buying alone or with a co-borrower, or ask about purchase timing.': '',buyerProfile.jointDtiUpdated?'Buyer completed combined worksheet; do not re-ask for co-borrower figures.': '',state.paymentPlan?.active?'A private browser payment conversation is active; the confirmed property price, down payment, rate and term if known stay local. Do not invent, assume, or re-ask those details in generic AI. A search maximum is not the selected home price.':'',sellerLookup.intent==='considering'?'Seller stated they are considering selling'+(sellerLookup.timeline?'; timeline provided: '+sellerLookup.timeline:'; timeline not yet stated'):'',sellerLookup.intent==='curious'?'Seller explicitly is only curious about value / not looking to sell. Respect this.':'',sellerLookup.facts&&Object.keys(sellerLookup.facts).length?'Seller property details already captured locally: '+Object.keys(sellerLookup.facts).join(', ')+'. Do not repeat questions about these known fields.':'',sellerLookup.systemAges?'Roof and AC age already asked and answered (possibly unknown).':'',sellerLookup.improvements?'Major improvements already asked and answered.':'',sellerLookup.cmaDisposition==='declined'?'Seller declined the CMA; respect that decision. A short acknowledgment is not a new estimate or report request. Do not restart intake or push for contacts.':'',sellerLookup.cmaDisposition==='saved'?'The requested test CMA intake was already saved; no email was sent. Do not restart intake or promise delivery.':'',sellerLookup.status==='success'?'A real RPR estimate was displayed in a private browser card; no address or amount is shared with the AI. It is not a CMA.': ''].filter(Boolean).join('; ')}
+function contextSummary(){return [buyerProfile.represented===true?'Buyer stated they already have an agent. Direct tours to their existing agent.':buyerProfile.represented===false?'Buyer stated they do not have an agent.':'',state.combinedMove?.sequence?'Combined purchase and sale: '+state.combinedMove.sequence+(state.combinedMove.equity?' ; sale equity needed: '+state.combinedMove.equity:'')+(state.combinedMove.listing?' ; sale status: '+state.combinedMove.listing:''):'',labelFilter(buyerProfile.preferences||state.filters),buyerProfile.saved?'Buyer stated savings '+money(buyerProfile.saved):'',buyerProfile.monthly?'Buyer stated desired monthly budget '+money(buyerProfile.monthly):'',state.home?'Selected fictional home '+state.home.n:'',state.idxPrepared?'Previously prepared live IDX search; no listing facts or results shared with ACE.':state.results.length?'Previously displayed fictional results in order: '+state.results.slice(0,8).map(h=>h.n+' '+money(h.price)).join(', '):'',buyerProfile.pausedSearch?'Buyer asked to pause home search':'',state.mode?'Flow: '+state.mode:'',buyerProfile.localDtiUsed?'Buyer used the private DTI worksheet; figures stay local. A follow-up may ask whether buying alone or with a co-borrower, or ask about purchase timing.': '',buyerProfile.jointDtiUpdated?'Buyer completed combined worksheet; do not re-ask for co-borrower figures.': '',state.paymentPlan?.active?'A private browser payment conversation is active; the confirmed property price, down payment, rate and term if known stay local. Do not invent, assume, or re-ask those details in generic AI. A search maximum is not the selected home price.':'',sellerLookup.intent==='considering'?'Seller stated they are considering selling'+(sellerLookup.timeline?'; timeline provided: '+sellerLookup.timeline:'; timeline not yet stated'):'',sellerLookup.intent==='curious'?'Seller explicitly is only curious about value / not looking to sell. Respect this.':'',sellerLookup.facts&&Object.keys(sellerLookup.facts).length?'Seller property details already captured locally: '+Object.keys(sellerLookup.facts).join(', ')+'. Do not repeat questions about these known fields.':'',sellerLookup.systemAges?'Roof and AC age already asked and answered (possibly unknown).':'',sellerLookup.improvements?'Major improvements already asked and answered.':'',sellerLookup.cmaDisposition==='declined'?'Seller declined the CMA; respect that decision. A short acknowledgment is not a new estimate or report request. Do not restart intake or push for contacts.':'',sellerLookup.cmaDisposition==='saved'?'The requested test CMA intake was already saved; no email was sent. Do not restart intake or promise delivery.':'',sellerLookup.status==='success'?'A real RPR estimate was displayed in a private browser card; no address or amount is shared with the AI. It is not a CMA.': ''].filter(Boolean).join('; ')}
 function wantsResults(t){
  const idx=globalThis.ACE_IDX_LINK;
  if(idxMode&&(idx.financeQuestion(t)||idx.paused(t)))return false;
@@ -194,7 +194,7 @@ function ownerShowingIntent(t){
  return '';
 }
 function ownerShowingReply(text){sellerReply(text);}
-function resetOwnerShowing(){ownerShowingActive=false;ownerShowingOpened=false;ownerShowingPending=null;ownerShowingEditPending=null;ownerShowingNear=false;ownerShowingReference='';ownerShowingWhen='';ownerShowingDraft={};ownerShowingSelectedAddress='';state.showConsentPaused=false;}
+function resetOwnerShowing(preserveReview=false){if(!preserveReview&&ownerShowingOpened)window.parent.postMessage({type:'ace-widget-owner-showing-cancel'},location.origin);ownerShowingActive=false;ownerShowingOpened=false;ownerShowingPending=null;ownerShowingEditPending=null;ownerShowingNear=false;ownerShowingReference='';ownerShowingWhen='';ownerShowingDraft={};ownerShowingSelectedAddress='';state.showConsentPaused=false;}
 function ownerShowingDateTime(text,now=Date.now(),prior={}){
  let t=String(text).toLowerCase().replace(/\b([ap])\s*\.?\s*m\.?(?=\s|[.!?,;:]|$)/g,'$1m');
  const hourWords={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12};
@@ -240,7 +240,7 @@ const SHOW_NEAR='I found a similar address. Is the home shown in the conversatio
 const ACE_BROKER_REPLY='I work for ADT Realty Arizona. I’m here to answer your questions about buying and selling real estate, without obligation.';
 const SHOW_PHONE='What fictional test phone number should I use?';
 const SHOW_REVIEW='I’ve filled in your showing request. Please review the property, date, time and contact details on screen. Should I send the test request? Nothing is booked or confirmed.';
-const SHOW_WAIT='I’m opening the showing-request form right here beside ACE. Nothing is booked or confirmed.';
+const SHOW_WAIT='Great, let’s get your showing details. I’ll show you the completed request to review before anything is sent.';
 const SHOW_FILLED='I’ve entered your preferred date and time. Nothing is booked or confirmed.';
 function ownerShowingDateLabel(date,time){
  const x=new Date(date+'T12:00:00Z');const day=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'}).format(x);
@@ -369,8 +369,8 @@ function handleOwnerShowingResult(e){
  if(e.data?.type==='ace-widget-owner-showing-fill-result'&&ownerShowingEditPending!==null&&e.data.nonce===ownerShowingEditPending){
   ownerShowingEditPending=null;
   if(e.data.status==='filled')ownerShowingNext();
-  else if(e.data.status==='recorded'){resetOwnerShowing();ownerShowingReply('Your test showing request is recorded. No appointment is booked or confirmed.');}
-  else if(e.data.status==='preview'){resetOwnerShowing();ownerShowingReply('Your test showing request was previewed. Nothing was sent or booked.');}
+  else if(e.data.status==='recorded'){resetOwnerShowing(true);ownerShowingReply('Your test showing request is recorded. No appointment is booked or confirmed.');}
+  else if(e.data.status==='preview'){resetOwnerShowing(true);ownerShowingReply('Your test showing request was previewed. Nothing was sent or booked.');}
   else {if(ownerShowingDraft.stage==='sending')ownerShowingDraft.stage='review';ownerShowingReply('I couldn’t confirm the showing form update. Please review it on screen. Nothing is confirmed.');}
   return true;
  }
@@ -1418,6 +1418,38 @@ function ownerIncidentalTurn(t){
 
 // Owner-local explicit refinements and recaps. Keep the last valid search
 // intact if the visitor rejects a constraint without specifying a replacement.
+// Explicit memory questions are local readbacks of the visitor's current
+// session, not a model reconstruction of old turns. Buyer and seller slots
+// stay separate even when the visitor switches topics.
+function ownerConversationRecall(raw){
+ if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||busy||ownerShowingActive||state.paymentPlan?.active)return false;
+ const t=String(raw||'').trim(),n=t.toLowerCase().replace(/[’‘]/g,"'");
+ if(!/\b(?:what|how many|which|remind|repeat|read back|recap|summarize)\b/.test(n)||!/\b(?:did i|i (?:said|told|gave|asked)|(?:my|our) (?:search|criteria|preferences|filters|budget)|remember|remind me|repeat|read back|recap|summarize)\b/.test(n))return false;
+ const prefs=buyerProfile.preferences||{},f=sellerLookup.facts||{},address=sellerLookup.address||sellerLookup.pausedAddressCandidate;
+ const own=/\b(?:my|our) (?:current |existing |own )?(?:home|house|property)\b/.test(n)&&!/\b(?:home|house|property) search\b/.test(n);
+ const buyer=/\b(?:buyer|buying|buy|search|looking for|price range|purchase budget|budget|criteria|preferences|filters)\b/.test(n)&&!own&&!/\b(?:monthly|down payment|mortgage|loan|income|savings)\b/.test(n);
+ const addr=/\b(?:address)\b/.test(n)&&!buyer&&!/\b(?:email|showing|listing|property i want to see)\b/.test(n);
+ const sellerFields=[['beds','bedrooms',/\b(?:beds?|bedrooms?)\b/],['baths','bathrooms',/\b(?:baths?|bathrooms?)\b/],['stories','stories',/\b(?:stories|story|levels?)\b/],['garage','garage spaces',/\b(?:garage|carport)\b/],['pool','private pool',/\bpool\b/],['basement','basement',/\bbasement\b/]];
+ const requested=sellerFields.filter(x=>x[2].test(n));
+ const seller=own||/\b(?:seller|selling|sale property|valuation|home value)\b/.test(n)||addr;
+ if(!buyer&&!seller)return false;
+ // Never interpret a question about a later, different property as a recall.
+ if(/\b(?:new|different|another|wrong) (?:address|home|house|property)\b/.test(n))return false;
+ const sayRecall=(answer,privateFacts=false)=>{state.idxPendingSearch=null;if(unifiedConversation.pending==='search')unifiedConversation.pending='none';sellerTurn(t);sellerReply(answer,privateFacts?{privateAddress:true,spokenFallback:'I’ve put the details you gave me in our conversation.'}:{});return true;};
+ if(buyer){
+  const summary=labelFilter(prefs);
+  return sayRecall(summary?'You’re looking for '+summary+'.':'I don’t have confirmed home-search preferences yet. Tell me what you’re looking for.');
+ }
+ if(seller&&addr&&address)return sayRecall('I have '+address+'.'+(!sellerLookup.address?' Please confirm that address.':''),true);
+ if(seller&&addr&&!address)return sayRecall('I don’t have a confirmed property address yet.',true);
+ if(seller){
+  const keys=requested.length?requested:sellerFields;
+  const details=keys.filter(([k])=>f[k]!==undefined&&f[k]!==null&&f[k]!=='Unknown').map(([k,label])=>k==='pool'||k==='basement'?label+': '+f[k]:f[k]+' '+label);
+  const saved=details.length?details.join(', '):'no confirmed home features yet';
+  return sayRecall('For your current home, I have '+(address&&!requested.length?address+'; ':'')+saved+'.',true);
+ }
+ return false;
+}
 function ownerHumanSearchCorrection(raw){
  if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||!state.idxPrepared||sellerLookup.stage||ownerShowingActive||state.paymentPlan?.active||!buyerProfile.preferences?.city)return false;
  if(!['buyer','both'].includes(unifiedConversation.goal)&&sellerLookup.brainGoal==='seller')return false;
@@ -1564,6 +1596,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  }
  if(ownerSellerOpening(t))return;
  if(ownerSellerStreetNumberCorrection(t))return;
+ if(ownerConversationRecall(t))return;
  if(ownerSellerFactRecovery(t))return;
  if(ownerPaymentTurn(t))return;
  if(unifiedMode&&sellerCmaQaEnabled&&!sellerLookup.address&&sellerLookup.known&&!ownerSellerBuyerPivot(t)&&!/\b(?:buy|buying|purchase|search|look for)\b/i.test(t)&&/\b(?:another|different) (?:home|house|property)\b/i.test(t)&&/\b(?:actually|instead|value|worth|estimate|market analysis|cma|address)\b/i.test(t)){sellerLookup.facts={};sellerLookup.systemAges='';sellerLookup.improvements='';sellerLookup.roofAnswered=false;sellerLookup.acAnswered=false;sellerLookup.upgradesAnswered=false;}
@@ -1973,7 +2006,7 @@ const SPOKEN_BUDGET_CANCEL="No problem. I’ll leave your previous search unchan
 const SPOKEN_BUDGET_SEARCH="Would you like me to show you matching homes now?";
 function spokenBudgetContext(text=''){
  if(!unifiedMode||typeof buyerProfile==='undefined'||typeof unifiedConversation==='undefined'||(typeof ownerShowingActive!=='undefined'&&ownerShowingActive)||sellerLookup.stage||state.paymentPlan?.active||state.showingDraft?.active)return false;
- if(/\b(?:mortgage|payment|per month|monthly|down payment|income|salary|showing|tour|appointment|a\.?m\.?|p\.?m\.?|bedrooms?|bathrooms?|garage|sq\.?\s*ft|square feet|year built)\b/i.test(text)&&!/\b(?:budget|price range|between|from)\b/i.test(text))return false;
+ if(/\b(?:mortgage|payment|per month|monthly|down payment|income|salary|showing|tour|appointment|a\.?m\.?|p\.?m\.?|bedrooms?|bathrooms?|garage|sq\.?\s*ft|square feet|year built)\b/i.test(text)&&!/\b(?:budget|price range|between|from|under|below|up to|at most|maximum|max)\b/i.test(text))return false;
  const prior=buyerProfile.preferences||{},last=dialogue.at(-1)?.content||'';
  return Boolean(spokenBudgetDraft||spokenBudgetRetry||(['buyer','both'].includes(unifiedConversation.goal)&&(prior.city||prior.area||/\bbudget|price range\b/i.test(last)))||/\b(?:buy|homes?|houses?|listings?)\b/i.test(text)&&/\b(?:budget|price range|between|under|from)\b/i.test(text));
 }
@@ -2039,7 +2072,7 @@ function spokenBudgetPause(text,base){
  // A short affirmative at a send-review is often followed by a correction
  // ("sure ... but don't email it"). Give that consent-sensitive turn more time.
  if(sellerLookup.stage==='cmaReview'||typeof ownerShowingDraft!=='undefined'&&ownerShowingDraft.stage==='review')return Math.max(base,4500);
- if(/^(?:actually|well|um|uh|ah|hang on|hold on|wait|so|yeah|no)[.!?, ]*$/i.test(text)&&!/^(?:yeah|no)[.!?, ]*$/i.test(text)||/\b(?:actually|well|um|uh|and|with|between|from|to|or|but|like|looking for|looking to|looking at|thinking about|the one on|the home on|can|could|i want to|because|if|can we take|going to be|what if the (?:buyer|seller)|the one that i liked)\s*$/i.test(text))return Math.max(base,4000);
+ if(/^(?:actually|well|um|uh|ah|hang on|hold on|wait|so|yeah|no)[.!?, ]*$/i.test(text)&&!/^(?:yeah|no)[.!?, ]*$/i.test(text)||/\b(?:actually|well|um|uh|and|with|between|from|to|or|but|like|looking for|looking to|looking at|thinking about|the one on|the home on|can|could|i want to|because|if|can we take|going to be|what if the (?:buyer|seller)|the one that i liked|with (?:a|an|the)|and (?:a|an|the)|at (?:a|an|the))\s*$/i.test(text))return Math.max(base,4000);
  if(/\b(?:the one on|the home on|the house on|the property on)\b/i.test(text)&&!/\b(?:showing|schedule|tour|see it|visit|view it)\b/i.test(text))return Math.max(base,3200);
  if(typeof ownerShowingActive!=='undefined'&&ownerShowingActive)return Math.max(base,2800);
  if((spokenBudgetContext(text)||!sellerLookup.stage&&typeof unifiedConversation!=='undefined'&&['buyer','both'].includes(unifiedConversation.goal))&&/\b(?:looking for|looking to|single[- ]story|one[- ]story|two[- ]story|bedrooms?|pool|garage|budget|price range|between)\b/i.test(text))return Math.max(base,3200);

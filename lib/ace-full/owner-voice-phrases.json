@@ -224,5 +224,8 @@
   "Your test showing request is recorded. No appointment is booked or confirmed.",
   "Your test showing request was previewed. Nothing was sent or booked.",
   "Your test showing request was previewed. Nothing was sent or booked. Are there any other homes you’d like to see?",
-  "Your test showing request was previewed. Nothing was sent or booked. Have you spoken with a lender yet, or have you already been pre-approved?"
+  "Your test showing request was previewed. Nothing was sent or booked. Have you spoken with a lender yet, or have you already been pre-approved?",
+  "I’ve put your estimated monthly principal and interest payment in the conversation. Taxes, insurance and other housing costs are separate. Would you like to request a showing for one of the homes you find?",
+  "I’ve put your estimated monthly principal and interest payment in the conversation. Taxes, insurance and other housing costs are separate. Would you like to search for homes that fit your plans?",
+  "You can use the contact option to request a listing consultation with an ADT agent. Nothing has been sent or booked."
 ]

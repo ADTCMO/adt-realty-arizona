@@ -227,6 +227,7 @@ const OWNER_READBACK_FIELDS={
  pool:{label:'Private pool',valid:/^(?:Yes|No)$/},
  garage:{label:'Garage spaces',valid:/^\d{1,3}(?:\.\d{1,2})?$/},
  hoa:{label:'HOA fee',valid:/^\$[\d,]{1,12}(?:\.\d{1,2})?$/},
+ hoafreq:{label:'HOA billing frequency',valid:/^(?:Monthly|Quarterly|Semi-Annually|Semiannually|Annually|Yearly|Weekly)$/i},
  taxes:{label:'Annual property taxes',valid:/^\$[\d,]{1,12}(?:\.\d{1,2})?$/}
 };
 function ownerVisibleListingFacts(doc,keys){

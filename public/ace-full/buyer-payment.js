@@ -17,7 +17,7 @@ function paymentNormalizeNumbers(raw){
  });
 }
 function buyerPaymentResume(t){return /\b(?:go back|return|resume|back)\b.{0,40}\b(?:mortgage|monthly|loan|house|home|my)?\s*payments?\b/i.test(t);}
-function buyerPaymentRequest(t){return /\b(?:payments?|monthly mortgage|mortgage payments?)\b/i.test(t)&&/\b(?:what|see|show|estimate|calculate|work out|figure|look like|how much|on|at)\b/i.test(t)&&!/(?:afford|qualify|walk away|seller proceeds|net after|car payment|student loan)/i.test(t);}
+function buyerPaymentRequest(t){return /\b(?:payments?|monthly mortgage|mortgage payments?)\b/i.test(t)&&/\b(?:what|see|show|estimate|calculate|work out|figure|look like|how much|on|at)\b/i.test(t)&&!/(?:afford|qualify|walk away|seller proceeds|net after|car payment|student loan|solar (?:lease|contract|payments?)|payments? (?:left |remaining )?(?:on|for) (?:the |a )?solar|(?:seller|buyer) (?:has to |must )?pay(?:s)? (?:for )?(?:the |a )?solar)/i.test(t);}
 function conventionalLoan(t){return /\bconventional\b/i.test(t)&&/\b(?:loan|financ(?:ing|e)|mortgage|payment|instead|this time|switch|went|go with|use|using)\b/i.test(t);}
 function vaLoan(t){return /\b(?:v\.?\s*a\.?\s*(?:loan|financ(?:ing|e)|home loan|benefit|mortgage)|my v\.?a\.?|use (?:the |my )?v\.?a\.?|using (?:the |my )?v\.?a\.?)\b/i.test(t);}
 function paymentPrice(raw,prices=[]){

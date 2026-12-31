@@ -45,3 +45,14 @@ test('owner voice error or quota is not displayed as falsely ready',()=>{
  const f=harness(true);assert.match(vm.runInContext('ownerVoiceStatus("ACE voice is temporarily unavailable or its test limit was reached. Continue by typing.")[1]',f.c),/Voice unavailable/);
  assert.match(vm.runInContext('ownerVoiceStatus("ACE’s private voice test limit is reached. Continue by typing.")[1]',f.c),/Voice test limit reached/);
 });
+test('Glass Pulse design is owner-only, logo stays faint, speaking and reduced motion styles explicit',()=>{
+ const css=html.slice(html.indexOf('/* Glass Pulse:'));
+ assert.match(css,/body\[data-owner-qa="1"\] \.orb-wrap \.orb\{/);
+ assert.match(css,/body\[data-owner-qa="1"\] \.orb img\.orb-watermark\{[\s\S]{0,250}opacity:\.17/);
+ assert.match(css,/body\[data-owner-qa="1"\] \.orb-wrap\[data-state="speaking"\] \.orb\{\s*animation:glass-talk/);
+ assert.match(css,/data-state="speaking"\] \.orb-wave i\{animation:glass-wave/);
+ assert.match(css,/@media\(prefers-reduced-motion:reduce\)[\s\S]*animation:none!important/);
+ assert.equal((html.match(/class="orb-watermark" src="\/adt-realty-arizona-outline.png"/g)||[]).length,2);
+ assert.match(html,/id="orbVoice"[^>]*aria-label="Tap here to talk to ACE"/);
+ assert.match(html,/id="chatVoice"[^>]*aria-label="Start or stop ACE voice"/);
+});

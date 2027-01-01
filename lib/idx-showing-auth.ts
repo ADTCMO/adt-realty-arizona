@@ -1,6 +1,7 @@
 import {createHmac,timingSafeEqual,randomUUID} from "node:crypto";
 import {isListingKey,isRequestId} from "./idx-showing-core";
 export const PRIVATE_ACE_COOKIE="adt_ace_idx_private";
+export const OWNER_ACE_MAX_MS=24*60*60*1000;
 export const BROKER_ORIGIN="https://www.adtrealtyaz.com";
 export type PrivateEnv={VERCEL_ENV?:string;IDX_LIVE_ENABLED?:string;IDX_HOSTING_CONFIRMED?:string;IDX_PRIVATE_PREVIEW_ENABLED?:string;IDX_PREVIEW_PASSWORD?:string;IDX_PRIVATE_EXPIRES_AT?:string;IDX_SHOWING_QA_DELIVERY?:string;LOFTY_API_KEY?:string};
 const hmac=(s:string,m:string)=>createHmac("sha256",s).update(m).digest("base64url");
@@ -13,7 +14,7 @@ export function authorizedAceCookie(cookie:string,origin:string,host:string,env:
  if(!privateAceActive(origin,host,env,now))return false;
  const [exp,sig,...extra]=cookie.split(".");
  const n=Number(exp);
- if(extra.length||!/^\d{13}$/.test(exp)||!sig||n<=now||n>now+7200000||n>Date.parse(env.IDX_PRIVATE_EXPIRES_AT!))return false;
+ if(extra.length||!/^\d{13}$/.test(exp)||!sig||n<=now||n>now+OWNER_ACE_MAX_MS||n>Date.parse(env.IDX_PRIVATE_EXPIRES_AT!))return false;
  return same(sig,hmac(env.IDX_PREVIEW_PASSWORD!,"adt-private-ace-idx:"+exp));
 }
 export function issueShowingTicket(cookie:string,key:string,password:string,now:number){

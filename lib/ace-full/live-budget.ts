@@ -1,0 +1,6 @@
+import type { NextRequest } from "next/server";
+import {authorizedPublicLiveCookie,authorizedAceCookie,authorizedBetaCookie,PUBLIC_LIVE_ACE_COOKIE,PRIVATE_ACE_COOKIE,BETA_ACE_COOKIE,type PrivateEnv} from "../idx-showing-auth";
+import {supabaseStore} from "../ace-public-request";
+// Initial quiet-launch ceiling, separate from existing per-session/IP limits.
+// The durable shared store prevents serverless instance resets from bypassing it.
+export async function allowLivePaid(req:NextRequest,kind:"model"|"voice"){const env=process.env as PrivateEnv,origin=req.nextUrl.origin,host=req.headers.get("host")||"",now=Date.now();if(authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",origin,host,env,now)||authorizedBetaCookie(req.cookies.get(BETA_ACE_COOKIE)?.value||"",origin,host,env,now))return true;const live=authorizedPublicLiveCookie(req.cookies.get(PUBLIC_LIVE_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());if(!live)return true;try{const s=supabaseStore(process.env.ACE_REQUEST_SUPABASE_URL!,process.env.ACE_REQUEST_STORE_KEY!);const seconds=kind==="model"?3600:21600;return await s.rate("ace:rate:public-"+kind+":"+Math.floor(Date.now()/1000/seconds),50,seconds+300);}catch{return false;}}

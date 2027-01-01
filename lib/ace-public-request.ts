@@ -2,7 +2,7 @@ import {createHmac,randomUUID,timingSafeEqual} from "node:crypto";
 export type Kind="showing"|"cma"|"contact";
 export type Fields={name:string;email:string;contact:"email"|"call"|"text";phone?:string;representation:"unrepresented"|"unsure"|"represented";listingKey?:string;date?:string;time?:string;address?:string;message?:string;improvements?:string;timeline?:string;details?:string};
 export type Property={key:string;address?:string;city:string;listingNumber?:string};
-export type RecordState={state:"pending"|"accepted"|"not_sent"|"unknown";digest:string;kind:Kind;receiptId:string};
+export type RecordState={state:"pending"|"accepted"|"not_sent"|"unknown";digest:string;kind:Kind;receiptId:string;leadId?:string;acceptedAt?:string};
 export type Store={claim(key:string,value:string,ttl:number):Promise<boolean>;get(key:string):Promise<string|null>;put(key:string,value:string,ttl:number):Promise<void>;release(key:string,value:string):Promise<void>;rate(key:string,max:number,ttl:number):Promise<boolean>};
 type Lead={id:string;emails:string[];phones?:string[];record:Record<string,any>};
 type Note={leadId:string;content:string;isPin:boolean;deleteFlag?:boolean};
@@ -80,7 +80,7 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
  const {kind,fields:f,receiptId:id,digest,secret,store,crm,property}=args;
  if(kind==="showing"&&(!property||property.key!==f.listingKey||!clean(property.city,90)))return fail(400,"The selected property could not be verified.");
  const reqKey="ace:req:"+id,contactLocks=[...(f.email?["ace:email-lock:"+h(secret,"email:"+f.email)]:[]),...(f.phone?["ace:email-lock:"+h(secret,"phone:"+f.phone)]:[])].sort(),equivKey="ace:equiv:"+digest,token=randomUUID();
- const rec=(state:RecordState["state"])=>JSON.stringify({state,digest,kind,receiptId:id});
+ const rec=(state:RecordState["state"],leadId?:string)=>JSON.stringify({state,digest,kind,receiptId:id,...(state==="accepted"&&leadId?{leadId,acceptedAt:new Date().toISOString()}:{} )});
  let mutation=false,claimed=false,equivClaimed=false;const locked:string[]=[];
  try{
   claimed=await store.claim(reqKey,rec("pending"),TTL);
@@ -121,7 +121,7 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
    for(let i=0;i<3;i++){try{const state=notesState(await crm.notes(leadId),leadId,id,note);if(state==="exact"){verified=true;break;}if(state==="conflict")break;}catch{}if(i<2)await new Promise(r=>setTimeout(r,250*(i+1)));}
    if(!verified)throw Error("Note not verified");
   }
-  await store.put(reqKey,rec("accepted"),TTL);
+  await store.put(reqKey,rec("accepted",leadId),TTL);
   return receipt(kind,id,false);
  }catch{
   if(claimed)try{await store.put(reqKey,rec(mutation?"unknown":"not_sent"),TTL);}catch{}

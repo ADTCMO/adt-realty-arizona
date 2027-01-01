@@ -1,3 +1,4 @@
+import { allowLivePaid } from "../../../../../lib/ace-full/live-budget";
 import type { NextRequest } from "next/server";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { unifiedInput,unifiedConverse,boundedUnifiedGateway } from "../../../../../lib/ace-full/private-v54/unified-brain.js";
@@ -20,6 +21,7 @@ export async function GET(req:NextRequest){return apiResponse({enabled:modelStat
 export async function POST(req:NextRequest){
  const owner=authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
  const input=await readModelRequest(req,owner&&ownerUnified(req));if("response" in input)return input.response;
+ if(!await allowLivePaid(req,"model"))return apiResponse({error:"AI conversation limit reached. Local search and request tools remain available."},429);
  try{
   const request=input.body as {unified?:unknown;prompt?:unknown;context?:unknown;history?:Array<{content?:unknown}>;publicBenchmarkOffer?:unknown};
   if(request?.unified===true){

@@ -279,5 +279,14 @@
   "I cleared the private debt and income figures.",
   "Is the income amount you gave me per year or per month?",
   "Are those balances or the required monthly payments? The debt-to-income ratio uses monthly payments, not total balances.",
-  "I have your income. What are your total required monthly debt payments, including any current mortgage, car loans and credit card minimums?"
+  "I have your income. What are your total required monthly debt payments, including any current mortgage, car loans and credit card minimums?",
+  "Of course. How would you prefer an ADT Realty agent contact you: email, phone call, or text? For this preview, use sample contact details. Nothing has been sent or booked.",
+  "What name should I put on the contact request?",
+  "What email address should I use for the request?",
+  "What phone number should I use for the request?",
+  "I’ve prepared your contact request. Please review the name and contact information on screen. Would you like to complete this preview? Nothing has been sent.",
+  "Your contact request was previewed. Nothing was sent, and no callback is arranged. If you want to speak with an ADT Realty agent now, you can use the contact link.",
+  "No problem. I cleared the contact request. Nothing was sent. We can keep talking here.",
+  "You can contact an ADT Realty agent whenever you’re ready. No contact request has been sent.",
+  "Since you already have an agent for this transaction, please contact them for help. You can still ask me general real estate questions."
 ]

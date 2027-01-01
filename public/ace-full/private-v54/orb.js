@@ -85,10 +85,26 @@ function greetAndTalk(){
   Promise.resolve(a.play()).catch(()=>{if(valid())fallback()});
  }catch{fallback()}
 }
+const ACEAI_FAQ_LINKS=[{"id":"what","question":"What is ACEAI?"},{"id":"person","question":"Is ACEAI a real person?"},{"id":"capabilities","question":"What can ACEAI do?"},{"id":"mistakes","question":"Can ACEAI make mistakes?"},{"id":"realtor","question":"Can ACEAI replace my Realtor?"},{"id":"limits","question":"What can ACEAI not do?"},{"id":"showing","question":"Does ACEAI confirm my showing appointment?"},{"id":"agent","question":"When do I need to talk to an agent?"}];
+function beginFaq(id){
+ if(!testerQa||!ACEAI_FAQ_LINKS.some(q=>q.id===id))return;
+ rememberWelcome();stopGreeting();if(mobileFirstTurn()){stageFirstTurn();welcomeOrb.dataset.state='thinking';tap.textContent='Thinking…';observeFirstAnswer(frame.contentDocument);}else if(!welcome.hidden)showChat();
+ attempt=0;pending={faqId:id};forward();
+}
+function addFaqPanel(root,anchor=null){
+ if(!testerQa||!root||!document.createElement||!root.append)return;
+ const details=document.createElement('details');details.className='aceai-faq';details.style.cssText='width:100%;max-width:560px;margin:12px auto;text-align:left;border:1px solid #6b91ca80;border-radius:12px;padding:10px 14px;background:#081c3a;color:white;';
+ const title=document.createElement('summary');title.textContent='Get to know ACEAI · Q&A';title.style.cssText='font-size:14px;font-weight:700;cursor:pointer;padding:4px;';details.append(title);
+ const list=document.createElement('div');list.style.cssText='display:grid;gap:6px;padding-top:10px;';
+ for(const row of ACEAI_FAQ_LINKS){const button=document.createElement('button');button.type='button';button.textContent=row.question;button.style.cssText='text-align:left;background:#102e5d;color:#fff;border:1px solid #4978b785;border-radius:8px;padding:10px 12px;font:inherit;font-size:14px;cursor:pointer;';button.onclick=()=>{details.open=false;beginFaq(row.id)};list.append(button);}
+ details.append(list);if(anchor?.after)anchor.after(details);else root.append(details);
+}
+if(testerQa&&document.createElement){addFaqPanel(welcome,$('askForm'));addFaqPanel(workspace.querySelector?.('.aside'));}
 function forward(){
  if(!pending)return;let doc;try{doc=frame.contentDocument}catch{return}
  if(testerQa&&!frameReady||!doc||!doc.getElementById('composer')||doc.getElementById('aiBadge')?.textContent.includes('Checking')){if(++attempt<65)setTimeout(forward,120);return}
  const p=pending;pending=null;attempt=0;
+ if(p.faqId){sendEvent('ace-widget-faq',{id:p.faqId});return;}
  if(p.voice){sendEvent('ace-widget-start-voice',{skipGreeting:true});return}
  const input=doc.getElementById('prompt');input.value=p.prompt;doc.getElementById('composer').requestSubmit();if(!firstTurnStaged)input.focus();
 }

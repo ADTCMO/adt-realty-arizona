@@ -1,8 +1,10 @@
 import type { NextRequest } from "next/server";
 import { getVercelOidcToken } from "@vercel/oidc";
-import { unifiedInput,unifiedConverse,boundedUnifiedGateway } from "../../../../../lib/ace-full/unified-brain.js";
+import { unifiedInput,unifiedConverse,boundedUnifiedGateway } from "../../../../../lib/ace-full/private-v54/unified-brain.js";
 import {authorizedAceCookie,conversationalAceCookie,PRIVATE_ACE_COOKIE,type PrivateEnv} from "../../../../../lib/idx-showing-auth";
-import { sanitize,converse,mortgageRateRequest } from "../../../../../lib/ace-full/chat.js";
+import { sanitize,converse } from "../../../../../lib/ace-full/chat.js";
+import { mortgageRateIntent } from "../../../../../lib/ace-full/private-v54/chat.js";
+import { privateModelText } from "../../../../../lib/ace-full/private-v54/model-privacy.js";
 import { apiResponse,boundedFetcher,modelStatus,privateText,readModelRequest } from "../../../../../lib/ace-full/public-gates";
 import {ownerVoiceEnabled,ownerVoiceSelected,ownerSpeechTicket} from "../../../../../lib/ace-full/owner-voice";
 import { readPublicBenchmark } from "../../../../../lib/ace-full/mortgage-benchmark.js";
@@ -24,13 +26,14 @@ export async function POST(req:NextRequest){
    if(!ownerUnified(req))return apiResponse({error:"The private unified ACE test is not enabled for this session."},403);
    // The unified path is separately gated. It receives only safe public context
    // and has no authority to submit or access private data or services.
-   if(privateText(request.prompt))return apiResponse({error:"Please keep contact and property specifics in the local tool."},400);
+   if(privateModelText(request.prompt))return apiResponse({error:"Please keep contact and property specifics in the local tool."},400);
    const d=unifiedInput(input.body);
-   if(privateText(d.context))d.context="";
-   d.history=d.history.filter(h=>!privateText(h.content));
-   const directBenchmark=mortgageRateRequest(d.prompt);
+   if(privateModelText(d.context))d.context="";
+   d.history=d.history.filter(h=>!privateModelText(h.content));
+   const rateIntent=mortgageRateIntent(d.prompt,d.history);
+   const directBenchmark=rateIntent==='public';
    const publicBenchmark=directBenchmark?await readPublicBenchmark():null;
-   const token=directBenchmark?"":await getVercelOidcToken();if(!directBenchmark&&!token)return apiResponse({error:"AI temporarily unavailable."},503);
+   const token=rateIntent?"":await getVercelOidcToken();if(!rateIntent&&!token)return apiResponse({error:"AI temporarily unavailable."},503);
    const result=await unifiedConverse(token,{...d,...(directBenchmark?{publicBenchmark,publicBenchmarkOffer:request.publicBenchmarkOffer===true}:{})},boundedUnifiedGateway());
    return apiResponse({...result,voiceTicket:ownerSpeechTicket(req,result.reply)});
   }

@@ -3,7 +3,7 @@ import {isListingKey,isRequestId} from "./idx-showing-core";
 export const PRIVATE_ACE_COOKIE="adt_ace_idx_private";
 export const OWNER_ACE_MAX_MS=24*60*60*1000;
 export const BROKER_ORIGIN="https://www.adtrealtyaz.com";
-export type PrivateEnv={VERCEL_ENV?:string;IDX_LIVE_ENABLED?:string;IDX_HOSTING_CONFIRMED?:string;IDX_PRIVATE_PREVIEW_ENABLED?:string;IDX_PREVIEW_PASSWORD?:string;IDX_PRIVATE_EXPIRES_AT?:string;IDX_SHOWING_QA_DELIVERY?:string;LOFTY_API_KEY?:string};
+export type PrivateEnv={VERCEL_ENV?:string;IDX_LIVE_ENABLED?:string;IDX_HOSTING_CONFIRMED?:string;IDX_PRIVATE_PREVIEW_ENABLED?:string;IDX_PREVIEW_PASSWORD?:string;IDX_PRIVATE_EXPIRES_AT?:string;IDX_BETA_EXPIRES_AT?:string;IDX_SHOWING_QA_DELIVERY?:string;LOFTY_API_KEY?:string};
 const hmac=(s:string,m:string)=>createHmac("sha256",s).update(m).digest("base64url");
 const same=(a:string,b:string)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y)};
 export function privateAceActive(origin:string,host:string,env:PrivateEnv,now:number){
@@ -34,12 +34,15 @@ export function verifyShowingTicket(ticket:unknown,cookie:string,password:string
 // External beta testers receive a different, time-limited capability. It never
 // creates or satisfies the owner QA cookie and cannot authorize CRM writes.
 export const BETA_ACE_COOKIE="adt_ace_beta";
-const maxBetaMs=8*60*60*1000;
+const maxBetaMs=(env:PrivateEnv)=>env.IDX_BETA_EXPIRES_AT?48*60*60*1000:8*60*60*1000;
+export function betaAceActive(origin:string,host:string,env:PrivateEnv,now:number){
+ return privateAceActive(origin,host,{...env,IDX_PRIVATE_EXPIRES_AT:env.IDX_BETA_EXPIRES_AT||env.IDX_PRIVATE_EXPIRES_AT},now);
+}
 function betaTokenValid(value:string,domain:string,origin:string,host:string,env:PrivateEnv,now:number){
- if(!privateAceActive(origin,host,env,now))return false;
+ if(!betaAceActive(origin,host,env,now))return false;
  const [exp,nonce,sig,...rest]=String(value||"").split(".");
  const n=Number(exp);
- if(rest.length||!/^\d{13}$/.test(exp)||!/^[a-f0-9]{24}$/.test(nonce||"")||!sig||n<=now||n>now+maxBetaMs||n>Date.parse(env.IDX_PRIVATE_EXPIRES_AT!))return false;
+ if(rest.length||!/^\d{13}$/.test(exp)||!/^[a-f0-9]{24}$/.test(nonce||"")||!sig||n<=now||n>now+maxBetaMs(env)||n>Date.parse(env.IDX_BETA_EXPIRES_AT||env.IDX_PRIVATE_EXPIRES_AT!))return false;
  return same(sig,hmac(env.IDX_PREVIEW_PASSWORD!,domain+exp+"."+nonce));
 }
 export function authorizedBetaCookie(cookie:string,origin:string,host:string,env:PrivateEnv,now:number){

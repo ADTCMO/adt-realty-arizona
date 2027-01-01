@@ -1,5 +1,5 @@
 // Proposed app/ask-ace/route.ts. This candidate is not deployed.
-import {authorizedBetaCookie,redeemBetaInvitation,BETA_ACE_COOKIE,OWNER_ACE_MAX_MS,type PrivateEnv} from "../../lib/idx-showing-auth";
+import {betaAceActive,authorizedBetaCookie,redeemBetaInvitation,BETA_ACE_COOKIE,OWNER_ACE_MAX_MS,type PrivateEnv} from "../../lib/idx-showing-auth";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { allowedIdxHost } from "../../lib/spark-idx";
@@ -37,9 +37,10 @@ export async function GET(req:NextRequest){
  return response(html);
 }
 export async function POST(req:NextRequest){
- if(!active(req)||req.headers.get("origin")!==BROKER)return response("Not found",404);
+ if((!active(req)&&!betaAceActive(req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now()))||req.headers.get("origin")!==BROKER)return response("Not found",404);
  let pw="",grant="",betaGrant="";try{const f=await req.formData();const p=f.get("password"),g=f.get("grant"),b=f.get("betaGrant");if(typeof b==="string"&&b.length<=180)betaGrant=b;if(typeof p==="string"&&p.length<=100)pw=p;if(typeof g==="string"&&g.length<=180)grant=g;}catch{return response(login(true),403)}
  if(betaGrant){const cookie=redeemBetaInvitation(betaGrant,req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());if(!cookie)return response("Beta invitation invalid or expired.",403);return new Response(null,{status:303,headers:{...headersForPage,Location:PATH,"Set-Cookie":cookie}});}
+ if(!active(req))return response("Not found",404);
  let allowed=same(pw,process.env.IDX_PREVIEW_PASSWORD!),grantExpiry=Infinity;
  if(grant){const [exp,nonce,sig,...extra]=grant.split(".");const n=Number(exp);grantExpiry=n;allowed=!extra.length&&/^\d{13}$/.test(exp)&&/^[a-f0-9]{24}$/.test(nonce||"")&&!!sig&&n>Date.now()&&n<=Date.now()+OWNER_ACE_MAX_MS&&n<=Date.parse(process.env.IDX_PRIVATE_EXPIRES_AT!)&&same(sig,createHmac("sha256",process.env.IDX_PREVIEW_PASSWORD!).update("adt-private-ace-grant:"+exp+"."+nonce).digest("base64url"));}
  if(!allowed)return response(login(true),403);

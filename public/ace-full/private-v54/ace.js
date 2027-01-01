@@ -3189,6 +3189,11 @@ function stripPromotedEcho(part,spoken){
  }
  if(!max)return text;const end=tokens[max-1].end;return text.slice(end).replace(/^[\s,.;:!?-]+/,'');
 }
+// The mobile welcome page mirrors only the browser's first recognition draft.
+// No provider call or second recognition session; later chat stays in the iframe.
+function mirrorFirstQuestion(text){
+ if(widgetMode&&typeof hasVisitorTurn!=='undefined'&&!hasVisitorTurn&&typeof text==='string'&&text.length<=2000)window.parent.postMessage({type:'ace-widget-first-question-draft',text},location.origin);
+}
 function voiceTurnText(prefix,segments){
  return [prefix,...segments].map(v=>String(v||'').trim()).filter(Boolean).join(' ').replace(/\s+/g,' ').trim();
 }
@@ -3206,7 +3211,7 @@ function finishHandsFreeTurn(epoch,text,lowConfidence=false){
  if(lowConfidence&&ownerUnclearSpeechEnabled()){recoverUnclearSpeech(epoch);return;}
  clearTimeout(hfTimer);clearTimeout(hfSettleTimer);hfTimer=null;hfSettleTimer=null;hfCarry='';hfCarryLow=false;hfLastSpeechAt=0;
  const active=hfRec;hfRec=null;if(active)try{active.abort()}catch{}
- text=String(text||'').trim();q('prompt').value='';
+ text=String(text||'').trim();mirrorFirstQuestion(text);q('prompt').value='';
  if(!text){listenHandsFree(epoch);return;}
  hfUnclearCount=0;
  if(/^(?:stop(?: listening| conversation)?|end voice|goodbye|bye)[.! ]*$/i.test(text)){stopHandsFree();return;}
@@ -3264,7 +3269,7 @@ function listenHandsFree(epoch,reuse=null,offset=0,alreadyStarted=false,echo='',
     if(!part||promotedInterim&&i===offset&&voiceAmbiguousConsentOnly(part))continue;all.push(part);if(e.results[i].isFinal){finals.push(part);const confidence=e.results[i][0]?.confidence;if(Number.isFinite(confidence)&&confidence>0&&confidence<0.35)lowResult=true;}}
    const next=voiceTurnText('',all);finalText=voiceTurnText('',finals);
    if(next!==shown){shown=next;hfLastSpeechAt=Date.now();hfIdleSince=hfLastSpeechAt;}
-   q('prompt').value=total();q('voiceStatus').textContent='Listening now — take your time.';resetIdle();
+   q('prompt').value=total();mirrorFirstQuestion(total());q('voiceStatus').textContent='Listening now — take your time.';resetIdle();
    if(!stopping&&total())scheduleFinish();
   };
   rec.onnomatch=()=>{if(valid()&&ownerUnclearSpeechEnabled())recoverUnclearSpeech(epoch);};

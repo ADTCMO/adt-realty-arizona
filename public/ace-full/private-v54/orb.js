@@ -12,9 +12,9 @@ try{greetingPlayed=localStorage.getItem(welcomeKey)==='1'}catch{}
 function rememberWelcome(){greetingPlayed=true;try{localStorage.setItem(welcomeKey,'1')}catch{}}
 function sendEvent(type,data={}){frame.contentWindow.postMessage({type,...data},location.origin)}
 function stopGreeting(){if(!greetingActive)return;greetingActive=false;greetingEpoch++;clearTimeout(greetingWatch);greetingWatch=null;if(greetingAudio){const a=greetingAudio;greetingAudio=null;a.onended=a.onerror=a.onplaying=a.onwaiting=a.onpause=a.onstalled=a.ontimeupdate=null;a.pause();}if(window.speechSynthesis)speechSynthesis.cancel();welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';sendEvent('ace-widget-greeting-end')}
-let firstTurnStaged=false,firstTurnObserver=null;
+let firstTurnStaged=false,firstTurnObserver=null,firstTurnMirror=false,firstTurnManual=false;
 function mobileFirstTurn(){return testerQa&&window.matchMedia?.('(max-width:720px)').matches===true&&!welcome.hidden;}
-function clearFirstTurnStage(){firstTurnStaged=false;firstTurnObserver?.disconnect();firstTurnObserver=null;workspace.removeAttribute('style');workspace.removeAttribute('aria-hidden');}
+function clearFirstTurnStage(){firstTurnStaged=false;firstTurnMirror=false;firstTurnManual=false;firstTurnObserver?.disconnect();firstTurnObserver=null;workspace.removeAttribute('style');workspace.removeAttribute('aria-hidden');}
 function stageFirstTurn(){
  if(firstTurnStaged)return;firstTurnStaged=true;
  // Keep the existing, same-origin conversation iframe attached and rendered,
@@ -50,7 +50,7 @@ function observeFirstAnswer(doc){
 }
 function begin(prompt='',voice=false,preset=false){
  rememberWelcome();stopGreeting();
- if(mobileFirstTurn()){if(!voice&&firstTurnStaged){const ctl=frame.contentDocument?.getElementById('handsFree');if(ctl?.getAttribute?.('aria-pressed')==='true')ctl.click();}stageFirstTurn();welcomeOrb.dataset.state=voice?'ready':'thinking';tap.textContent=voice?'Opening microphone…':'Thinking…';observeFirstAnswer(frame.contentDocument);}
+ if(mobileFirstTurn()){if(!voice&&firstTurnStaged){const ctl=frame.contentDocument?.getElementById('handsFree');if(ctl?.getAttribute?.('aria-pressed')==='true')ctl.click();}stageFirstTurn();firstTurnMirror=voice;firstTurnManual=false;if(!voice&&prompt)$('firstQuestion').value=prompt;welcomeOrb.dataset.state=voice?'ready':'thinking';tap.textContent=voice?'Opening microphone…':'Thinking…';observeFirstAnswer(frame.contentDocument);}
  else showChat();
  if(testerQa){attempt=0;if(voice)status.textContent='Opening microphone…';}
  pending={prompt,voice,preset};forward()
@@ -154,7 +154,7 @@ function monitor(){
  const update=()=>{const text=el.textContent||'';if(testerQa){const [st,label]=ownerVoiceStatus(text);orb.dataset.state=st;status.textContent=label;if(faqOpen&&faqSelected&&faqStatus)faqStatus.textContent=label;if(firstTurnStaged){welcomeOrb.dataset.state=st;tap.textContent=st==='ready'&&label==='Ready to help'?'Tap here to talk to ACE':label;firstAnswerReady();}$('chatVoice').setAttribute?.('aria-label',st==='speaking'||/^ACE is (?:preparing|buffering)/i.test(text)?'Interrupt ACE':'Start or stop ACE voice');return;}const st=/thinking|preparing/i.test(text)?'thinking':/listening|microphone/i.test(text)&&!/blocked|paused/i.test(text)?'listening':/speaking|welcoming/i.test(text)?'speaking':'ready';orb.dataset.state=st;status.textContent=st==='thinking'?'Thinking…':st==='listening'?'Listening…':st==='speaking'?'Speaking…':'Ready to help'};
  observer=new MutationObserver(update);observer.observe(el,{subtree:true,childList:true,characterData:true});observeFirstAnswer(doc);update();forward();
 }
-frame.addEventListener('load',monitor);$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
+frame.addEventListener('load',monitor);$('firstQuestion').addEventListener('input',()=>{if(firstTurnStaged)firstTurnManual=true;});$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
 $('orbVoice').onclick=greetAndTalk;$('startVoice').onclick=greetAndTalk;$('chatVoice').onclick=()=>frame.contentDocument?.getElementById('handsFree')?.click();
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>begin(b.dataset.prompt,false,true));
 function reset(){if(faqOpen)closeFaq();if(firstTurnStaged)clearFirstTurnStage();if(testerQa&&$('aceCopyReview')?.open)$('aceCopyReview').close();++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');workspace.classList.remove('contact-chat');stopGreeting();pending=null;if(testerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
@@ -457,6 +457,10 @@ function ownerShowingFill(nonce,fields,submit,attempt=0,sequence=null){
 }
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
+ if(e.data?.type==='ace-widget-first-question-draft'){
+  if(firstTurnStaged&&firstTurnMirror&&!firstTurnManual&&!faqOpen&&!welcome.hidden&&typeof e.data.text==='string'&&e.data.text.length<=2000){const input=$('firstQuestion');input.value=e.data.text;input.scrollLeft=input.scrollWidth;}
+  return;
+ }
  if(e.data?.type==='ace-widget-copy-review'&&testerQa){openAceCopyReview();return;}
  if(e.data?.type==='ace-widget-selected-property-reference'&&testerQa&&Number.isSafeInteger(e.data.nonce)&&e.data.nonce>0&&e.data.nonce<=1e9){
   let address='';try{const f=$('homesFrame'),u=new URL(f.contentWindow.location.href),doc=f.contentDocument;if(!results.hidden&&ownerHomesLink(u)&&doc&&new URL(doc.URL).href===u.href){const visible=doc.querySelector('article.detail #overview p.address')?.textContent?.trim();if(typeof visible==='string'&&visible.length<=180&&normalizeOwnerStreet(visible))address=visible;}}catch{/* no verified displayed property */}

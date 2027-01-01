@@ -97,7 +97,7 @@ function closeFaq(){
 }
 function openFaq(){
  if(!testerQa)return;
- if(!faqOpen){faqOpen=true;faqSelected='';if(pending?.voice)pending=null;stopGreeting();sendEvent('ace-widget-faq-open');
+ if(!faqOpen){window.ADTTracking?.track('faq_opened');faqOpen=true;faqSelected='';if(pending?.voice)pending=null;stopGreeting();sendEvent('ace-widget-faq-open');
   if(faqAnswer)faqAnswer.textContent='Choose any question. You can listen to AceAI and read the answer here.';
   if(faqStatus)faqStatus.textContent='Select a question';
   for(const b of faqButtons)b.setAttribute('aria-pressed','false');
@@ -463,6 +463,7 @@ function ownerShowingFill(nonce,fields,submit,attempt=0,sequence=null){
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
  if(e.data?.type==='ace-widget-live-accepted-receipt'&&productionLive){window.ADTTracking?.receipt(e.data.receipt);return;}
+ if(e.data?.type==='ace-widget-measurement'&&productionLive){if(['estimate_started','request_reviewed'].includes(e.data.event))window.ADTTracking?.track(e.data.event);return;}
  if(e.data?.type==='ace-widget-first-question-draft'){
   syncFirstQuestion(e.data.text);
   return;
@@ -474,7 +475,7 @@ window.addEventListener('message',e=>{
  }
  if(e.data?.type==='ace-widget-property-status-link'&&testerQa&&typeof e.data.key==='string'&&/^\d{20,32}$/.test(e.data.key)){
   ++ownerReadbackSequence;++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;
-  const u=new URL('/homes',location.origin);u.searchParams.set('listing',e.data.key);window.ADTTracking?.track('search_started');
+  const u=new URL('/homes',location.origin);u.searchParams.set('listing',e.data.key);
  u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');u.searchParams.set('aceContact','1');propertyStatusTarget=u.href;$('homesFrame').src=u.pathname+u.search;
   $('resultTitle').textContent='Property you asked about';$('resultSummary').textContent='Live ARMLS listing on ADT Realty Arizona';ownerShowingPanel(true);frame.contentDocument?.body?.classList.add('owner-mobile-results');return;
  }
@@ -489,6 +490,7 @@ window.addEventListener('message',e=>{
  if(firstTurnStaged)firstAnswerReady();
  ++ownerReadbackSequence;++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;propertyStatusTarget=null;const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
  const u=new URL(r.url);if(u.origin!==location.origin||u.pathname!=='/homes')return;
+ window.ADTTracking?.track('search_started');
  u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');if(testerQa)u.searchParams.set('aceContact','1');workspace.classList.remove('contact-chat');$('homesFrame').src=u.pathname+u.search;
  // Public listings iframe stays opaque; private selection reads only its URL.
  $('resultTitle').textContent='Homes matching your search';$('resultSummary').textContent='Live ARMLS results on ADT Realty Arizona';const first=results.hidden;results.hidden=false;workspace.classList.add('has-results');document.body.classList.add('results-active');
@@ -502,6 +504,10 @@ window.addEventListener('message',e=>{
  if(first&&!window.matchMedia('(max-width:720px)').matches)results.scrollIntoView({block:'start',behavior:'smooth'});
 });
 
+// Count only coarse browse activities from the active first-party results
+// frame. No listing keys, addresses, photos, form values or search criteria
+// leave the application.
+$('homesFrame').addEventListener('load',()=>{if(!productionLive||results.hidden)return;try{const f=$('homesFrame'),u=new URL(f.contentWindow.location.href);if(u.origin===location.origin&&u.pathname==='/homes'&&f.contentDocument)window.ADTTracking?.observeBrowse(f.contentDocument);}catch{}});
 // The existing signed fragment grant is minted and verified by the brokerage.
 // This script never decides QA access; the server supplies the owner-only flag.
 const fragment=new URLSearchParams(location.hash.slice(1));

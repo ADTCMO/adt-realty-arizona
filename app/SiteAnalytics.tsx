@@ -6,6 +6,6 @@ type Tracker = {page:()=>void};
 export default function SiteAnalytics(){
  const pathname=usePathname();
  useEffect(()=>{(window as Window & {ADTTracking?:Tracker}).ADTTracking?.page()},[pathname]);
- return <Script id="adt-tracking-consent" src="/adt-tracking.js?v=1" strategy="afterInteractive"/>;
+ return <Script id="adt-tracking-consent" src="/adt-tracking.js?v=2" strategy="afterInteractive"/>;
 }
 

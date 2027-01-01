@@ -3,7 +3,7 @@
  "use strict";
  const parents=new Set(['https://www.adtrealtyaz.com','https://adtrealtyaz.com']);
  const paths=new Set(['/','/ask-ace','/hero','/join','/leaders','/east-valley','/west-valley','/phoenix','/moving-to-arizona','/chandler','/gilbert','/mesa','/tempe','/scottsdale','/queen-creek','/san-tan-valley','/home','/homes','/other']);
- const events=new Set(['page_view','ace_started','search_started','lead_submitted']);
+ const events=new Set(["page_view","ace_started","search_started","search_results_viewed","property_viewed","gallery_used","faq_opened","estimate_started","request_reviewed","contact_link_clicked","navigation_cta","engaged_visit","lead_submitted"]);
  const sources={utm_source:['google','youtube','facebook','instagram','meta','adt','newsletter','organic'],utm_medium:['cpc','paid_social','video','email','referral','organic'],utm_campaign:['ask-ace-launch','aceai-launch','ask_ace_launch','aceai_launch','join_adt','adt-agent-page'],utm_content:['orb-reveal','mike-explainer','orb-reveal-15s','mike-explainer-30s']};
  const ga='G-VHVQY9LW1P',meta='267997290538675',oai='CKFr92Yu4a6r1KoBdYYRij';
  let initial=null;

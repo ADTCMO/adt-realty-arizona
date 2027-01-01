@@ -2,7 +2,7 @@ import {createHmac,randomUUID,timingSafeEqual} from "node:crypto";
 export type Kind="showing"|"cma"|"contact";
 export type Fields={name:string;email:string;contact:"email"|"call"|"text";phone?:string;representation:"unrepresented"|"unsure"|"represented";listingKey?:string;date?:string;time?:string;address?:string;message?:string;improvements?:string;timeline?:string;details?:string};
 export type Property={key:string;address?:string;city:string;listingNumber?:string};
-export type RecordState={state:"pending"|"accepted"|"not_sent"|"unknown";digest:string;kind:Kind;receiptId:string;leadId?:string;acceptedAt?:string;contactRestricted?:boolean};
+export type RecordState={state:"pending"|"accepted"|"not_sent"|"unknown";digest:string;kind:Kind;receiptId:string;leadId?:string;acceptedAt?:string;contactRestricted?:boolean;failurePhase?:string};
 export type Store={claim(key:string,value:string,ttl:number):Promise<boolean>;get(key:string):Promise<string|null>;put(key:string,value:string,ttl:number):Promise<void>;release(key:string,value:string):Promise<void>;rate(key:string,max:number,ttl:number):Promise<boolean>};
 type Lead={id:string;emails:string[];phones?:string[];record:Record<string,any>};
 type Note={leadId:string;content:string;isPin:boolean;deleteFlag?:boolean};
@@ -82,8 +82,8 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
  const {kind,fields:f,receiptId:id,digest,secret,store,crm,property}=args;
  if(kind==="showing"&&(!property||property.key!==f.listingKey||!clean(property.city,90)))return fail(400,"The selected property could not be verified.");
  const reqKey="ace:req:"+id,contactLocks=[...(f.email?["ace:email-lock:"+h(secret,"email:"+f.email)]:[]),...(f.phone?["ace:email-lock:"+h(secret,"phone:"+f.phone)]:[])].sort(),equivKey="ace:equiv:"+digest,token=randomUUID();
- const rec=(state:RecordState["state"],leadId?:string,restricted?:boolean)=>JSON.stringify({state,digest,kind,receiptId:id,...(state==="accepted"&&leadId?{leadId,acceptedAt:new Date().toISOString(),contactRestricted:restricted===true}:{} )});
- let mutation=false,claimed=false,equivClaimed=false;const locked:string[]=[];
+ const rec=(state:RecordState["state"],leadId?:string,restricted?:boolean,failurePhase?:string)=>JSON.stringify({state,digest,kind,receiptId:id,...(leadId?{leadId}:{}),...(state==="accepted"?{acceptedAt:new Date().toISOString(),contactRestricted:restricted===true}:{}),...(failurePhase?{failurePhase}:{} )});
+ let mutation=false,claimed=false,equivClaimed=false;let phase='store',verifiedLeadId='';const locked:string[]=[];
  try{
   claimed=await store.claim(reqKey,rec("pending"),TTL);
   if(!claimed){
@@ -97,8 +97,8 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
   equivClaimed=await store.claim(equivKey,token,600);
   if(!equivClaimed){await store.put(reqKey,rec("not_sent"),TTL);return fail(409,"A matching request has already been processed or is pending. Please do not send another copy.");}
   const channel=f.email?"email":"phone",identity=f.email||f.phone!;
-  const found=await crm.find(identity,channel);
-  if(!Array.isArray(found)||found.length>1)throw Error("Ambiguous contact");
+  phase='lookup';const found=await crm.find(identity,channel);
+  if(!Array.isArray(found)||found.length>1){await store.put(reqKey,rec('not_sent',undefined,undefined,'ambiguous_contact'),TTL);return fail(409,'We couldn’t uniquely match your contact details. Nothing was sent. Please contact ADT Realty directly or use another contact method.');}
   if(f.email&&f.phone){
    const byPhone=await crm.find(f.phone,"phone");
    if(!Array.isArray(byPhone)||byPhone.length>1||byPhone.length===1&&(found.length!==1||found[0].id!==byPhone[0].id))throw Error("Conflicting contact identity");
@@ -108,26 +108,29 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
   if(found.length===1){if(!sameLead(found[0],f))throw Error("Identity mismatch");leadId=found[0].id;}
   else{
    mutation=true;
-   // Create once, then reconcile by exact email only. Never repeat uncertain create.
-   try{leadId=await crm.create(f,note);}catch{}
-   if(!leadId){const recovered=await crm.find(identity,channel);if(recovered.length!==1||!sameLead(recovered[0],f))throw Error("Unknown create");leadId=recovered[0].id;}
+   // Create once, then reconcile using the exact normalized identity. A
+   // new CRM record may take several seconds to appear in search. Never
+   // retry the create mutation; only bounded read-only recovery.
+   phase='create';try{leadId=await crm.create(f,note);}catch{}
+   if(!leadId){for(const delay of [0,500,1500,3000]){if(delay)await new Promise(r=>setTimeout(r,delay));const recovered=await crm.find(identity,channel);if(recovered.length>1)throw Error('Ambiguous recovery');if(recovered.length===1){if(!sameLead(recovered[0],f))throw Error('Identity mismatch');leadId=recovered[0].id;break;}}if(!leadId)throw Error('Unknown create');}
   }
-  const actual=await crm.detail(leadId);
+  phase='detail';const actual=await crm.detail(leadId);
   if(!sameLead(actual,f,leadId)||found.length===0&&(sid(actual.record.ownershipId)!==OWNER||sid(actual.record.assignedUserId)!==OWNER))throw Error("Identity or new owner mismatch");
+  verifiedLeadId=leadId;phase='note_read';
   // Existing assignment, phone, subscriptions, and permissions are untouched.
   const before=notesState(await crm.notes(leadId),leadId,id,note);
   if(before==="conflict")throw Error("Conflicting receipt");
   if(before!=="exact"){
-   mutation=true;try{await crm.add(leadId,note);}catch{}
+   phase='note_write';mutation=true;try{await crm.add(leadId,note);}catch{}
    let verified=false;
    for(let i=0;i<3;i++){try{const state=notesState(await crm.notes(leadId),leadId,id,note);if(state==="exact"){verified=true;break;}if(state==="conflict")break;}catch{}if(i<2)await new Promise(r=>setTimeout(r,250*(i+1)));}
    if(!verified)throw Error("Note not verified");
   }
-  const restricted=contactRestricted(actual.record,f.contact);
+  const restricted=contactRestricted(actual.record,f.contact);phase='receipt_store';
   await store.put(reqKey,rec("accepted",leadId,restricted),TTL);
   return receipt(kind,id,false,restricted);
  }catch{
-  if(claimed)try{await store.put(reqKey,rec(mutation?"unknown":"not_sent"),TTL);}catch{}
+  if(claimed)try{await store.put(reqKey,rec(mutation?"unknown":"not_sent",verifiedLeadId||undefined,undefined,phase),TTL);}catch{}
   return fail(mutation||!claimed?502:503,mutation||!claimed?"The request could not be confirmed. Please do not submit it again; contact ADT if needed.":"Request service unavailable. Nothing was sent.",mutation||!claimed?"unknown":"not_sent");
  }finally{if(equivClaimed&&!mutation)try{await store.release(equivKey,token);}catch{}for(const lock of locked)try{await store.release(lock,token);}catch{}}
 }
@@ -141,9 +144,9 @@ export function loftyPublic(key:string,fetcher:typeof fetch=fetch):CRM{
  }
  const lead=(v:any):Lead=>{const id=sid(v?.leadId??v?.id);if(!id||!Array.isArray(v?.emails??[])||!(v.emails??[]).every((x:unknown)=>typeof x==="string")||!Array.isArray(v?.phones??[])||!(v.phones??[]).every((x:unknown)=>typeof x==="string"))throw Error("CRM identity unverified");return{id,emails:v.emails??[],phones:v.phones??[],record:v};};
  return{
-  async find(value,channel="email"){const r=await call("/v1.0/leads?"+channel+"="+encodeURIComponent(value)+"&preciseSearchFlag=true&limit=2");
+  async find(value,channel="email"){const queryValue=channel==='phone'?normalizedPhone(value):value.trim().toLowerCase();if(channel==='phone'&&!/^[2-9]\d{2}[2-9]\d{6}$/.test(queryValue))throw Error('Invalid phone lookup');const r=await call("/v1.0/leads?"+channel+"="+encodeURIComponent(queryValue)+"&preciseSearchFlag=true&limit=2");
    const candidates=[r?.leads,r?.data?.leads,r?.data,r?.results,r?.list].filter(Array.isArray);
-   if(candidates.length!==1||candidates[0].length>1||r?.hasMore===true||r?.data?.hasMore===true||Number(r?.total??r?.data?.total??candidates[0].length)>candidates[0].length)throw Error("Ambiguous lookup");
+   if(candidates.length!==1||r?.hasMore===true||r?.data?.hasMore===true||Number(r?._metadata?.total??r?.data?._metadata?.total??r?.total??r?.data?.total??candidates[0].length)>candidates[0].length)throw Error("Ambiguous lookup");
    return candidates[0].map(lead);
   },
   async detail(id){const r=await call("/v1.0/leads/"+encodeURIComponent(id));return lead(r?.lead??r?.data?.lead??r?.data??r);},
@@ -152,8 +155,8 @@ export function loftyPublic(key:string,fetcher:typeof fetch=fetch):CRM{
    return n.filter(x=>sid(x?.leadId)===id&&typeof x?.content==="string"&&typeof x?.isPin==="boolean").map(x=>({leadId:id,content:x.content,isPin:x.isPin,deleteFlag:x.deleteFlag===true}));
   },
   async create(f,_note){const [firstName,...rest]=f.name.split(/\s+/);
-   const r=await call("/v1.0/leads",{method:"POST",body:JSON.stringify({firstName,lastName:rest.join(" "),emails:f.email?[f.email]:[],phones:f.phone?[f.phone]:[],source:"adtrealtyaz.com/ask-ace",assignedUserId:Number(OWNER),ownershipId:Number(OWNER),ownershipScope:"PERSONAL",welcomeEmail:false,leadAlert:true,defaultInquiryParam:false,unsubscription:true,cannotEmail:f.contact!=="email",cannotCall:f.contact!=="call",cannotText:f.contact!=="text"})});
-   return sid(r?.leadId??r?.data?.leadId??r?.id??r?.data?.id);
+   const r=await call("/v1.0/leads",{method:"POST",body:JSON.stringify({firstName,lastName:rest.join(" "),emails:f.email?[f.email]:[],phones:f.phone?[normalizedPhone(f.phone)]:[],source:"adtrealtyaz.com/ask-ace",assignedUserId:Number(OWNER),ownershipId:Number(OWNER),ownershipScope:"PERSONAL",welcomeEmail:false,leadAlert:true,defaultInquiryParam:false,unsubscription:true,cannotEmail:f.contact!=="email",cannotCall:f.contact!=="call",cannotText:f.contact!=="text"})});
+   return sid(r?.leadId)||sid(r?.data?.leadId)||sid(r?.lead?.leadId)||sid(r?.data?.lead?.leadId)||sid(r?.id)||sid(r?.data?.id)||sid(r?.lead?.id)||sid(r?.data)||sid(r);
   },
   async add(id,content){await call("/v1.0/notes",{method:"POST",body:JSON.stringify({leadId:Number.isSafeInteger(Number(id))?Number(id):id,content,isPin:true})});}
  };

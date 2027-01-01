@@ -3,7 +3,7 @@ import {isListingKey,isRequestId} from "./idx-showing-core";
 export const PRIVATE_ACE_COOKIE="adt_ace_idx_private";
 export const OWNER_ACE_MAX_MS=24*60*60*1000;
 export const BROKER_ORIGIN="https://www.adtrealtyaz.com";
-export type PrivateEnv={VERCEL_ENV?:string;IDX_LIVE_ENABLED?:string;IDX_HOSTING_CONFIRMED?:string;IDX_PRIVATE_PREVIEW_ENABLED?:string;IDX_PREVIEW_PASSWORD?:string;IDX_PRIVATE_EXPIRES_AT?:string;IDX_BETA_EXPIRES_AT?:string;IDX_SHOWING_QA_DELIVERY?:string;LOFTY_API_KEY?:string};
+export type PrivateEnv={VERCEL_ENV?:string;IDX_LIVE_ENABLED?:string;IDX_HOSTING_CONFIRMED?:string;IDX_PRIVATE_PREVIEW_ENABLED?:string;IDX_PREVIEW_PASSWORD?:string;IDX_PRIVATE_EXPIRES_AT?:string;IDX_BETA_EXPIRES_AT?:string;ACE_PUBLIC_BETA_EXPIRES_AT?:string;IDX_SHOWING_QA_DELIVERY?:string;LOFTY_API_KEY?:string};
 const hmac=(s:string,m:string)=>createHmac("sha256",s).update(m).digest("base64url");
 const same=(a:string,b:string)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y)};
 export function privateAceActive(origin:string,host:string,env:PrivateEnv,now:number){
@@ -44,6 +44,16 @@ function betaTokenValid(value:string,domain:string,origin:string,host:string,env
  const n=Number(exp);
  if(rest.length||!/^\d{13}$/.test(exp)||!/^[a-f0-9]{24}$/.test(nonce||"")||!sig||n<=now||n>now+maxBetaMs(env)||n>Date.parse(env.IDX_BETA_EXPIRES_AT||env.IDX_PRIVATE_EXPIRES_AT!))return false;
  return same(sig,hmac(env.IDX_PREVIEW_PASSWORD!,domain+exp+"."+nonce));
+}
+// Public preview grants are deterministic per short-lived keyed client
+// identifier and fixed window. Reloading/clearing cookies cannot create
+// repeated independent voice allowances from the same network address.
+export function publicBetaPreviewCookie(origin:string,host:string,env:PrivateEnv,now:number,clientKey:string){
+ const end=Date.parse(env.ACE_PUBLIC_BETA_EXPIRES_AT||""),betaEnd=Date.parse(env.IDX_BETA_EXPIRES_AT||"");
+ if(!Number.isFinite(betaEnd)||!betaAceActive(origin,host,env,now)||!Number.isFinite(end)||end<=now||end>now+48*60*60*1000||end>betaEnd)return null;
+ const exp=Math.floor(end),nonce=createHmac("sha256",env.IDX_PREVIEW_PASSWORD!).update("adt-ace-open-preview:"+exp+":"+String(clientKey||"unknown").slice(0,120)).digest("hex").slice(0,24);
+ const body=exp+"."+nonce;
+ return BETA_ACE_COOKIE+"="+body+"."+hmac(env.IDX_PREVIEW_PASSWORD!,"adt-ace-beta-cookie:"+body)+"; Path=/ask-ace; Secure; HttpOnly; SameSite=Strict; Max-Age="+Math.max(1,Math.floor((exp-now)/1000));
 }
 export function authorizedBetaCookie(cookie:string,origin:string,host:string,env:PrivateEnv,now:number){
  return betaTokenValid(cookie,"adt-ace-beta-cookie:",origin,host,env,now);

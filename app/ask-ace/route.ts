@@ -1,5 +1,5 @@
 // Proposed app/ask-ace/route.ts. This candidate is not deployed.
-import {betaAceActive,authorizedBetaCookie,redeemBetaInvitation,BETA_ACE_COOKIE,OWNER_ACE_MAX_MS,type PrivateEnv} from "../../lib/idx-showing-auth";
+import {publicBetaPreviewCookie,betaAceActive,authorizedBetaCookie,redeemBetaInvitation,BETA_ACE_COOKIE,OWNER_ACE_MAX_MS,type PrivateEnv} from "../../lib/idx-showing-auth";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { allowedIdxHost } from "../../lib/spark-idx";
@@ -40,7 +40,16 @@ export async function GET(req:NextRequest){
  const qa=active(req)&&authorized(req);
  const beta=!qa&&authorizedBetaCookie(req.cookies.get(BETA_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
  if(req.nextUrl.searchParams.get("qa")==="1"&&!qa&&active(req))return response(login(),200);
- if(fullAceActive(req))return renderFullAce(req,false,qa,beta);
+ if(fullAceActive(req)){
+  // Mike-authorized limited public preview: no URL credential or redirect,
+  // no owner capability, no real request delivery. Server cap remains.
+  if(!qa&&!beta){
+   const key=(req.headers.get("x-vercel-forwarded-for")||req.headers.get("x-forwarded-for")||"unknown").split(",")[0].trim();
+   const open=publicBetaPreviewCookie(req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now(),key);
+   if(open){const page=renderFullAce(req,false,false,true);page.headers.append("Set-Cookie",open);return page;}
+  }
+  return renderFullAce(req,false,qa,beta);
+ }
  const view=ACE_SEARCH_MARKUP.replace('id="shell"','id="shell" data-qa="'+(qa?"1":"0")+'"').replace(/<p class="smallprint">[\s\S]*?<\/p>/,qa?'<p class="smallprint">Private showing-request QA · Device voice. No appointments confirmed.</p>':'<p class="smallprint">ACE home search · Voice or text. Information without obligation.</p>');
  const html=layout(view+'<script>'+script+'</script>').replace("Ask ACE · Private IDX test",qa?"Ask ACE · Private showing test":"Ask ACE").replace("Ask ACE — ADT Realty Arizona private test",qa?"Ask ACE — Private showing test":"Ask ACE — ADT Realty Arizona");
  return response(html);

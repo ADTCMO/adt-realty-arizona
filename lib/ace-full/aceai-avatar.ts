@@ -10,7 +10,7 @@ body[data-aceai="1"] .orb-wrap .orb,body[data-aceai="1"] .orb-wrap[data-state="s
 body[data-aceai="1"] .orb-wrap .orb::after{display:none}
 body[data-aceai="1"] .orb-wrap .orb-button{border-radius:26%;outline-offset:3px}
 body[data-aceai="1"] .orb-wrap .orb-button:focus-visible{outline:2px solid #a9e7ff}
-body[data-aceai="1"] .aceai-avatar{position:relative;display:block;pointer-events:none;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 4px 10px #0007);transform-origin:center;animation:aceai-bob 4.5s ease-in-out infinite}
+body[data-aceai="1"] .aceai-avatar{position:relative;display:block;pointer-events:none;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 4px 10px #0007);transform-origin:center 86%;scale:1 1;transition:scale .32s cubic-bezier(.22,.75,.32,1);animation:aceai-bob 4.5s ease-in-out infinite}
 body[data-aceai="1"] .welcome .aceai-avatar{position:absolute;inset:-2% 0 10%;height:92%}
 body[data-aceai="1"] .orb .tap-callout{position:absolute;top:auto;bottom:1%;left:1%;right:1%;width:98%;transform:none;white-space:normal;font-size:clamp(11px,2vw,14px);line-height:1.3;padding:6px 4px;background:#071c4fdb;border:1px solid #9fc6ff69;border-radius:30px;text-shadow:none;box-shadow:none;z-index:5}
 body[data-aceai="1"] .welcome .orb-wrap{margin-bottom:18px}
@@ -21,7 +21,7 @@ body[data-aceai="1"] .orb-wrap[data-state="listening"] .aceai-pupil{animation-du
 body[data-aceai="1"] .orb-wrap[data-state="thinking"] .aceai-avatar{animation:aceai-think 2.8s ease-in-out infinite}
 body[data-aceai="1"] .orb-wrap[data-state="thinking"] .aceai-pupil{animation:aceai-think-look 2.8s ease-in-out infinite}
 body[data-aceai="1"] .orb-wrap[data-state="speaking"]::before{inset:-22%;background:radial-gradient(ellipse,#6bdfff90 0%,#278cff80 38%,#185fff45 57%,transparent 75%);filter:blur(12px);animation:aceai-glow 1.35s ease-in-out infinite}
-body[data-aceai="1"] .orb-wrap[data-state="speaking"] .aceai-avatar{animation:aceai-bob 4.5s ease-in-out infinite}
+body[data-aceai="1"] .orb-wrap[data-state="speaking"] .aceai-avatar{scale:.87 1.1;animation:aceai-bob 4.5s ease-in-out infinite}
 @keyframes aceai-glow{0%,100%{opacity:.6;transform:scale(.95)}50%{opacity:1;transform:scale(1.12)}}
 body[data-aceai="1"] .orb-wrap[data-state="speaking"] .aceai-pupil{animation-duration:5s}
 @keyframes aceai-look{0%,100%{transform:translate(0,0)}15%{transform:translate(-22px,-4px)}29%{transform:translate(-22px,-4px)}43%{transform:translate(0,0)}58%{transform:translate(22px,-3px)}72%{transform:translate(22px,-3px)}85%{transform:translate(0,0)}}

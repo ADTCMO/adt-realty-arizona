@@ -303,5 +303,16 @@
   "ADT Realty’s Community Heroes program may provide savings for eligible buyers and sellers working with a participating ADT Realty agent. The reward is 25% of that agent’s commission, not 25% of the home price. Military members and veterans, law enforcement, firefighters and EMS, healthcare workers, educators and school staff may qualify. Other community service may be considered. Actual eligibility and savings depend on program terms. Would you like to see an estimated Community Heroes reward?",
   "You may qualify for ADT Realty’s Community Heroes program. ADT Realty’s Community Heroes program may provide savings for eligible buyers and sellers working with a participating ADT Realty agent. The reward is 25% of that agent’s commission, not 25% of the home price. Military members and veterans, law enforcement, firefighters and EMS, healthcare workers, educators and school staff may qualify. Other community service may be considered. Actual eligibility and savings depend on program terms. Would you like to see an estimated Community Heroes reward?",
   "I’ve calculated your illustrative Community Heroes reward in the conversation. Actual savings depend on the participating agent’s negotiated commission, eligibility and program terms. Would you like to speak with a participating ADT Realty agent about your eligibility and exact savings? Nothing has been sent.",
-  "Is that the purchase price or the sale price?"
+  "Is that the purchase price or the sale price?",
+  "I cleared the private debt and income figures from the calculator. Earlier chat messages remain visible until you start over.",
+  "I’ve kept the other person’s income and debts separate. Are you planning to apply together as co-borrowers?",
+  "I have the other numbers you gave me. What is the required monthly payment on the balance you mentioned? Debt-to-income uses monthly payments, not total balances.",
+  "I have your updated payment. What is the updated total of all required monthly debt payments? I don’t want to double-count or omit the other debts.",
+  "What is the co-borrower’s gross income before taxes, and is that monthly or yearly?",
+  "What are the co-borrower’s required monthly debt payments? Please include any obligations not already counted.",
+  "(?:\\\\$\\\\s*)?(\\\\d[\\\\d,]*(?:\\\\.\\\\d+)?)",
+  "Is that the participating ADT agent’s commission, or the total commission for the transaction? The reward is based only on the participating agent’s commission.",
+  "Which debt payment is that amount for? Please name the obligation so I don’t double-count it.",
+  "Should I use that participating-agent commission percentage for the purchase, the sale, or both?",
+  "Are those percentages the participating ADT agents’ commissions? Please confirm the commission for each transaction so I can calculate the reward correctly."
 ]

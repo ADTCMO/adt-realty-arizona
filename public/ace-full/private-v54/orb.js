@@ -12,9 +12,51 @@ try{greetingPlayed=localStorage.getItem(welcomeKey)==='1'}catch{}
 function rememberWelcome(){greetingPlayed=true;try{localStorage.setItem(welcomeKey,'1')}catch{}}
 function sendEvent(type,data={}){frame.contentWindow.postMessage({type,...data},location.origin)}
 function stopGreeting(){if(!greetingActive)return;greetingActive=false;greetingEpoch++;clearTimeout(greetingWatch);greetingWatch=null;if(greetingAudio){const a=greetingAudio;greetingAudio=null;a.onended=a.onerror=a.onplaying=a.onwaiting=a.onpause=a.onstalled=a.ontimeupdate=null;a.pause();}if(window.speechSynthesis)speechSynthesis.cancel();welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';sendEvent('ace-widget-greeting-end')}
-function showChat(){welcome.hidden=true;workspace.hidden=false;$('reset').hidden=false;document.body.classList.add('active')}
-function begin(prompt='',voice=false){rememberWelcome();stopGreeting();showChat();if(testerQa){attempt=0;if(voice)status.textContent='Opening microphone…';}pending={prompt,voice};forward()}
+let firstTurnStaged=false,firstTurnObserver=null;
+function mobileFirstTurn(){return testerQa&&window.matchMedia?.('(max-width:720px)').matches===true&&!welcome.hidden;}
+function clearFirstTurnStage(){firstTurnStaged=false;firstTurnObserver?.disconnect();firstTurnObserver=null;workspace.removeAttribute('style');workspace.removeAttribute('aria-hidden');}
+function stageFirstTurn(){
+ if(firstTurnStaged)return;firstTurnStaged=true;
+ // Keep the existing, same-origin conversation iframe attached and rendered,
+ // without taking the visitor away from the welcome face or focusing offscreen.
+ workspace.hidden=false;workspace.setAttribute('style','position:fixed;left:-200vw;top:0;width:100vw;opacity:0;pointer-events:none;');workspace.setAttribute('aria-hidden','true');
+}
+function showChat(smooth=false){
+ const from=smooth?welcomeOrb.getBoundingClientRect?.():null;
+ const state=welcomeOrb.dataset.state;
+ if(firstTurnStaged)clearFirstTurnStage();
+ welcome.hidden=true;workspace.hidden=false;$('reset').hidden=false;document.body.classList.add('active');
+ if(!smooth)return;
+ orb.dataset.state=state;
+ if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+ const to=orb.getBoundingClientRect?.();
+ if(from&&to&&from.width>0&&to.width>0&&orb.animate){
+  const x=from.left+from.width/2-to.left-to.width/2,y=from.top+from.height/2-to.top-to.height/2,scale=from.width/to.width;
+  if([x,y,scale].every(Number.isFinite))orb.animate([{transform:'translate('+x+'px,'+y+'px) scale('+scale+')',opacity:0.9},{transform:'translate(0,0) scale(1)',opacity:1}],{duration:340,easing:'cubic-bezier(.22,.78,.22,1)'});
+ }
+ workspace.animate?.([{opacity:.28},{opacity:1}],{duration:280,easing:'ease-out'});
+}
+function firstAnswerReady(){
+ if(!firstTurnStaged||!frameReady)return false;
+ let rows;try{rows=frame.contentDocument?.getElementById('conversation')?.querySelectorAll?.('.message')}catch{return false;}
+ let visitor=false;
+ for(const row of rows||[]){if(row.classList.contains('you'))visitor=true;else if(visitor&&row.querySelector('.bubble > p')?.textContent?.trim()){showChat(true);return true;}}
+ return false;
+}
+function observeFirstAnswer(doc){
+ if(!firstTurnStaged)return;
+ firstTurnObserver?.disconnect();const convo=doc?.getElementById('conversation');if(!convo)return;
+ firstTurnObserver=new MutationObserver(firstAnswerReady);firstTurnObserver.observe(convo,{subtree:true,childList:true,characterData:true});firstAnswerReady();
+}
+function begin(prompt='',voice=false){
+ rememberWelcome();stopGreeting();
+ if(mobileFirstTurn()){if(!voice&&firstTurnStaged){const ctl=frame.contentDocument?.getElementById('handsFree');if(ctl?.getAttribute?.('aria-pressed')==='true')ctl.click();}stageFirstTurn();welcomeOrb.dataset.state=voice?'ready':'thinking';tap.textContent=voice?'Opening microphone…':'Thinking…';observeFirstAnswer(frame.contentDocument);}
+ else showChat();
+ if(testerQa){attempt=0;if(voice)status.textContent='Opening microphone…';}
+ pending={prompt,voice};forward()
+}
 function greetAndTalk(){
+ if(firstTurnStaged){if(pending?.voice){pending=null;welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';return;}const ctl=frame.contentDocument?.getElementById('handsFree');if(ctl)ctl.click();else begin('',true);return;}
  if(greetingActive){stopGreeting();begin('',true);return}
  if(greetingPlayed&&(!ownerGoogleVoice||welcomePlayedThisPage)){begin('',true);return}
  const returning=ownerGoogleVoice&&greetingPlayed;welcomePlayedThisPage=true;rememberWelcome();greetingActive=true;const epoch=++greetingEpoch;sendEvent('ace-widget-greeting-start');
@@ -48,7 +90,7 @@ function forward(){
  if(testerQa&&!frameReady||!doc||!doc.getElementById('composer')||doc.getElementById('aiBadge')?.textContent.includes('Checking')){if(++attempt<65)setTimeout(forward,120);return}
  const p=pending;pending=null;attempt=0;
  if(p.voice){sendEvent('ace-widget-start-voice',{skipGreeting:true});return}
- const input=doc.getElementById('prompt');input.value=p.prompt;doc.getElementById('composer').requestSubmit();input.focus();
+ const input=doc.getElementById('prompt');input.value=p.prompt;doc.getElementById('composer').requestSubmit();if(!firstTurnStaged)input.focus();
 }
 const ownerVoiceStatus=(text)=>{
  if(/^(?:ACE is )?(?:preparing|buffering)/i.test(text))return ["thinking","Getting voice ready…"];
@@ -66,13 +108,13 @@ const ownerVoiceStatus=(text)=>{
 };
 function monitor(){
  observer?.disconnect();const doc=frame.contentDocument,el=doc?.getElementById('voiceStatus');if(!el)return;frameReady=true;
- const update=()=>{const text=el.textContent||'';if(testerQa){const [st,label]=ownerVoiceStatus(text);orb.dataset.state=st;status.textContent=label;$('chatVoice').setAttribute?.('aria-label',st==='speaking'||/^ACE is (?:preparing|buffering)/i.test(text)?'Interrupt ACE':'Start or stop ACE voice');return;}const st=/thinking|preparing/i.test(text)?'thinking':/listening|microphone/i.test(text)&&!/blocked|paused/i.test(text)?'listening':/speaking|welcoming/i.test(text)?'speaking':'ready';orb.dataset.state=st;status.textContent=st==='thinking'?'Thinking…':st==='listening'?'Listening…':st==='speaking'?'Speaking…':'Ready to help'};
- observer=new MutationObserver(update);observer.observe(el,{subtree:true,childList:true,characterData:true});update();forward();
+ const update=()=>{const text=el.textContent||'';if(testerQa){const [st,label]=ownerVoiceStatus(text);orb.dataset.state=st;status.textContent=label;if(firstTurnStaged){welcomeOrb.dataset.state=st;tap.textContent=st==='ready'&&label==='Ready to help'?'Tap here to talk to ACE':label;firstAnswerReady();}$('chatVoice').setAttribute?.('aria-label',st==='speaking'||/^ACE is (?:preparing|buffering)/i.test(text)?'Interrupt ACE':'Start or stop ACE voice');return;}const st=/thinking|preparing/i.test(text)?'thinking':/listening|microphone/i.test(text)&&!/blocked|paused/i.test(text)?'listening':/speaking|welcoming/i.test(text)?'speaking':'ready';orb.dataset.state=st;status.textContent=st==='thinking'?'Thinking…':st==='listening'?'Listening…':st==='speaking'?'Speaking…':'Ready to help'};
+ observer=new MutationObserver(update);observer.observe(el,{subtree:true,childList:true,characterData:true});observeFirstAnswer(doc);update();forward();
 }
 frame.addEventListener('load',monitor);$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
 $('orbVoice').onclick=greetAndTalk;$('startVoice').onclick=greetAndTalk;$('chatVoice').onclick=()=>frame.contentDocument?.getElementById('handsFree')?.click();
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>begin(b.dataset.prompt));
-function reset(){if(testerQa&&$('aceCopyReview')?.open)$('aceCopyReview').close();++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;if(testerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
+function reset(){if(firstTurnStaged)clearFirstTurnStage();if(testerQa&&$('aceCopyReview')?.open)$('aceCopyReview').close();++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;if(testerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
 $('reset').onclick=$('returnWelcome').onclick=reset;
 // In private tests, keep transcript review and clipboard activation in the
 // top-level page, not inside the embedded conversation. No network transfer.
@@ -390,6 +432,7 @@ window.addEventListener('message',e=>{
  if(e.data?.type==='ace-widget-owner-showing-fill'){ownerShowingFill(e.data.nonce,e.data.fields,e.data.submit===true);return;}
  if(e.data?.type==='ace-widget-cancel-greeting'){stopGreeting();return}
  if(e.data?.type!=='ace-widget-idx-link')return;
+ if(firstTurnStaged)firstAnswerReady();
  ++ownerReadbackSequence;++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;propertyStatusTarget=null;const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
  const u=new URL(r.url);if(u.origin!==location.origin||u.pathname!=='/homes')return;
  u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');$('homesFrame').src=u.pathname+u.search;

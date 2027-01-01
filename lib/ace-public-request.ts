@@ -2,7 +2,7 @@ import {createHmac,randomUUID,timingSafeEqual} from "node:crypto";
 export type Kind="showing"|"cma"|"contact";
 export type Fields={name:string;email:string;contact:"email"|"call"|"text";phone?:string;representation:"unrepresented"|"unsure"|"represented";listingKey?:string;date?:string;time?:string;address?:string;message?:string;improvements?:string;timeline?:string;details?:string};
 export type Property={key:string;address?:string;city:string;listingNumber?:string};
-export type RecordState={state:"pending"|"accepted"|"not_sent"|"unknown";digest:string;kind:Kind;receiptId:string;leadId?:string;acceptedAt?:string};
+export type RecordState={state:"pending"|"accepted"|"not_sent"|"unknown";digest:string;kind:Kind;receiptId:string;leadId?:string;acceptedAt?:string;contactRestricted?:boolean};
 export type Store={claim(key:string,value:string,ttl:number):Promise<boolean>;get(key:string):Promise<string|null>;put(key:string,value:string,ttl:number):Promise<void>;release(key:string,value:string):Promise<void>;rate(key:string,max:number,ttl:number):Promise<boolean>};
 type Lead={id:string;emails:string[];phones?:string[];record:Record<string,any>};
 type Note={leadId:string;content:string;isPin:boolean;deleteFlag?:boolean};
@@ -75,12 +75,14 @@ function notesState(ns:Note[],leadId:string,id:string,content:string){
  const matches=ns.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&n.content.startsWith(PUBLIC_MARKER+"\nRequest ID: "+id+"\n"));
  return matches.length===0?"missing":matches.length===1&&matches[0].content===content?"exact":"conflict";
 }
-function receipt(kind:Kind,id:string,deduplicated:boolean):Result{return{status:200,body:{ok:true,accepted:true,kind,receiptId:id,deduplicated,appointmentConfirmed:false,emailSent:false}};}
+function receipt(kind:Kind,id:string,deduplicated:boolean,contactRestricted:boolean):Result{return{status:200,body:{ok:true,accepted:true,kind,receiptId:id,deduplicated,contactRestricted,appointmentConfirmed:false,emailSent:false}};}
+const isBlocked=(v:unknown)=>v===true||v===1||v==='true'||v==='1';
+function contactRestricted(record:Record<string,any>,channel:Fields['contact']){const field=channel==='email'?'cannotEmail':channel==='call'?'cannotCall':'cannotText';return isBlocked(record[field])||isBlocked(record.doNotContact)||isBlocked(record.dnc)||isBlocked(record.cannotContact); }
 export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:string;digest:string;secret:string;store:Store;crm:CRM;property?:Property}):Promise<Result>{
  const {kind,fields:f,receiptId:id,digest,secret,store,crm,property}=args;
  if(kind==="showing"&&(!property||property.key!==f.listingKey||!clean(property.city,90)))return fail(400,"The selected property could not be verified.");
  const reqKey="ace:req:"+id,contactLocks=[...(f.email?["ace:email-lock:"+h(secret,"email:"+f.email)]:[]),...(f.phone?["ace:email-lock:"+h(secret,"phone:"+f.phone)]:[])].sort(),equivKey="ace:equiv:"+digest,token=randomUUID();
- const rec=(state:RecordState["state"],leadId?:string)=>JSON.stringify({state,digest,kind,receiptId:id,...(state==="accepted"&&leadId?{leadId,acceptedAt:new Date().toISOString()}:{} )});
+ const rec=(state:RecordState["state"],leadId?:string,restricted?:boolean)=>JSON.stringify({state,digest,kind,receiptId:id,...(state==="accepted"&&leadId?{leadId,acceptedAt:new Date().toISOString(),contactRestricted:restricted===true}:{} )});
  let mutation=false,claimed=false,equivClaimed=false;const locked:string[]=[];
  try{
   claimed=await store.claim(reqKey,rec("pending"),TTL);
@@ -88,7 +90,7 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
    const raw=await store.get(reqKey);if(!raw)return fail(503,"Request status is unavailable. Do not send again.","unknown");
    const saved=JSON.parse(raw) as RecordState;
    if(saved.digest!==digest||saved.kind!==kind)return fail(409,"This reference belongs to different request details.");
-   if(saved.state==="accepted")return receipt(kind,id,true);
+   if(saved.state==="accepted")return receipt(kind,id,true,saved.contactRestricted!==false);
    return fail(saved.state==="not_sent"?409:202,saved.state==="not_sent"?"This request was not sent. Review a fresh request if you still want to submit.":"Delivery could not yet be confirmed. Please do not submit another request.",saved.state==="not_sent"?"not_sent":"unknown");
   }
   for(const lock of contactLocks){if(!await store.claim(lock,token,lockTTL)){await store.put(reqKey,rec("not_sent"),TTL);return fail(409,"Another request is being processed. Please review again in a moment.");}locked.push(lock);}
@@ -121,8 +123,9 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
    for(let i=0;i<3;i++){try{const state=notesState(await crm.notes(leadId),leadId,id,note);if(state==="exact"){verified=true;break;}if(state==="conflict")break;}catch{}if(i<2)await new Promise(r=>setTimeout(r,250*(i+1)));}
    if(!verified)throw Error("Note not verified");
   }
-  await store.put(reqKey,rec("accepted",leadId),TTL);
-  return receipt(kind,id,false);
+  const restricted=contactRestricted(actual.record,f.contact);
+  await store.put(reqKey,rec("accepted",leadId,restricted),TTL);
+  return receipt(kind,id,false,restricted);
  }catch{
   if(claimed)try{await store.put(reqKey,rec(mutation?"unknown":"not_sent"),TTL);}catch{}
   return fail(mutation||!claimed?502:503,mutation||!claimed?"The request could not be confirmed. Please do not submit it again; contact ADT if needed.":"Request service unavailable. Nothing was sent.",mutation||!claimed?"unknown":"not_sent");

@@ -14,6 +14,7 @@ function sendEvent(type,data={}){frame.contentWindow.postMessage({type,...data},
 function stopGreeting(){if(!greetingActive)return;greetingActive=false;greetingEpoch++;clearTimeout(greetingWatch);greetingWatch=null;if(greetingAudio){const a=greetingAudio;greetingAudio=null;a.onended=a.onerror=a.onplaying=a.onwaiting=a.onpause=a.onstalled=a.ontimeupdate=null;a.pause();}if(window.speechSynthesis)speechSynthesis.cancel();welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';sendEvent('ace-widget-greeting-end')}
 let firstTurnStaged=false,firstTurnObserver=null,firstTurnMirror=false,firstTurnManual=false;
 function mobileFirstTurn(){return testerQa&&window.matchMedia?.('(max-width:720px)').matches===true&&!welcome.hidden;}
+function syncFirstQuestion(text){if(firstTurnStaged&&firstTurnMirror&&!firstTurnManual&&!faqOpen&&!welcome.hidden&&typeof text==='string'&&text.length<=2000){const input=$('firstQuestion');input.value=text;input.scrollLeft=input.scrollWidth;}}
 function clearFirstTurnStage(){firstTurnStaged=false;firstTurnMirror=false;firstTurnManual=false;firstTurnObserver?.disconnect();firstTurnObserver=null;workspace.removeAttribute('style');workspace.removeAttribute('aria-hidden');}
 function stageFirstTurn(){
  if(firstTurnStaged)return;firstTurnStaged=true;
@@ -146,12 +147,13 @@ const ownerVoiceStatus=(text)=>{
  if(/voice service unavailable/i.test(text))return ["ready","Voice service unavailable — tap to retry or type."];
  if(/voice playback blocked/i.test(text))return ["ready","Browser blocked audio — tap to retry or type."];
  if(/(?:ACE voice is (?:temporarily )?unavailable|voice playback unavailable|voice test limit)/i.test(text))return ["ready","Voice unavailable — type or tap to retry."];
- if(/(?:microphone permission is blocked|microphone could not start|no microphone|no speech (?:received|detected)|voice paused|voice recognition interrupted|not supported|does not support dictation)/i.test(text))return ["ready",/blocked|not supported|does not support/i.test(text)?"Voice unavailable — type instead.":"Voice paused — tap the orb to retry or type."];
+ if(/no speech (?:received|detected)/i.test(text))return ["ready","I didn’t hear words — tap to retry or type."];
+ if(/(?:microphone permission is blocked|microphone could not start|no microphone|voice paused|voice recognition interrupted|not supported|does not support dictation)/i.test(text))return ["ready",/blocked|not supported|does not support/i.test(text)?"Voice unavailable — type instead.":"Voice paused — tap the orb to retry or type."];
  return ["ready","Ready to help"];
 };
 function monitor(){
  observer?.disconnect();const doc=frame.contentDocument,el=doc?.getElementById('voiceStatus');if(!el)return;frameReady=true;
- const update=()=>{const text=el.textContent||'';if(testerQa){const [st,label]=ownerVoiceStatus(text);orb.dataset.state=st;status.textContent=label;if(faqOpen&&faqSelected&&faqStatus)faqStatus.textContent=label;if(firstTurnStaged){welcomeOrb.dataset.state=st;tap.textContent=st==='ready'&&label==='Ready to help'?'Tap here to talk to ACE':label;firstAnswerReady();}$('chatVoice').setAttribute?.('aria-label',st==='speaking'||/^ACE is (?:preparing|buffering)/i.test(text)?'Interrupt ACE':'Start or stop ACE voice');return;}const st=/thinking|preparing/i.test(text)?'thinking':/listening|microphone/i.test(text)&&!/blocked|paused/i.test(text)?'listening':/speaking|welcoming/i.test(text)?'speaking':'ready';orb.dataset.state=st;status.textContent=st==='thinking'?'Thinking…':st==='listening'?'Listening…':st==='speaking'?'Speaking…':'Ready to help'};
+ const update=()=>{const text=el.textContent||'';if(testerQa){const [st,label]=ownerVoiceStatus(text);orb.dataset.state=st;status.textContent=label;if(faqOpen&&faqSelected&&faqStatus)faqStatus.textContent=label;if(firstTurnStaged){welcomeOrb.dataset.state=st;tap.textContent=st==='ready'&&label==='Ready to help'?'Tap here to talk to ACE':label;const draft=doc.getElementById('prompt')?.value;if(st==='listening'&&draft)syncFirstQuestion(draft);firstAnswerReady();}$('chatVoice').setAttribute?.('aria-label',st==='speaking'||/^ACE is (?:preparing|buffering)/i.test(text)?'Interrupt ACE':'Start or stop ACE voice');return;}const st=/thinking|preparing/i.test(text)?'thinking':/listening|microphone/i.test(text)&&!/blocked|paused/i.test(text)?'listening':/speaking|welcoming/i.test(text)?'speaking':'ready';orb.dataset.state=st;status.textContent=st==='thinking'?'Thinking…':st==='listening'?'Listening…':st==='speaking'?'Speaking…':'Ready to help'};
  observer=new MutationObserver(update);observer.observe(el,{subtree:true,childList:true,characterData:true});observeFirstAnswer(doc);update();forward();
 }
 frame.addEventListener('load',monitor);$('firstQuestion').addEventListener('input',()=>{if(firstTurnStaged)firstTurnManual=true;});$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
@@ -458,7 +460,7 @@ function ownerShowingFill(nonce,fields,submit,attempt=0,sequence=null){
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
  if(e.data?.type==='ace-widget-first-question-draft'){
-  if(firstTurnStaged&&firstTurnMirror&&!firstTurnManual&&!faqOpen&&!welcome.hidden&&typeof e.data.text==='string'&&e.data.text.length<=2000){const input=$('firstQuestion');input.value=e.data.text;input.scrollLeft=input.scrollWidth;}
+  syncFirstQuestion(e.data.text);
   return;
  }
  if(e.data?.type==='ace-widget-copy-review'&&testerQa){openAceCopyReview();return;}

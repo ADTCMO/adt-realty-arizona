@@ -3236,7 +3236,8 @@ function listenHandsFree(epoch,reuse=null,offset=0,alreadyStarted=false,echo='',
  try{
   const rec=reuse||new Rec();hfRec=rec;if(!reuse){rec.lang='en-US';rec.continuous=true;rec.interimResults=true;}const promotedAt=Date.now();
   const valid=()=>handsFree&&epoch===hfEpoch&&hfRec===rec&&!ended;
-  function resetIdle(){clearTimeout(hfTimer);hfTimer=setTimeout(()=>{if(!valid())return;const t=total();if(t&&!voiceHesitationOnly(t))finishHandsFreeTurn(epoch,t,confidenceLow());else {if(voiceHesitationOnly(t))q('prompt').value='';stopHandsFree('Voice paused after waiting. Tap Talk with ACE to resume.');}},30000);}
+  function firstWelcomeWaiting(){return widgetMode&&typeof hasVisitorTurn!=='undefined'&&!hasVisitorTurn&&!total();}
+  function resetIdle(){clearTimeout(hfTimer);const first=firstWelcomeWaiting();hfTimer=setTimeout(()=>{if(!valid())return;const t=total();if(t&&!voiceHesitationOnly(t))finishHandsFreeTurn(epoch,t,confidenceLow());else {if(voiceHesitationOnly(t))q('prompt').value='';stopHandsFree(first?'No speech received. Tap the microphone to retry or type your question.':'Voice paused after waiting. Tap Talk with ACE to resume.');}},first?10000:30000);}
   function scheduleFinish(){
    clearTimeout(hfSettleTimer);hfSettleTimer=null;
    if(!valid()||!total()||voiceHesitationOnly(total()))return;
@@ -3254,8 +3255,8 @@ function listenHandsFree(epoch,reuse=null,offset=0,alreadyStarted=false,echo='',
     q('prompt').value=t;q('voiceStatus').textContent='Still listening… take your time.';
     setTimeout(()=>{if(handsFree&&epoch===hfEpoch&&!hfRec)listenHandsFree(epoch);},40);return;
    }
-   if(Date.now()-hfIdleSince<30000){setTimeout(()=>listenHandsFree(epoch),50);return;}
-   stopHandsFree('Voice paused after waiting. Tap Talk with ACE to resume.');
+   if(Date.now()-hfIdleSince<(firstWelcomeWaiting()?10000:30000)){setTimeout(()=>listenHandsFree(epoch),50);return;}
+   stopHandsFree(firstWelcomeWaiting()?'No speech received. Tap the microphone to retry or type your question.':'Voice paused after waiting. Tap Talk with ACE to resume.');
   }
   rec.onstart=()=>{if(!valid())return;q('voiceStatus').textContent='Listening now — speak naturally. Tap End voice to stop.';resetIdle();if(prefix)scheduleFinish();};
   rec.onspeechstart=()=>{if(!valid()||stopping)return;heardSpeech=true;clearTimeout(hfSettleTimer);hfSettleTimer=null;hfLastSpeechAt=Date.now();hfIdleSince=hfLastSpeechAt;resetIdle();};

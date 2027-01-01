@@ -697,11 +697,11 @@ function explicitAgentContact(raw){
  if(/\b(?:don't|do not|not ready|rather not|no (?:contact|call|agent)|already (?:have|work|working)|buyer.broker agreement|loan officer|lender)\b/i.test(t))return false;
  return /^(?:i|we)(?:'d| would)?\s+(?:want|need|like)\s+(?:an?|the)\s+(?:adt\s+(?:realty\s+)?)?(?:real\s+)?(?:agent|realtor|human|person)[.!? ]*$/i.test(t)||/\b(?:i|we)(?:'d| would)?\s+(?:like|want|need)\s+(?:to\s+)?(?:talk|speak|connect|meet)\s+(?:to|with)\s+(?:an?|the|a real|an actual|real)\s+(?:adt\s+(?:realty\s+)?)?(?:real\s+)?(?:agent|realtor|human|person)\b/i.test(t)||/\b(?:can|could|would)\s+(?:i|we)\s+(?:talk|speak|connect|meet)\s+(?:to|with)\s+(?:an?|the|a real|an actual|real)\s+(?:adt\s+(?:realty\s+)?)?(?:real\s+)?(?:agent|realtor|human|person)\b/i.test(t)||/\b(?:connect|put)\s+(?:me|us)\s+(?:in touch\s+)?(?:to|with)\s+(?:an?|the|a real)\s+(?:adt\s+(?:realty\s+)?)?(?:agent|realtor|human|person)\b/i.test(t)||/\b(?:have|ask|let)\s+(?:an?|the|a real)\s+(?:adt\s+(?:realty\s+)?)?(?:agent|realtor|person)\s+(?:call|text|email|contact|reach out to)\s+(?:me|us)\b/i.test(t)||/^(?:i|we)\s+(?:want|need)\s+(?:a|an)\s+(?:real|actual|human)\s+(?:agent|person|realtor)\b/i.test(t);
 }
-function beginAgentContact(raw){
- const goal=['buyer','seller','both'].includes(unifiedConversation.goal)?unifiedConversation.goal:sellerLookup.brainGoal==='seller'?'seller':'general';
+function beginAgentContact(raw,property=''){
+ const goal=property?'buyer':['buyer','seller','both'].includes(unifiedConversation.goal)?unifiedConversation.goal:sellerLookup.brainGoal==='seller'?'seller':'general';
  if(goal==='seller'&&(sellerLookup.represented===true||state.activeListingAdvice?.active)||goal==='buyer'&&buyerProfile.represented===true){sellerTurn(raw);sellerReply('Since you already have an agent for this transaction, please contact them for help. You can still ask me general real estate questions.');return true;}
  if(state.paymentPlan)state.paymentPlan.active=false;if(ownerShowingActive)resetOwnerShowing();if(sellerLookup.stage){const saved=sellerLookup.cmaDisposition==='saved';sellerBrainPause(goal);if(!saved){sellerLookup.cma=null;sellerLookup.cmaDisposition='held';}}
- state.journeyOffer=null;state.loanOfficerOffer=false;state.idxPendingSearch=null;unifiedConversation.pending='none';const method=ownerShowingContactChoice(raw),detail=method==='email'?agentContactEmail(raw):method?agentContactPhone(raw):'';privateAgentRequest={stage:method?'name':'method',goal,...(method?{method}:{}),...(detail?{detail}:{})};sellerTurn(raw);sellerReply(method?AGENT_NAME:AGENT_METHOD);return true;
+ state.journeyOffer=null;state.loanOfficerOffer=false;state.idxPendingSearch=null;unifiedConversation.pending='none';const method=ownerShowingContactChoice(raw),detail=method==='email'?agentContactEmail(raw):method?agentContactPhone(raw):'';privateAgentRequest={stage:method?'name':'method',goal,...(property?{property}:{}),...(method?{method}:{}),...(detail?{detail}:{})};sellerTurn(raw);sellerReply(method?AGENT_NAME:AGENT_METHOD);return true;
 }
 function agentContactEmail(raw){
  const t=String(raw||'').trim().replace(/\s+at\s+/gi,'@').replace(/\s+dot\s+/gi,'.').replace(/\s+@\s+|\s+@|@\s+/g,'@');
@@ -712,7 +712,7 @@ function agentContactPhone(raw){
  const t=String(raw||'').replace(/\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/gi,x=>digits[x.toLowerCase()]);const m=t.match(/(?:\+?1[\s.()-]*)?(?:\d[\s.()-]*){10}/);if(!m)return '';const n=m[0].replace(/\D/g,'');return n.length===11&&n[0]==='1'?n.slice(1):n.length===10?n:'';
 }
 function agentContactReview(d){
- d.stage='review';sellerReply(AGENT_REVIEW,{render:box=>{const card=elem('div','data-card');card.append(elem('strong','','Agent contact request · preview only'),elem('p','fine','Name: '+d.name),elem('p','fine','Preferred contact: '+d.method),elem('p','fine',(d.method==='email'?'Email: ':'Phone: ')+d.detail),elem('p','fine','Topic: '+(d.goal==='seller'?'Selling a home':d.goal==='buyer'?'Buying a home':d.goal==='both'?'Buying and selling':'General real estate questions')),elem('p','fine','Nothing will be sent or arranged in this preview.'));box.append(card);}});
+ d.stage='review';sellerReply(AGENT_REVIEW,{render:box=>{const card=elem('div','data-card');card.append(elem('strong','','Agent contact request · preview only'),elem('p','fine','Name: '+d.name),elem('p','fine','Preferred contact: '+d.method),elem('p','fine',(d.method==='email'?'Email: ':'Phone: ')+d.detail),elem('p','fine','Topic: '+(d.goal==='seller'?'Selling a home':d.goal==='buyer'?'Buying a home':d.goal==='both'?'Buying and selling':'General real estate questions')),...(d.property?[elem('p','fine','Property: '+d.property)]:[]),elem('p','fine','Nothing will be sent or arranged in this preview.'));box.append(card);}});
 }
 function routeAgentContact(raw){
  if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||busy)return false;
@@ -3178,6 +3178,13 @@ window.addEventListener('message',e=>{
  }
  if(e.data?.type==='ace-widget-faq-close'&&sellerCmaQaEnabled){
   faqModalOpen=false;cancelAceSpeech();q('voiceStatus').textContent='Ready to help';return;
+ }
+ if(e.data?.type==='ace-widget-agent-contact-open'&&sellerCmaQaEnabled){
+  const property=typeof e.data.property==='string'?e.data.property.trim():'';if(!property||property.length>180)return;
+  if(busy){q('voiceStatus').textContent='One moment. When ACE finishes, tap Contact ADT Realty again.';return;}
+  widgetWelcomePlayed=true;hasVisitorTurn=true;
+  if(privateAgentRequest?.property===property){const d=privateAgentRequest;sellerTurn('Continue contact request for this home');if(d.stage==='review')agentContactReview(d);else sellerReply(d.stage==='method'?AGENT_METHOD:d.stage==='name'?AGENT_NAME:d.method==='email'?AGENT_EMAIL:AGENT_PHONE);return;}
+  beginAgentContact('Contact an ADT Realty agent about this home',property);return;
  }
  if(e.data?.type==='ace-widget-preset'&&sellerCmaQaEnabled){
   const prompt=String(e.data.prompt||'').trim();if(!prompt||prompt.length>200||busy)return;

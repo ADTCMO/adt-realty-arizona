@@ -157,7 +157,7 @@ function monitor(){
 frame.addEventListener('load',monitor);$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
 $('orbVoice').onclick=greetAndTalk;$('startVoice').onclick=greetAndTalk;$('chatVoice').onclick=()=>frame.contentDocument?.getElementById('handsFree')?.click();
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>begin(b.dataset.prompt,false,true));
-function reset(){if(faqOpen)closeFaq();if(firstTurnStaged)clearFirstTurnStage();if(testerQa&&$('aceCopyReview')?.open)$('aceCopyReview').close();++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;if(testerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
+function reset(){if(faqOpen)closeFaq();if(firstTurnStaged)clearFirstTurnStage();if(testerQa&&$('aceCopyReview')?.open)$('aceCopyReview').close();++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');workspace.classList.remove('contact-chat');stopGreeting();pending=null;if(testerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
 $('reset').onclick=$('returnWelcome').onclick=reset;
 // In private tests, keep transcript review and clipboard activation in the
 // top-level page, not inside the embedded conversation. No network transfer.
@@ -208,7 +208,7 @@ $('mobileExpandChat').addEventListener('change',()=>{
  if(!$('mobileExpandChat').checked){
   const dialog=frame.contentDocument?.getElementById('testChatDialog');
   if(dialog?.open)dialog.close();
-  workspace.classList.remove('copy-review');
+  workspace.classList.remove('copy-review');workspace.classList.remove('contact-chat');const compact=document.querySelector?.('.chat-close-text');if(testerQa&&compact)compact.textContent='Compact chat';
  }
 });
 
@@ -236,7 +236,7 @@ function matchesOwnerStreet(address,requested){
  return strip(norm)===strip(requested);
 }
 let ownerShowingLastReference="",ownerShowingFormKey="",ownerShowingNear=null,ownerShowingSelection=null,ownerShowingFillSequence=0;
-function ownerShowingPanel(visible){results.hidden=!visible;if(visible){workspace.classList.add("has-results");document.body.classList.add("results-active");}else{workspace.classList.remove("has-results");document.body.classList.remove("results-active");}}
+function ownerShowingPanel(visible){results.hidden=!visible;if(visible){workspace.classList.remove("contact-chat");workspace.classList.add("has-results");document.body.classList.add("results-active");}else{workspace.classList.remove("has-results");document.body.classList.remove("results-active");}}
 function cancelOwnerShowing(){++ownerShowingFillSequence;const selected=ownerShowingSelection;ownerShowingSelection=null;ownerShowingFormKey="";ownerShowingNear=null;ownerShowingLastReference="";if(selected?.loading){$("homesFrame").src=selected.source;$("resultTitle").textContent="Homes matching your search";$("resultSummary").textContent="Live ARMLS results on ADT Realty Arizona";ownerShowingPanel(true);}}
 function nearOwnerStreet(address,requested){
  const a=normalizeOwnerStreet(address),b=requested;
@@ -464,7 +464,7 @@ window.addEventListener('message',e=>{
  }
  if(e.data?.type==='ace-widget-property-status-link'&&testerQa&&typeof e.data.key==='string'&&/^\d{20,32}$/.test(e.data.key)){
   ++ownerReadbackSequence;++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;
-  const u=new URL('/homes',location.origin);u.searchParams.set('listing',e.data.key);u.searchParams.set('embed','ace');u.searchParams.set('qa','1');propertyStatusTarget=u.href;$('homesFrame').src=u.pathname+u.search;
+  const u=new URL('/homes',location.origin);u.searchParams.set('listing',e.data.key);u.searchParams.set('embed','ace');u.searchParams.set('qa','1');u.searchParams.set('aceContact','1');propertyStatusTarget=u.href;$('homesFrame').src=u.pathname+u.search;
   $('resultTitle').textContent='Property you asked about';$('resultSummary').textContent='Live ARMLS listing on ADT Realty Arizona';ownerShowingPanel(true);frame.contentDocument?.body?.classList.add('owner-mobile-results');return;
  }
  if(e.data?.type==='ace-widget-owner-listing-facts'){ownerListingReadback(e.data.nonce,e.data.keys,e.data.reference);return;}
@@ -478,7 +478,7 @@ window.addEventListener('message',e=>{
  if(firstTurnStaged)firstAnswerReady();
  ++ownerReadbackSequence;++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;propertyStatusTarget=null;const r=globalThis.ACE_IDX_LINK.link(e.data.criteria);if(r.error)return;
  const u=new URL(r.url);if(u.origin!==location.origin||u.pathname!=='/homes')return;
- u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');$('homesFrame').src=u.pathname+u.search;
+ u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');if(testerQa)u.searchParams.set('aceContact','1');workspace.classList.remove('contact-chat');$('homesFrame').src=u.pathname+u.search;
  // Public listings iframe stays opaque; private selection reads only its URL.
  $('resultTitle').textContent='Homes matching your search';$('resultSummary').textContent='Live ARMLS results on ADT Realty Arizona';const first=results.hidden;results.hidden=false;workspace.classList.add('has-results');document.body.classList.add('results-active');
  // Never hide or reload the active owner conversation when listings arrive.
@@ -506,6 +506,15 @@ if(grant&&!ownerQa&&/^[0-9]{13}\.[a-f0-9]{24}\.[A-Za-z0-9_-]+$/.test(grant)){
  const form=new FormData();form.set('grant',grant);
  fetch('/ask-ace',{method:'POST',body:form,credentials:'same-origin',redirect:'follow'}).then(r=>{if(r.ok)location.replace('/ask-ace');else $('orbStatus').textContent='Private invitation expired. Public conversation remains available.'}).catch(()=>{$('orbStatus').textContent='Private test access could not be verified.'});
 }
+
+// A contact click from the exact active first-party IDX detail starts the
+// normal ACE contact conversation, not a dialog in the shrunken listing frame.
+window.addEventListener('message',e=>{
+ if(!testerQa||e.origin!==location.origin||e.source!==$('homesFrame').contentWindow||e.data?.type!=='adt-idx-agent-contact-open'||results.hidden||!frameReady)return;
+ let address='';try{const f=$('homesFrame'),u=new URL(f.contentWindow.location.href),doc=f.contentDocument,ids=u.searchParams.getAll('listing');if(u.origin!==location.origin||u.pathname!=='/homes'||u.searchParams.get('embed')!=='ace'||u.searchParams.get('aceContact')!=='1'||ids.length!==1||!/^\d{20,32}$/.test(ids[0])||!doc||new URL(doc.URL).href!==u.href)return;const visible=doc.querySelector('article.detail #overview p.address')?.textContent?.trim();if(typeof visible==='string'&&visible.length<=180)address=visible;}catch{return;}
+ if(!address)return;if(faqOpen)closeFaq();stopGreeting();$('mobileExpandChat').checked=true;workspace.classList.add('contact-chat');const compact=document.querySelector?.('.chat-close-text');if(compact)compact.textContent='View property';
+ sendEvent('ace-widget-agent-contact-open',{property:address});
+});
 
 // The opaque first-party listing frame cannot send a same-origin form request.
 // Relay ONLY the existing opt-in property inquiry from that exact frame; never

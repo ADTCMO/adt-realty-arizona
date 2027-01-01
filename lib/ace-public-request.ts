@@ -1,0 +1,176 @@
+import {createHmac,randomUUID,timingSafeEqual} from "node:crypto";
+export type Kind="showing"|"cma"|"contact";
+export type Fields={name:string;email:string;contact:"email"|"call"|"text";phone?:string;representation:"unrepresented"|"unsure"|"represented";listingKey?:string;date?:string;time?:string;address?:string;message?:string;improvements?:string;timeline?:string;details?:string};
+export type Property={key:string;address?:string;city:string;listingNumber?:string};
+export type RecordState={state:"pending"|"accepted"|"not_sent"|"unknown";digest:string;kind:Kind;receiptId:string};
+export type Store={claim(key:string,value:string,ttl:number):Promise<boolean>;get(key:string):Promise<string|null>;put(key:string,value:string,ttl:number):Promise<void>;release(key:string,value:string):Promise<void>;rate(key:string,max:number,ttl:number):Promise<boolean>};
+type Lead={id:string;emails:string[];phones?:string[];record:Record<string,any>};
+type Note={leadId:string;content:string;isPin:boolean;deleteFlag?:boolean};
+export type CRM={find(value:string,channel?:"email"|"phone"):Promise<Lead[]>;detail(id:string):Promise<Lead>;notes(id:string):Promise<Note[]>;create(fields:Fields,note:string):Promise<string>;add(id:string,note:string):Promise<void>};
+export type Result={status:number;body:Record<string,unknown>};
+const OWNER="844769665620463";
+export const PUBLIC_MARKER="ACE PUBLIC CONSENTED REQUEST — OWNER REVIEW";
+const TTL=30*86400, lockTTL=180;
+const clean=(x:unknown,n:number)=>typeof x==="string"&&x.length<=n?x.trim().replace(/[\u0000-\u001f\u007f]+/g," "):"";
+const uuid=(x:unknown):x is string=>typeof x==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(x);
+const sid=(x:unknown)=>typeof x==="string"&&/^\d{1,30}$/.test(x)?x:typeof x==="number"&&Number.isSafeInteger(x)&&x>0?String(x):"";
+const fmt=(d:string,t:string,now:number)=>{
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(t))return false;
+ const ms=Date.parse(d+"T"+t+":00-07:00");return Number.isFinite(ms)&&new Date(ms-7*3600000).toISOString().slice(0,16)===d+"T"+t&&ms>now&&ms<=now+90*86400000;
+};
+const fail=(status:number,error:string,state:"not_sent"|"unknown"="not_sent"):Result=>({status,body:{ok:false,accepted:false,deliveryState:state,error}});
+const h=(secret:string,input:string)=>createHmac("sha256",secret).update(input).digest("base64url");
+const equal=(a:string,b:string)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y)};
+export function validatePublic(kind:unknown,raw:unknown,now:number):{kind:Kind;fields:Fields}|{error:string}{
+ if(!["showing","cma","contact"].includes(String(kind))||!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"Choose a valid request type."};
+ const k=kind as Kind,v=raw as Record<string,unknown>;
+ const keys=["name","email","phone","contact","representation","listingKey","date","time","address","message","improvements","timeline","details"];
+ if(Object.keys(v).some(x=>!keys.includes(x)))return{error:"Unexpected request fields."};
+ const bounds:Record<string,number>={name:120,email:254,phone:40,contact:10,representation:20,listingKey:32,date:10,time:5,address:300,message:800,improvements:600,timeline:100,details:600};
+ for(const [key,x] of Object.entries(v))if(typeof x!=="string"||x.length>bounds[key])return{error:"Review and correct the request details."};
+ const name=clean(v.name,120),email=clean(v.email,254).toLowerCase(),contact=v.contact,representation=v.representation;
+ if(!name||(!email&&(contact==="email"||k==="cma"))||email&&(!/^[-a-z0-9._+]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)||/@(?:[^@]+\.)?(?:example|localhost)\.(?:invalid|test|example|com|net|org)$/i.test(email)||/\.(?:invalid|test|example|localhost)$/i.test(email)||/^(?:nigeltest|ace[-_.]?qa|qa[-_.]?ace)@/i.test(email)))return{error:"Enter your real name and valid contact information. A CMA request requires a deliverable email; test addresses are not accepted."};
+ if(contact!=="email"&&contact!=="call"&&contact!=="text")return{error:"Choose your preferred contact method."};
+ const phone=clean(v.phone,40),digits=phone.replace(/\D/g,"");
+ if(contact!=="email"&&!/^1?[2-9]\d{2}[2-9]\d{6}$/.test(digits))return{error:"Enter a valid phone number or choose email."};
+ if(contact!=="email"&&/^1?\d{3}55501\d{2}$/.test(digits))return{error:"Enter your real phone number."};
+ if(representation!=="unrepresented"&&representation!=="unsure"&&representation!=="represented")return{error:"Please say whether another agent already represents you."};
+ if(representation==="represented"&&k!=="contact")return{error:"Please coordinate this request with your current agent. No request was sent."};
+ const fields:Fields={name,email,contact,representation,...(contact==="email"?{}:{phone:digits.length===10?"+1"+digits:"+"+digits})};
+ if(k==="showing"){
+  const listingKey=clean(v.listingKey,32),date=clean(v.date,10),time=clean(v.time,5);
+  if(!/^\d{20,32}$/.test(listingKey)||!fmt(date,time,now))return{error:"Select a property and a real future Arizona date/time within 90 days."};
+  Object.assign(fields,{listingKey,date,time});
+ }
+ if(k==="cma"){
+  const address=clean(v.address,300);if(!/^\d{1,8}\s+\S/.test(address))return{error:"Enter the complete property street address, city and state."};
+  Object.assign(fields,{address,improvements:clean(v.improvements,600),timeline:clean(v.timeline,100),details:clean(v.details,600)});
+ }
+ fields.message=clean(v.message,800);
+ return{kind:k,fields};
+}
+export function reviewTicket(secret:string,kind:Kind,fields:Fields,now:number,session=""){
+ const receiptId=randomUUID(),expires=now+30*60000,digest=h(secret,"request-data:"+kind+":"+JSON.stringify(fields));
+ const plain=receiptId+"."+expires+"."+digest;
+ return {receiptId,reviewTicket:plain+"."+h(secret,"review-v1:"+h(secret,session)+":"+plain)};
+}
+export function verifyReview(secret:string,kind:Kind,fields:Fields,ticket:unknown,now:number,session=""){
+ if(typeof ticket!=="string"||ticket.length>250)return null;
+ const [id,expiry,digest,sig,...extra]=ticket.split(".");
+ if(extra.length||!uuid(id)||!/^\d{13}$/.test(expiry)||Number(expiry)<=now||Number(expiry)>now+30*60000||!sig||!digest)return null;
+ const computed=h(secret,"request-data:"+kind+":"+JSON.stringify(fields));
+ return equal(computed,digest)&&equal(h(secret,"review-v1:"+h(secret,session)+":"+id+"."+expiry+"."+digest),sig)?{receiptId:id,digest}:null;
+}
+function noteText(kind:Kind,f:Fields,id:string,p?:Property){
+ const lines=[PUBLIC_MARKER,"Request ID: "+id,"Request type: "+kind,"Name: "+f.name,"Email: "+(f.email||"Not provided"),"Preferred contact: "+f.contact,...(f.phone?["Phone: "+f.phone]:[]),"Representation: "+f.representation,"Explicit consent: Contact only about this request using the selected channel; no unrelated marketing. Existing opt-out or do-not-contact flags take precedence. If represented, coordinate with existing agent."];
+ if(kind==="showing"&&p)lines.push("Property: "+(p.address||"Address not displayed")+", "+p.city+", AZ",...(p.listingNumber?["MLS number: "+p.listingNumber]:[]),"Preferred Arizona date/time: "+f.date+" "+f.time+" (Phoenix MST UTC−07)","Status: Requested, not booked or confirmed. Verify availability, representation and written agreement before touring.");
+ if(kind==="cma")lines.push("Property: "+f.address,"Seller timeline: "+(f.timeline||"Not provided"),"Property details: "+(f.details||"Not provided"),"Improvements / system ages: "+(f.improvements||"Not provided"),"Status: Agent-reviewed CMA requested. No report or email is confirmed; no appraisal.");
+ if(f.message)lines.push("Visitor note: "+f.message);
+ return lines.join("\n").slice(0,4000);
+}
+const normalizedPhone=(s:string)=>s.replace(/\D/g,"").replace(/^1(?=\d{10}$)/,"");
+function sameLead(l:Lead,f:Fields,id?:string){return !!l&&!!sid(l.id)&&(!id||l.id===id)&&(f.email?Array.isArray(l.emails)&&l.emails.some(x=>typeof x==="string"&&x.toLowerCase()===f.email):!!f.phone&&Array.isArray(l.phones)&&l.phones.some(x=>typeof x==="string"&&normalizedPhone(x)===normalizedPhone(f.phone!)));}
+
+function notesState(ns:Note[],leadId:string,id:string,content:string){
+ const matches=ns.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&n.content.startsWith(PUBLIC_MARKER+"\nRequest ID: "+id+"\n"));
+ return matches.length===0?"missing":matches.length===1&&matches[0].content===content?"exact":"conflict";
+}
+function receipt(kind:Kind,id:string,deduplicated:boolean):Result{return{status:200,body:{ok:true,accepted:true,kind,receiptId:id,deduplicated,appointmentConfirmed:false,emailSent:false}};}
+export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:string;digest:string;secret:string;store:Store;crm:CRM;property?:Property}):Promise<Result>{
+ const {kind,fields:f,receiptId:id,digest,secret,store,crm,property}=args;
+ if(kind==="showing"&&(!property||property.key!==f.listingKey||!clean(property.city,90)))return fail(400,"The selected property could not be verified.");
+ const reqKey="ace:req:"+id,contactLocks=[...(f.email?["ace:email-lock:"+h(secret,"email:"+f.email)]:[]),...(f.phone?["ace:email-lock:"+h(secret,"phone:"+f.phone)]:[])].sort(),equivKey="ace:equiv:"+digest,token=randomUUID();
+ const rec=(state:RecordState["state"])=>JSON.stringify({state,digest,kind,receiptId:id});
+ let mutation=false,claimed=false,equivClaimed=false;const locked:string[]=[];
+ try{
+  claimed=await store.claim(reqKey,rec("pending"),TTL);
+  if(!claimed){
+   const raw=await store.get(reqKey);if(!raw)return fail(503,"Request status is unavailable. Do not send again.","unknown");
+   const saved=JSON.parse(raw) as RecordState;
+   if(saved.digest!==digest||saved.kind!==kind)return fail(409,"This reference belongs to different request details.");
+   if(saved.state==="accepted")return receipt(kind,id,true);
+   return fail(saved.state==="not_sent"?409:202,saved.state==="not_sent"?"This request was not sent. Review a fresh request if you still want to submit.":"Delivery could not yet be confirmed. Please do not submit another request.",saved.state==="not_sent"?"not_sent":"unknown");
+  }
+  for(const lock of contactLocks){if(!await store.claim(lock,token,lockTTL)){await store.put(reqKey,rec("not_sent"),TTL);return fail(409,"Another request is being processed. Please review again in a moment.");}locked.push(lock);}
+  equivClaimed=await store.claim(equivKey,token,600);
+  if(!equivClaimed){await store.put(reqKey,rec("not_sent"),TTL);return fail(409,"A matching request has already been processed or is pending. Please do not send another copy.");}
+  const channel=f.email?"email":"phone",identity=f.email||f.phone!;
+  const found=await crm.find(identity,channel);
+  if(!Array.isArray(found)||found.length>1)throw Error("Ambiguous contact");
+  if(f.email&&f.phone){
+   const byPhone=await crm.find(f.phone,"phone");
+   if(!Array.isArray(byPhone)||byPhone.length>1||byPhone.length===1&&(found.length!==1||found[0].id!==byPhone[0].id))throw Error("Conflicting contact identity");
+  }
+  const note=noteText(kind,f,id,property);
+  let leadId="";
+  if(found.length===1){if(!sameLead(found[0],f))throw Error("Identity mismatch");leadId=found[0].id;}
+  else{
+   mutation=true;
+   // Create once, then reconcile by exact email only. Never repeat uncertain create.
+   try{leadId=await crm.create(f,note);}catch{}
+   if(!leadId){const recovered=await crm.find(identity,channel);if(recovered.length!==1||!sameLead(recovered[0],f))throw Error("Unknown create");leadId=recovered[0].id;}
+  }
+  const actual=await crm.detail(leadId);
+  if(!sameLead(actual,f,leadId)||found.length===0&&(sid(actual.record.ownershipId)!==OWNER||sid(actual.record.assignedUserId)!==OWNER))throw Error("Identity or new owner mismatch");
+  // Existing assignment, phone, subscriptions, and permissions are untouched.
+  const before=notesState(await crm.notes(leadId),leadId,id,note);
+  if(before==="conflict")throw Error("Conflicting receipt");
+  if(before!=="exact"){
+   mutation=true;try{await crm.add(leadId,note);}catch{}
+   let verified=false;
+   for(let i=0;i<3;i++){try{const state=notesState(await crm.notes(leadId),leadId,id,note);if(state==="exact"){verified=true;break;}if(state==="conflict")break;}catch{}if(i<2)await new Promise(r=>setTimeout(r,250*(i+1)));}
+   if(!verified)throw Error("Note not verified");
+  }
+  await store.put(reqKey,rec("accepted"),TTL);
+  return receipt(kind,id,false);
+ }catch{
+  if(claimed)try{await store.put(reqKey,rec(mutation?"unknown":"not_sent"),TTL);}catch{}
+  return fail(mutation||!claimed?502:503,mutation||!claimed?"The request could not be confirmed. Please do not submit it again; contact ADT if needed.":"Request service unavailable. Nothing was sent.",mutation||!claimed?"unknown":"not_sent");
+ }finally{if(equivClaimed&&!mutation)try{await store.release(equivKey,token);}catch{}for(const lock of locked)try{await store.release(lock,token);}catch{}}
+}
+function boundedResponse(raw:string){if(raw.length>262144)throw Error("Response too large");return raw?JSON.parse(raw):{};}
+export function loftyPublic(key:string,fetcher:typeof fetch=fetch):CRM{
+ async function call(path:string,init:RequestInit={}){
+  const r=await fetcher("https://api.lofty.com"+path,{...init,headers:{Authorization:"token "+key,...(init.body?{"Content-Type":"application/json"}:{})},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
+  if(!r.ok)throw Error("CRM unavailable");
+  const data=boundedResponse(await r.text());if(data?.success===false||data?.error||data?.code!==undefined&&![0,"0",200,"200"].includes(data.code)||data?.errorCode!==undefined&&![0,"0",200,"200"].includes(data.errorCode)||data?.status?.code!==undefined&&![0,"0",200,"200"].includes(data.status.code))throw Error("CRM failure");
+  return data;
+ }
+ const lead=(v:any):Lead=>{const id=sid(v?.leadId??v?.id);if(!id||!Array.isArray(v?.emails??[])||!(v.emails??[]).every((x:unknown)=>typeof x==="string")||!Array.isArray(v?.phones??[])||!(v.phones??[]).every((x:unknown)=>typeof x==="string"))throw Error("CRM identity unverified");return{id,emails:v.emails??[],phones:v.phones??[],record:v};};
+ return{
+  async find(value,channel="email"){const r=await call("/v1.0/leads?"+channel+"="+encodeURIComponent(value)+"&preciseSearchFlag=true&limit=2");
+   const candidates=[r?.leads,r?.data?.leads,r?.data,r?.results,r?.list].filter(Array.isArray);
+   if(candidates.length!==1||candidates[0].length>1||r?.hasMore===true||r?.data?.hasMore===true||Number(r?.total??r?.data?.total??candidates[0].length)>candidates[0].length)throw Error("Ambiguous lookup");
+   return candidates[0].map(lead);
+  },
+  async detail(id){const r=await call("/v1.0/leads/"+encodeURIComponent(id));return lead(r?.lead??r?.data?.lead??r?.data??r);},
+  async notes(id){const r=await call("/v1.0/notes?leadId="+encodeURIComponent(id)),n=r?.notes??r?.data?.notes;
+   if(!Array.isArray(n)||r?.hasMore===true||r?.data?.hasMore===true||Number(r?.total??r?.data?.total??n.length)>n.length)throw Error("Unverified notes");
+   return n.filter(x=>sid(x?.leadId)===id&&typeof x?.content==="string"&&typeof x?.isPin==="boolean").map(x=>({leadId:id,content:x.content,isPin:x.isPin,deleteFlag:x.deleteFlag===true}));
+  },
+  async create(f,_note){const [firstName,...rest]=f.name.split(/\s+/);
+   const r=await call("/v1.0/leads",{method:"POST",body:JSON.stringify({firstName,lastName:rest.join(" "),emails:f.email?[f.email]:[],phones:f.phone?[f.phone]:[],source:"adtrealtyaz.com/ask-ace",assignedUserId:Number(OWNER),ownershipId:Number(OWNER),ownershipScope:"PERSONAL",welcomeEmail:false,leadAlert:true,defaultInquiryParam:false,unsubscription:true,cannotEmail:f.contact!=="email",cannotCall:f.contact!=="call",cannotText:f.contact!=="text"})});
+   return sid(r?.leadId??r?.data?.leadId??r?.id??r?.data?.id);
+  },
+  async add(id,content){await call("/v1.0/notes",{method:"POST",body:JSON.stringify({leadId:Number.isSafeInteger(Number(id))?Number(id):id,content,isPin:true})});}
+ };
+}
+export function abuseKey(secret:string,client:string,action:string,now:number){return "ace:rate:"+action+":"+Math.floor(now/3600000)+":"+h(secret,client.slice(0,160));}
+
+// Dedicated authenticated edge bridge; DB RPC remains service-role-only.
+// Only UUIDs, keyed digests, state, locks, and rate counters reach this store.
+export function supabaseStore(url:string,key:string,fetcher:typeof fetch=fetch):Store{
+ const u=new URL(url);if(u.protocol!=="https:"||u.username||u.password||u.pathname!=="/"||u.search||u.hash||!u.hostname.endsWith(".supabase.co")||!/^[a-f0-9]{64}$/.test(key))throw Error("Invalid durable store");
+ async function run(action:string,p_key:string,p_value="",p_ttl=60,p_max=1){
+  const headers:Record<string,string>={"X-Ace-Store-Key":key,"Content-Type":"application/json"};
+  const r=await fetcher(u.origin+"/functions/v1/ace-request-store",{method:"POST",headers,body:JSON.stringify({p_action:action,p_key,p_value,p_ttl,p_max}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(5000)});
+  if(!r.ok)throw Error("Store unavailable");return boundedResponse(await r.text());
+ }
+ return{
+  async claim(k,v,ttl){return await run("claim",k,v,ttl)===true},
+  async get(k){const r=await run("get",k);return typeof r==="string"?r:null},
+  async put(k,v,ttl){if(await run("put",k,v,ttl)!==true)throw Error("Store write failed")},
+  async release(k,v){await run("release",k,v)},
+  async rate(k,max,ttl){return await run("rate",k,"",ttl,max)===true}
+ };
+}

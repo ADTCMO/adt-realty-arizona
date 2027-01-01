@@ -1,6 +1,6 @@
 import { createHmac,timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { authorizedAceCookie,authorizedBetaCookie,PRIVATE_ACE_COOKIE,BETA_ACE_COOKIE,type PrivateEnv } from "../idx-showing-auth";
+import { authorizedAceCookie,authorizedBetaCookie,authorizedPublicLiveCookie,PRIVATE_ACE_COOKIE,BETA_ACE_COOKIE,PUBLIC_LIVE_ACE_COOKIE,type PrivateEnv } from "../idx-showing-auth";
 import { modelStatus,privateText } from "./public-gates";
 import phrases from "./owner-voice-phrases.json";
 export const VOICE="en-US-Wavenet-J";
@@ -33,11 +33,14 @@ export function ownerVoiceEnabled(req:NextRequest){
  const env=process.env as PrivateEnv,now=Date.now(),origin=req.nextUrl.origin,host=req.headers.get("host")||"";
  const owner=authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",origin,host,env,now);
  const beta=!owner&&authorizedBetaCookie(req.cookies.get(BETA_ACE_COOKIE)?.value||"",origin,host,env,now);
+ const liveCookie=req.cookies.get("adt_ace_live")?.value||"";
+ const live=!owner&&!beta&&!!liveCookie&&typeof authorizedPublicLiveCookie==="function"&&authorizedPublicLiveCookie(liveCookie,origin,host,env,now);
+ if(live)return modelStatus(req)&&process.env.ACE_UNIFIED_OWNER_QA_ENABLED==="1"&&ownerVoiceSelected()&&process.env.ACE_LIVE_GOOGLE_VOICE_ENABLED==="1";
  const end=owner?process.env.ACE_OWNER_GOOGLE_VOICE_EXPIRES_AT:beta?(env.IDX_BETA_EXPIRES_AT||process.env.ACE_OWNER_GOOGLE_VOICE_EXPIRES_AT):undefined;
  return modelStatus(req)&&process.env.ACE_UNIFIED_OWNER_QA_ENABLED==="1"&&ownerVoiceSelected()&&(owner||beta)&&now<Math.min(Date.parse(end||""),Date.parse("2027-03-31T00:00:00Z"));
 }
 function signed(req:NextRequest,expires:number,text:string){
- return createHmac("sha256",process.env.ACE_PUBLIC_SESSION_SECRET!).update("ace-owner-voice-v1\0"+(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||req.cookies.get(BETA_ACE_COOKIE)?.value||"")+"\0"+String(expires)+"\0"+text).digest("base64url");
+ return createHmac("sha256",process.env.ACE_PUBLIC_SESSION_SECRET!).update("ace-owner-voice-v1\0"+(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||req.cookies.get(BETA_ACE_COOKIE)?.value||req.cookies.get("adt_ace_live")?.value||"")+"\0"+String(expires)+"\0"+text).digest("base64url");
 }
 function spoken(text:string){return text.replace(/\*\*/g,"").replace(/https?:\/\/\S+/g,"source available on screen").trim();}
 function safeModelReply(text:unknown):text is string{

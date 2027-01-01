@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),frame=$('aceFrame'),welcome=$('welcome'),workspace=$('workspace'),results=$('results'),status=$('orbStatus'),orb=$('chatOrb');
 const welcomeOrb=$('welcomeOrb'),tap=$('tapHere'),welcomeKey=document.body.dataset.ownerGoogleVoice==='1'?'ace-welcome-seen-wavenet-j-v1':'ace-welcome-seen-public-v1';
 const ownerQa=document.body.dataset.ownerQa==='1';
-const betaQa=document.body.dataset.betaQa==='1',testerQa=ownerQa||betaQa;
+const betaQa=document.body.dataset.betaQa==='1',productionLive=document.body.dataset.productionLive==='1',testerQa=ownerQa||betaQa||productionLive;
 const ownerGoogleVoice=testerQa&&document.body.dataset.ownerGoogleVoice==='1';
 const WELCOME_AUDIO=ownerGoogleVoice?'/ask-ace/full/api/voice':'/ace-full/ace-full-welcome-v51-cache.mp3';
 const WELCOME_FALLBACK='Hi, I’m ACE with Ay Dee Tee Realty Arizona. Ask me anything about real estate. Looking to buy? You can search for homes here. Thinking of selling? We can help you understand your home’s value. Or just ask your real estate question, and I’ll do my best to answer.';
@@ -23,6 +23,7 @@ function stageFirstTurn(){
  workspace.hidden=false;workspace.setAttribute('style','position:fixed;left:-200vw;top:0;width:100vw;opacity:0;pointer-events:none;');workspace.setAttribute('aria-hidden','true');
 }
 function showChat(smooth=false){
+ window.ADTTracking?.track('ace_started');
  const from=smooth?welcomeOrb.getBoundingClientRect?.():null;
  const state=welcomeOrb.dataset.state;
  if(firstTurnStaged)clearFirstTurnStage();
@@ -87,6 +88,7 @@ function greetAndTalk(){
  }catch{fallback()}
 }
 const ACEAI_FAQ_LINKS=[{"id":"what","question":"What is AceAI?","answer":"I’m AceAI, your AI-powered real estate concierge provided by ADT Realty Arizona. ACE stands for Ask, Connect, Explore. I’m here to answer questions and help you explore your options without obligation."},{"id":"person","question":"Is AceAI a real person?","answer":"No, I’m artificial intelligence, not a real person or a licensed real estate agent. I’m a tool ADT Realty provides to help you get real estate information."},{"id":"capabilities","question":"What can AceAI do?","answer":"I can help you search for homes and find a starting estimate of your home’s value. I can answer questions about buying, selling or financing, and help you prepare a showing or market analysis request. During this preview, requests are not sent. Think of me as your first stop for real estate information. When you’re ready, you can connect with a real ADT Realty agent."},{"id":"mistakes","question":"Can AceAI make mistakes?","answer":"Yes. I can misunderstand you or give information that is incomplete or inaccurate. Please verify important details with a qualified professional. If something doesn’t sound right, tell me and I’ll do my best to regroup."},{"id":"realtor","question":"Can AceAI replace my Realtor?","answer":"No. I can help you get informed, but I’m not a substitute for a licensed real estate professional. Your agent can provide personalized guidance, representation, negotiation and help throughout a transaction. My job is to help you explore, not replace your agent."},{"id":"limits","question":"What can AceAI not do?","answer":"I can provide general information and estimates, but I can’t give legal advice, approve a loan, guarantee a home’s value, negotiate on your behalf, or confirm an appointment. A licensed agent, lender, appraiser or attorney can help with those matters."},{"id":"showing","question":"Does AceAI confirm my showing appointment?","answer":"No. I can help you prepare a showing request. During this preview, no request is sent and no appointment is booked. Outside the preview, an agent must check availability and confirm the appointment with you."},{"id":"agent","question":"When do I need to talk to an agent?","answer":"You can explore here and ask questions at your own pace. When you’re ready for personalized guidance or to take the next step, a real ADT Realty agent can help. Real estate information without obligation."}];
+if(productionLive){ACEAI_FAQ_LINKS.find(x=>x.id==='capabilities').answer="I can help you search for homes and find a starting estimate of your home’s value. I can answer questions about buying, selling or financing, and help you submit a showing, market analysis, or agent contact request when you choose. Think of me as your first stop for real estate information. When you’re ready, I can connect you with a real ADT Realty agent.";ACEAI_FAQ_LINKS.find(x=>x.id==='showing').answer="No. I can help you prepare and submit a showing request after you review it. An ADT Realty agent must check availability and confirm the appointment with you. A request is not a confirmed appointment.";}
 let faqDialog=null,faqAnswer=null,faqStatus=null,faqButtons=[],faqOpen=false,faqSelected='';
 function closeFaq(){
  if(!faqOpen)return;faqOpen=false;faqSelected='';if(pending?.faqId)pending=null;
@@ -142,7 +144,7 @@ const ownerVoiceStatus=(text)=>{
  if(/^(?:ACE is )?(?:speaking|welcoming)/i.test(text))return ["speaking","Speaking…"];
  if(/^Listening(?: now|\u2026|\.{3})/i.test(text))return ["listening","Listening…"];
  if(/^(?:Starting|Opening) microphone/i.test(text)||/^Still listening/i.test(text))return ["ready","Opening microphone…"];
- if(/(?:private voice test limit is reached|voice limit is reached|voice test limit reached)/i.test(text))return ["ready","Voice test limit reached — type instead."];
+ if(/(?:private voice test limit is reached|voice limit is reached|voice test limit reached)/i.test(text))return ["ready",productionLive?"Voice limit reached — type instead.":"Voice test limit reached — type instead."];
  if(/voice access unavailable/i.test(text))return ["ready","Voice access unavailable — type instead."];
  if(/voice service unavailable/i.test(text))return ["ready","Voice service unavailable — tap to retry or type."];
  if(/voice playback blocked/i.test(text))return ["ready","Browser blocked audio — tap to retry or type."];
@@ -224,8 +226,9 @@ function normalizeOwnerStreet(raw){
  const aliases={north:'n',south:'s',east:'e',west:'w',street:'st',drive:'dr',road:'rd',avenue:'ave',lane:'ln',court:'ct',circle:'cir',place:'pl',trail:'trl',boulevard:'blvd',terrace:'ter',parkway:'pkwy',apartment:'unit',apt:'unit'};
  return s.replace(/#\s*/g,'unit ').split(' ').map(x=>aliases[x]||x).join(' ');
 }
+function authorizedHomesView(uri){return uri.origin===location.origin&&uri.pathname==='/homes'&&uri.searchParams.getAll('embed').length===1&&uri.searchParams.get('embed')==='ace'&&(productionLive?uri.searchParams.getAll('aceContact').length===1&&uri.searchParams.get('aceContact')==='1':uri.searchParams.getAll('qa').length===1&&uri.searchParams.get('qa')==='1');}
 function ownerHomesLink(uri){
- if(uri.origin!==location.origin||uri.pathname!=='/homes'||uri.searchParams.getAll('embed').length!==1||uri.searchParams.get('embed')!=='ace'||uri.searchParams.getAll('qa').length!==1||uri.searchParams.get('qa')!=='1')return null;
+ if(!authorizedHomesView(uri))return null;
  const ids=uri.searchParams.getAll('listing');
  return ids.length===1&&/^\d{20,32}$/.test(ids[0])?ids[0]:null;
 }
@@ -253,12 +256,12 @@ function nearOwnerStreet(address,requested){
  let i=0,j=0,errors=0;while(i<x.length&&j<y.length){if(x[i]===y[j]){i++;j++;continue;}if(++errors>1)return false;if(x.length>y.length)i++;else if(y.length>x.length)j++;else{i++;j++;}}return errors+(x.length-i)+(y.length-j)===1;
 }
 function ownerShowingConfirmNear(nonce){
- if(!ownerQa||!ownerShowingNear||!Number.isSafeInteger(nonce))return;
+ if(!ownerQa&&!productionLive||!ownerShowingNear||!Number.isSafeInteger(nonce))return;
  const near=ownerShowingNear;ownerShowingNear=null;ownerShowingOpen(nonce,near);
 }
 
 function ownerShowingOpen(nonce,reference){
- if(!ownerQa||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9)return;
+ if(!ownerQa&&!productionLive||!Number.isSafeInteger(nonce)||nonce<1||nonce>1e9)return;
  if(reference!==undefined&&(typeof reference!=='string'||reference.length>120))return;
  const requested=reference?normalizeOwnerStreet(reference):'';
  ownerShowingNear=null;let nearAddress='',selectedAddress='',status='select';
@@ -277,7 +280,7 @@ function ownerShowingOpen(nonce,reference){
       ownerShowingPanel(false);
     }
    }}
-   else if(u.origin===location.origin&&u.pathname==='/homes'&&one('embed','ace')&&one('qa','1')){
+   else if(authorizedHomesView(u)){
     // Verify the actual live document is the expected same-origin URL. Read
     // ONLY card address/anchor (or selected detail address), never full DOM.
     const doc=f.contentDocument;
@@ -310,7 +313,7 @@ function ownerShowingOpen(nonce,reference){
    }
   }catch{/* Opaque, navigating, or foreign frame: no selection verified. */}
  }
- if(status==='near_match'&&typeof nearAddress==='string'&&nearAddress.length<=180){ownerShowingNear=normalizeOwnerStreet(nearAddress);sendEvent('ace-widget-owner-showing-result',{nonce,status,address:nearAddress});}else sendEvent('ace-widget-owner-showing-result',{nonce,status,...(selectedAddress&&selectedAddress.length<=180?{address:selectedAddress}:{})});
+ if(status==='near_match'&&typeof nearAddress==='string'&&nearAddress.length<=180){ownerShowingNear=normalizeOwnerStreet(nearAddress);sendEvent('ace-widget-owner-showing-result',{nonce,status,address:nearAddress});}else sendEvent('ace-widget-owner-showing-result',{nonce,status,...(selectedAddress&&selectedAddress.length<=180?{address:selectedAddress}:{}),...(productionLive&&status==='opened'&&ownerShowingSelection?.key?{listingKey:ownerShowingSelection.key}:{})});
 }
 // Owner-only local readback of specific visible, licensed IDX facts.
 // No raw MLS record, DOM dump, property ID or fact enters the model or cloud TTS.
@@ -356,7 +359,7 @@ function ownerListingReadback(nonce,keys,reference='',awaited=false){
  if(results.hidden){reply('select');return;}
  try{
   const f=$('homesFrame'),u=new URL(f.contentWindow.location.href),doc=f.contentDocument;
-  if(u.origin!==location.origin||u.pathname!=='/homes'||u.searchParams.getAll('embed').length!==1||u.searchParams.get('embed')!=='ace'||u.searchParams.getAll('qa').length!==1||u.searchParams.get('qa')!=='1'||!doc||new URL(doc.URL).href!==u.href){reply('select');return;}
+  if(!authorizedHomesView(u)||!doc||new URL(doc.URL).href!==u.href){reply('select');return;}
   const requested=reference?normalizeOwnerStreet(reference):'';
   if(reference&&!requested){reply('select');return;}
   if(ownerHomesLink(u)){
@@ -459,6 +462,7 @@ function ownerShowingFill(nonce,fields,submit,attempt=0,sequence=null){
 }
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
+ if(e.data?.type==='ace-widget-live-accepted-receipt'&&productionLive){window.ADTTracking?.receipt(e.data.receipt);return;}
  if(e.data?.type==='ace-widget-first-question-draft'){
   syncFirstQuestion(e.data.text);
   return;
@@ -470,7 +474,8 @@ window.addEventListener('message',e=>{
  }
  if(e.data?.type==='ace-widget-property-status-link'&&testerQa&&typeof e.data.key==='string'&&/^\d{20,32}$/.test(e.data.key)){
   ++ownerReadbackSequence;++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;
-  const u=new URL('/homes',location.origin);u.searchParams.set('listing',e.data.key);u.searchParams.set('embed','ace');u.searchParams.set('qa','1');u.searchParams.set('aceContact','1');propertyStatusTarget=u.href;$('homesFrame').src=u.pathname+u.search;
+  const u=new URL('/homes',location.origin);u.searchParams.set('listing',e.data.key);window.ADTTracking?.track('search_started');
+ u.searchParams.set('embed','ace');if(ownerQa)u.searchParams.set('qa','1');u.searchParams.set('aceContact','1');propertyStatusTarget=u.href;$('homesFrame').src=u.pathname+u.search;
   $('resultTitle').textContent='Property you asked about';$('resultSummary').textContent='Live ARMLS listing on ADT Realty Arizona';ownerShowingPanel(true);frame.contentDocument?.body?.classList.add('owner-mobile-results');return;
  }
  if(e.data?.type==='ace-widget-owner-listing-facts'){ownerListingReadback(e.data.nonce,e.data.keys,e.data.reference);return;}

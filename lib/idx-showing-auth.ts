@@ -3,7 +3,7 @@ import {isListingKey,isRequestId} from "./idx-showing-core";
 export const PRIVATE_ACE_COOKIE="adt_ace_idx_private";
 export const OWNER_ACE_MAX_MS=24*60*60*1000;
 export const BROKER_ORIGIN="https://www.adtrealtyaz.com";
-export type PrivateEnv={VERCEL_ENV?:string;IDX_LIVE_ENABLED?:string;IDX_HOSTING_CONFIRMED?:string;IDX_PRIVATE_PREVIEW_ENABLED?:string;IDX_PREVIEW_PASSWORD?:string;IDX_PRIVATE_EXPIRES_AT?:string;IDX_BETA_EXPIRES_AT?:string;ACE_PUBLIC_BETA_EXPIRES_AT?:string;IDX_SHOWING_QA_DELIVERY?:string;LOFTY_API_KEY?:string};
+export type PrivateEnv={VERCEL_ENV?:string;IDX_LIVE_ENABLED?:string;IDX_HOSTING_CONFIRMED?:string;IDX_PRIVATE_PREVIEW_ENABLED?:string;IDX_PREVIEW_PASSWORD?:string;IDX_PRIVATE_EXPIRES_AT?:string;IDX_BETA_EXPIRES_AT?:string;ACE_PUBLIC_BETA_EXPIRES_AT?:string;IDX_SHOWING_QA_DELIVERY?:string;LOFTY_API_KEY?:string;ACE_PUBLIC_LIVE_ENABLED?:string;ACE_PUBLIC_REQUESTS_ENABLED?:string;ACE_PUBLIC_SESSION_SECRET?:string};
 const hmac=(s:string,m:string)=>createHmac("sha256",s).update(m).digest("base64url");
 const same=(a:string,b:string)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y)};
 export function privateAceActive(origin:string,host:string,env:PrivateEnv,now:number){
@@ -63,10 +63,28 @@ export function redeemBetaInvitation(grant:string,origin:string,host:string,env:
  const [exp,nonce]=grant.split(".");
  return BETA_ACE_COOKIE+"="+exp+"."+nonce+"."+hmac(env.IDX_PREVIEW_PASSWORD!,"adt-ace-beta-cookie:"+exp+"."+nonce)+"; Path=/ask-ace; Secure; HttpOnly; SameSite=Strict; Max-Age="+Math.floor((Number(exp)-now)/1000);
 }
+// Production public conversation capability. Independent from the owner QA
+// and invited beta tokens. It grants conversation only; the request endpoint
+// requires its own reviewed consent and durable receipt.
+export const PUBLIC_LIVE_ACE_COOKIE="adt_ace_live";
+const LIVE_DAY=24*60*60*1000;
+export function publicLiveAceActive(origin:string,host:string,env:PrivateEnv){
+ return env.VERCEL_ENV==="production"&&env.IDX_LIVE_ENABLED==="1"&&env.IDX_HOSTING_CONFIRMED==="1"&&env.ACE_PUBLIC_LIVE_ENABLED==="1"&&env.ACE_PUBLIC_REQUESTS_ENABLED==="1"&&origin===BROKER_ORIGIN&&host==="www.adtrealtyaz.com"&&(env.ACE_PUBLIC_SESSION_SECRET||"").length>=32;
+}
+export function authorizedPublicLiveCookie(cookie:string,origin:string,host:string,env:PrivateEnv,now:number){
+ if(!publicLiveAceActive(origin,host,env))return false;
+ const [exp,nonce,sig,...rest]=String(cookie||"").split(".");const n=Number(exp);
+ return !rest.length&&/^\d{13}$/.test(exp)&&/^[a-f0-9]{32}$/.test(nonce||"")&&!!sig&&n>now&&n<=now+LIVE_DAY&&n%LIVE_DAY===0&&same(sig,hmac(env.ACE_PUBLIC_SESSION_SECRET!,"adt-ace-live-cookie:"+exp+"."+nonce));
+}
+export function publicLiveAceCookie(origin:string,host:string,env:PrivateEnv,now:number,clientKey:string){
+ if(!publicLiveAceActive(origin,host,env))return null;
+ const end=(Math.floor(now/LIVE_DAY)+1)*LIVE_DAY,nonce=createHmac("sha256",env.ACE_PUBLIC_SESSION_SECRET!).update("adt-ace-live-network:"+end+":"+String(clientKey||"unknown").slice(0,120)).digest("hex").slice(0,32),body=end+"."+nonce;
+ return PUBLIC_LIVE_ACE_COOKIE+"="+body+"."+hmac(env.ACE_PUBLIC_SESSION_SECRET!,"adt-ace-live-cookie:"+body)+"; Path=/ask-ace; Secure; HttpOnly; SameSite=Strict; Max-Age="+Math.max(1,Math.floor((end-now)/1000));
+}
 // Keep owner authorization separate for every submission endpoint.
 export function conversationalAceCookie(req:{cookies:{get:(key:string)=>{value:string}|undefined},nextUrl:{origin:string},headers:{get:(key:string)=>string|null}},env:PrivateEnv,now:number){
  const origin=req.nextUrl.origin,host=req.headers.get("host")||"";
  const owner=req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"";
  const beta=req.cookies.get(BETA_ACE_COOKIE)?.value||"";
- return authorizedAceCookie(owner,origin,host,env,now)||authorizedBetaCookie(beta,origin,host,env,now);
+ return authorizedAceCookie(owner,origin,host,env,now)||authorizedBetaCookie(beta,origin,host,env,now)||authorizedPublicLiveCookie(req.cookies.get(PUBLIC_LIVE_ACE_COOKIE)?.value||"",origin,host,env,now);
 }

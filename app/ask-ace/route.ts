@@ -1,5 +1,5 @@
 // Proposed app/ask-ace/route.ts. This candidate is not deployed.
-import {publicBetaPreviewCookie,betaAceActive,authorizedBetaCookie,redeemBetaInvitation,BETA_ACE_COOKIE,OWNER_ACE_MAX_MS,type PrivateEnv} from "../../lib/idx-showing-auth";
+import {PUBLIC_LIVE_ACE_COOKIE,publicLiveAceCookie,publicBetaPreviewCookie,betaAceActive,authorizedBetaCookie,redeemBetaInvitation,BETA_ACE_COOKIE,OWNER_ACE_MAX_MS,type PrivateEnv} from "../../lib/idx-showing-auth";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { allowedIdxHost } from "../../lib/spark-idx";
@@ -35,12 +35,17 @@ export async function GET(req:NextRequest){
  if(invite!==null){
   const cookie=invite.length<=180?redeemBetaInvitation(invite,req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now()):null;
   if(!cookie)return response("Beta invitation invalid or expired.",403);
-  return new Response(null,{status:303,headers:{...headersForPage,Location:PATH+"?v=55-faq2","Set-Cookie":cookie}});
+  return new Response(null,{status:303,headers:{...headersForPage,Location:PATH+"?v=55-faq2"+(process.env.ACE_PUBLIC_LIVE_ENABLED==="1"?"&beta=1":""),"Set-Cookie":cookie}});
  }
  const qa=active(req)&&authorized(req);
  const beta=!qa&&authorizedBetaCookie(req.cookies.get(BETA_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
  if(req.nextUrl.searchParams.get("qa")==="1"&&!qa&&active(req))return response(login(),200);
  if(fullAceActive(req)){
+  if(process.env.ACE_PUBLIC_LIVE_ENABLED==="1"&&!qa&&(!beta||req.nextUrl.searchParams.get("beta")!=="1")){
+   const key=(req.headers.get("x-vercel-forwarded-for")||req.headers.get("x-forwarded-for")||"unknown").split(",")[0].trim();
+   const live=publicLiveAceCookie(req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now(),key);
+   if(live){const page=renderFullAce(req,false,false,false,true);page.headers.append("Set-Cookie",live);page.headers.append("Set-Cookie",BETA_ACE_COOKIE+"=; Path=/ask-ace; Secure; HttpOnly; SameSite=Strict; Max-Age=0");if(req.cookies.get(COOKIE)?.value)page.headers.append("Set-Cookie",COOKIE+"=; Path=/ask-ace; Secure; HttpOnly; SameSite=Strict; Max-Age=0");return page;}
+  }
   // Mike-authorized limited public preview: no URL credential or redirect,
   // no owner capability, no real request delivery. Server cap remains.
   if(!qa&&!beta){

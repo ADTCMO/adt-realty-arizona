@@ -1928,7 +1928,7 @@ async function askUnified(t){
    unifiedConversation.pending='none';
   }
   // A model answer is education, not consent to start/reopen a funnel.
-  if(a.action==='answer'&&sellerLookup.stage==='cmaOffer'&&a.pending!=='cma'){sellerLookup.stage=null;sellerLookup.cmaDisposition='declined';}
+  if(a.action==='answer'&&sellerLookup.stage==='cmaOffer'&&a.pending!=='cma'){sellerLookup.stage=null;sellerLookup.cmaDisposition='held';}
   if(a.action==='human'||(!/\b(?:no request|nothing|not|hasn.t|haven.t)\b.{0,35}\b(?:sent|submitted|booked)\b/i.test(a.reply)&&/\b(?:an? |our |the )?agent (?:will|is going to) (?:reach out|contact|call|email|text|get in touch|be in touch)|\b(?:i(?:'ll| will) (?:arrange|send|submit|pass along|note your interest)|request (?:has been|was|is) (?:sent|submitted))\b/i.test(a.reply))){unifiedConversation.pending='none';sellerTurn(t);sellerReply(AGENT_UNSENT,{render:box=>publicContactCard(box)});rememberUnifiedTurn(t,AGENT_UNSENT);return true;}
   sellerTurn(t);sellerReply(a.reply,{...(a.source?{source:{label:a.source.label||'Source',url:a.source.url}}:{}),voiceTicket:a.voiceTicket});rememberUnifiedTurn(t,a.reply);
   return true;
@@ -2004,7 +2004,7 @@ function ownerSellerValueChoice(raw){
 function ownerSellerOpening(t){
  if(!unifiedMode||!widgetMode||sellerConsentHold(t)||sellerBuyerPivot(t)||explicitOwnerValuation(t)||wantsCmaRequest(t))return false;
  const clean=String(t).trim().replace(/[’‘]/g,"'").replace(/^(?:(?:yeah|yes|yep|well|uh|um|actually|okay|ok|maybe)[,. ]+)+/i,'');
- if(!/^(?:(?:i|we)(?:'m|'re|'d| am| are| would)?\s+)?(?:(?:thinking (?:of|about)|considering|looking to|looking at|planning to|want to|need to|like to|ready to|going to|gonna)\s+)?sell(?:ing)?\s+(?:a|my|our|the)\s+(?:home|house|property)[.!?, ]*$/i.test(clean))return false;
+ if(!/^(?:(?:i|we)(?:'m|'re|'d| am| are| would)?\s+)?(?:(?:thinking (?:of|about)|considering|looking to|looking at|looking about|planning to|want to|need to|like to|ready to|going to|gonna)\s+)?sell(?:ing)?\s+(?:a|my|our|the)\s+(?:home|house|property)[.!?, ]*$/i.test(clean))return false;
  delete state.pendingMonthlyTarget;if(state.paymentPlan)state.paymentPlan.active=false;sellerBrainPause('seller');sellerLookup.known=true;sellerLookup.brainGoal='seller';
  const remembered=rememberSellerContext(clean,sellerLookup);sellerLookup.intent=remembered.intent;sellerLookup.timeline=remembered.timeline;if(/\b(?:my|our) (?:home|house|property)\b/i.test(clean))sellerLookup.propertyRole='owner';
  resetOwnerShowing();spokenBudgetDraft=null;spokenBudgetRetry=false;state.idxPendingSearch=null;unifiedConversation={...unifiedConversation,goal:'seller',pending:'none'};
@@ -2591,6 +2591,30 @@ function presetOpening(t){
  }else return false;
  sellerTurn(t);sellerReply(reply,replyOpts);dialogue.push({role:'user',content:t},{role:'assistant',content:reply});dialogue=dialogue.slice(-10);return true;
 }
+// A local CMA offer is authoritative: a generic model answer must never
+// convert a genuine acceptance or unrelated topic into a report refusal.
+function ownerCmaRequestTurn(raw){
+ if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||busy||ownerShowingActive)return false;
+ const t=String(raw||'').trim().replace(/[’‘]/g,"'"),stage=sellerLookup.stage,decision=sellerCmaOfferDecision(t);
+ const offer=stage==='cmaOffer'&&decision==='accept'&&!ownerSellerBuyerPivot(t)&&!/[?]$/.test(t);
+ const explicit=/\b(?:i|we)\s+(?:(?:would|'d)\s+like|want|need)\s+(?:(?:you\s+to|to)\s+)?(?:(?:send|email|prepare|make|build|get|do|provide)\s+(?:me|us)?\s*)?(?:a|the|my|our)?\s*(?:cma|market analysis|comparative market analysis)\b/i.test(t)||/^(?:please\s+)?(?:send|email|prepare|make|do)\s+(?:me\s+)?(?:a|the|my|our)?\s*(?:cma|market analysis)\b/i.test(t);
+ if(!offer&&(!explicit||decision==='decline'||/[?]$/.test(t)||ownerSellerBuyerPivot(t)))return false;
+ if(!offer&&/^(?:what|why|how|when|where|if|would a|can a)\b/i.test(t))return false;
+ if(/\b(?:new|another|different|other) (?:home|house|property|address)\b/i.test(t)||parseSellerAddress(t))return false;
+ if(!offer&&/\b(?:another agent|another realtor|my agent)\b/i.test(t)&&!/\b(?:send me|prepare me|make me)\b/i.test(t))return false;
+ if(sellerLookup.represented===true||state.activeListingAdvice?.active){sellerTurn(raw);sellerReply('Since you already have a listing agent, please ask them to prepare or review your market analysis. No request was submitted.');return true;}
+ if(!offer&&stage&&!/^cma(?:Offer|Systems|Upgrades|Timeline|Name|Email|Review|Address)$/.test(stage))return false;
+ if(sellerLookup.cmaDisposition==='saved'&&!/\b(?:new|another|different property)\b/i.test(t)){sellerTurn(raw);sellerReply('Your market analysis request is already recorded. Delivery has not been confirmed. I won’t send a duplicate.');return true;}
+ if(!offer&&stage==='cmaAddress'){sellerTurn(raw);sellerReply('What is the property’s street address, city and state?');return true;}
+ sellerTurn(raw);state.journeyOffer=null;state.loanOfficerOffer=false;unifiedConversation={...unifiedConversation,goal:'seller',pending:'none'};sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerLookup.cmaDisposition='requested';
+ if(stage==='cmaName'){requestCmaName();return true;}if(stage==='cmaEmail'){askCmaName();return true;}if(stage==='cmaReview'){showCmaReview();return true;}
+ if(stage==='cmaUpgrades'){sellerReply('What other improvements have you made to the home?');return true;}
+ if(stage==='cmaTimeline'){askCmaTimelineOrName();return true;}
+ if(!sellerLookup.address){sellerLookup.stage='cmaAddress';sellerLookup.pendingAddress='';sellerLookup.partial='';sellerLookup.cmaAddressConflict='';sellerReply('What is the property’s street address, city and state?');return true;}
+ if(stage!=='cmaSystems')sellerLookup.cma=null;
+ if(sellerLookup.status!=='success'&&!offer&&!stage){confirmOwnerCmaAddress(sellerLookup.address);return true;}
+ askCmaSystems();return true;
+}
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  let t=String(raw||'').trim();if(!t)return;const firstVisitor=!hasVisitorTurn;hasVisitorTurn=true;if(widgetMode)widgetWelcomePlayed=true;++propertyMemoryTurn;
  if(firstVisitor&&presetSpeechPending&&presetOpening(t))return;
@@ -2600,6 +2624,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  if(ownerRepresentationSafety(t,representationChanges)){state.journeyOffer=null;state.loanOfficerOffer=false;return;}
  if(ownerReviewSafety(t)){state.journeyOffer=null;state.loanOfficerOffer=false;return;}
  if(ownerFaqTurn(t))return;
+ if(ownerCmaRequestTurn(t))return;
  if(routeAgentContact(t))return;
  if(routeCommunityHeroes(t))return;
  const lenderChoice=lenderChoiceDetails(t);if(loanOfficerTurn(t,lenderChoice))return;

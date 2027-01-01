@@ -28,6 +28,15 @@ const layout=(body:string)=>'<!doctype html><html lang="en"><head><meta charset=
 const login=(invalid=false)=>layout('<div class="login"><h2>Private Ask ACE preview</h2><p>Use your existing private IDX test access code. Public home search does not require a code.</p>'+(invalid?"<p>Incorrect or expired code.</p>":"")+'<form action="'+PATH+'" method="post"><label for="password">Private preview access code</label><input type="password" required id="password" name="password" autocomplete="current-password"><button>Open private ACE test</button></form></div>');
 export async function GET(req:NextRequest){
  if(!publicActive(req))return response("Not found",404);
+ // Signed tester link can redeem directly on navigation, without depending
+ // on a browser retaining a URL fragment or running cached public scripts.
+ // The capability is beta-only, expiring, and stripped before the page loads.
+ const invite=req.nextUrl.searchParams.get("invite");
+ if(invite!==null){
+  const cookie=invite.length<=180?redeemBetaInvitation(invite,req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now()):null;
+  if(!cookie)return response("Beta invitation invalid or expired.",403);
+  return new Response(null,{status:303,headers:{...headersForPage,Location:PATH+"?v=55-faq2","Set-Cookie":cookie}});
+ }
  const qa=active(req)&&authorized(req);
  const beta=!qa&&authorizedBetaCookie(req.cookies.get(BETA_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
  if(req.nextUrl.searchParams.get("qa")==="1"&&!qa&&active(req))return response(login(),200);

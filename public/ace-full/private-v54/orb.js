@@ -48,15 +48,15 @@ function observeFirstAnswer(doc){
  firstTurnObserver?.disconnect();const convo=doc?.getElementById('conversation');if(!convo)return;
  firstTurnObserver=new MutationObserver(firstAnswerReady);firstTurnObserver.observe(convo,{subtree:true,childList:true,characterData:true});firstAnswerReady();
 }
-function begin(prompt='',voice=false){
+function begin(prompt='',voice=false,preset=false){
  rememberWelcome();stopGreeting();
  if(mobileFirstTurn()){if(!voice&&firstTurnStaged){const ctl=frame.contentDocument?.getElementById('handsFree');if(ctl?.getAttribute?.('aria-pressed')==='true')ctl.click();}stageFirstTurn();welcomeOrb.dataset.state=voice?'ready':'thinking';tap.textContent=voice?'Opening microphone…':'Thinking…';observeFirstAnswer(frame.contentDocument);}
  else showChat();
  if(testerQa){attempt=0;if(voice)status.textContent='Opening microphone…';}
- pending={prompt,voice};forward()
+ pending={prompt,voice,preset};forward()
 }
 function greetAndTalk(){
- if(firstTurnStaged){if(pending?.voice){pending=null;welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';return;}const ctl=frame.contentDocument?.getElementById('handsFree');if(ctl)ctl.click();else begin('',true);return;}
+ if(firstTurnStaged){if(pending?.preset)return;if(pending?.voice){pending=null;welcomeOrb.dataset.state='ready';tap.textContent='Tap here to talk to ACE';return;}const ctl=frame.contentDocument?.getElementById('handsFree');if(ctl)ctl.click();else begin('',true);return;}
  if(greetingActive){stopGreeting();begin('',true);return}
  if(greetingPlayed&&(!ownerGoogleVoice||welcomePlayedThisPage)){begin('',true);return}
  const returning=ownerGoogleVoice&&greetingPlayed;welcomePlayedThisPage=true;rememberWelcome();greetingActive=true;const epoch=++greetingEpoch;sendEvent('ace-widget-greeting-start');
@@ -132,6 +132,7 @@ function forward(){
  const p=pending;pending=null;attempt=0;
  if(p.faqId){if(faqOpen){sendEvent('ace-widget-faq-open');sendEvent('ace-widget-faq',{id:p.faqId});}return;}
  if(p.voice){sendEvent('ace-widget-start-voice',{skipGreeting:true});return}
+ if(p.preset&&testerQa){sendEvent('ace-widget-preset',{prompt:p.prompt});return;}
  const input=doc.getElementById('prompt');input.value=p.prompt;doc.getElementById('composer').requestSubmit();if(!firstTurnStaged)input.focus();
 }
 const ownerVoiceStatus=(text)=>{
@@ -155,7 +156,7 @@ function monitor(){
 }
 frame.addEventListener('load',monitor);$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
 $('orbVoice').onclick=greetAndTalk;$('startVoice').onclick=greetAndTalk;$('chatVoice').onclick=()=>frame.contentDocument?.getElementById('handsFree')?.click();
-document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>begin(b.dataset.prompt));
+document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>begin(b.dataset.prompt,false,true));
 function reset(){if(faqOpen)closeFaq();if(firstTurnStaged)clearFirstTurnStage();if(testerQa&&$('aceCopyReview')?.open)$('aceCopyReview').close();++ownerShowingFillSequence;ownerShowingSelection=null;ownerShowingFormKey='';ownerShowingNear=null;$('mobileExpandChat').checked=false;workspace.classList.remove('copy-review');stopGreeting();pending=null;if(testerQa){attempt=0;frameReady=false;observer?.disconnect();}sendEvent('ace-widget-close');frame.src='/ask-ace/full/chat?widget=1&session='+Date.now();$('homesFrame').removeAttribute('src');results.hidden=true;workspace.classList.remove('has-results');document.body.classList.remove('results-active');workspace.hidden=true;welcome.hidden=false;$('reset').hidden=true;document.body.classList.remove('active');$('firstQuestion').value='';window.scrollTo({top:0,behavior:'instant'})}
 $('reset').onclick=$('returnWelcome').onclick=reset;
 // In private tests, keep transcript review and clipboard activation in the

@@ -146,11 +146,30 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
    // Create once, then reconcile using the exact normalized identity. A
    // new CRM record may take several seconds to appear in search. Never
    // retry the create mutation; only bounded read-only recovery.
-   phase='create';try{leadId=await crm.create(f,note);}catch{}
-   if(!leadId){for(const delay of [0,500,1500,3000]){if(delay)await new Promise(r=>setTimeout(r,delay));const recovered=await crm.find(identity,channel);if(recovered.length>1)throw Error('Ambiguous recovery');if(recovered.length===1){if(!sameLead(recovered[0],f))throw Error('Identity mismatch');leadId=recovered[0].id;break;}}if(!leadId)throw Error('Unknown create');}
+   phase='create';try{await crm.create(f,note);}catch{}
+   // The create response may contain a leadUserId, an acknowledgement id,
+   // or a record whose detail endpoint is not indexed yet. Reconcile by the
+   // exact contact identity even when the POST returned a plausible number.
+   // This is read-only recovery: never issue a second create mutation.
+   phase='reconcile_created_identity';
+   for(const delay of [0,500,1500,3000]){
+    if(delay)await new Promise(r=>setTimeout(r,delay));
+    const recovered=await crm.find(identity,channel);
+    if(!Array.isArray(recovered)||recovered.length>1)throw Error('Ambiguous recovery');
+    if(recovered.length===1){if(!sameLead(recovered[0],f))throw Error('Identity mismatch');leadId=recovered[0].id;break;}
+   }
+   if(!leadId)throw Error('Unknown create');
   }
-  phase='detail';const actual=await crm.detail(leadId);
-  if(!sameLead(actual,f,leadId)||found.length===0&&(sid(actual.record.ownershipId)!==OWNER||sid(actual.record.assignedUserId)!==OWNER))throw Error("Identity or new owner mismatch");
+  phase='detail';let actual:Lead|undefined;
+  for(const delay of [0,500,1500,3000]){
+   if(delay)await new Promise(r=>setTimeout(r,delay));
+   let candidate:Lead|undefined;try{candidate=await crm.detail(leadId);}catch{}
+   if(!candidate)continue;
+   if(!sameLead(candidate,f,leadId))throw Error("Identity mismatch");
+   if(found.length===0&&(sid(candidate.record.ownershipId)!==OWNER||sid(candidate.record.assignedUserId)!==OWNER))continue;
+   actual=candidate;break;
+  }
+  if(!actual)throw Error("Identity or new owner not independently verified");
   verifiedLeadId=leadId;phase='note_read';
   // Existing assignment, phone, subscriptions, and permissions are untouched.
   for(const content of [note,...conversationNotes(f,id)]){

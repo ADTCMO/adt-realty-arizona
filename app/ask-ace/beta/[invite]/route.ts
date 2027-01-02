@@ -9,6 +9,7 @@ export const dynamic="force-dynamic";
 const denied=(status:number)=>new Response("Beta invitation invalid or expired.",{status,headers:{"Cache-Control":"private, no-store, max-age=0","X-Robots-Tag":"noindex, nofollow, noarchive","Referrer-Policy":"no-referrer","Content-Type":"text/plain; charset=utf-8"}});
 export async function GET(req:NextRequest,context:{params:Promise<{invite:string}>}){
  if(!fullActive(req))return denied(404);
+ if(process.env.ACE_PUBLIC_LIVE_ENABLED==="1"&&process.env.ACE_PUBLIC_REQUESTS_ENABLED==="1")return new Response(null,{status:303,headers:{"Cache-Control":"private, no-store, max-age=0","Referrer-Policy":"no-referrer",Location:"/ask-ace"}});
  const {invite}=await context.params;
  if(typeof invite!=="string"||invite.length>180)return denied(403);
  const cookie=redeemBetaInvitation(invite,req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());

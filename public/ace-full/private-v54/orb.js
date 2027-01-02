@@ -183,6 +183,7 @@ const ownerVoiceStatus=(text)=>{
  if(/^Listening(?: now|\u2026|\.{3})/i.test(text))return ["listening","Listening…"];
  if(/^(?:Starting|Opening) microphone/i.test(text)||/^Still listening/i.test(text))return ["ready","Opening microphone…"];
  if(/(?:private voice test limit is reached|voice limit is reached|voice test limit reached)/i.test(text))return ["ready",productionLive?"Voice limit reached — type instead.":"Voice test limit reached — type instead."];
+ if(/voice capacity is temporarily busy/i.test(text))return ["ready","Voice temporarily busy — type or retry later."];
  if(/voice access unavailable/i.test(text))return ["ready","Voice access unavailable — type instead."];
  if(/voice service unavailable/i.test(text))return ["ready","Voice service unavailable — tap to retry or type."];
  if(/voice playback blocked/i.test(text))return ["ready","Browser blocked audio — tap to retry or type."];

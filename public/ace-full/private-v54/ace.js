@@ -2463,15 +2463,15 @@ function buyerListingPriceIntent(t){
 }
 // Separate buyer CMA intake; never overwrite the visitor's own-home valuation.
 function buyerCmaReview(d){
- d.stage='review';reviewConversation(d);window.parent.postMessage({type:'ace-widget-measurement',event:'request_reviewed'},location.origin);const revision=d.reviewRevision=(d.reviewRevision||0)+1;
- const current=()=>state.buyerCmaDraft===d&&d.stage==='review'&&d.reviewRevision===revision&&!busy;
+ d.stage='review';d.consentPaused=false;reviewConversation(d);window.parent.postMessage({type:'ace-widget-measurement',event:'request_reviewed'},location.origin);const revision=d.reviewRevision=(d.reviewRevision||0)+1;
+ const current=()=>state.buyerCmaDraft===d&&d.stage==='review'&&!d.consentPaused&&d.reviewRevision===revision&&!busy;
  sellerReply('Your comparable-sales report request is ready. Please review the property, name and email. Should I send it to ADT Realty?',{render:box=>{
   const card=elem('div','data-card');card.append(elem('strong','','Buyer CMA · request review'),elem('p','fine','Property: '+d.address),elem('p','fine','Name: '+d.name),elem('p','fine','Email: '+d.email),elem('p','fine','We will prepare a preliminary comparable-sales report for your chosen property. This is not an appraisal or confirmed valuation. By submitting, you permit ADT Realty to email you about this request only.'));
   conversationReviewCard(card,d);const buttons=elem('div','actions');action(buttons,'Submit buyer CMA request',()=>{if(current())void submitBuyerCma(d);});action(buttons,'Cancel',()=>{if(current()){state.buyerCmaDraft=null;sellerReply('No problem. We can keep exploring homes.');}});card.append(buttons);box.append(card);
  }});
 }
 async function submitBuyerCma(d){
- if(state.buyerCmaDraft!==d||d.stage!=='review'||busy)return;
+ if(state.buyerCmaDraft!==d||d.stage!=='review'||d.consentPaused||busy)return;
  if(buyerProfile.represented===true){state.buyerCmaDraft=null;sellerReply('Please work with your existing agent for this price review.');return;}
  d.stage='sending';sellerWaiting(true);
  const fields={name:d.name,email:d.email,contact:'email',representation:buyerProfile.represented===false?'unrepresented':'unsure',address:d.address,cmaPurpose:'buyer',message:'Buying a home — requested comparable-sales report to evaluate the asking price; not a seller inquiry.',...reviewedConversationFields(d)};
@@ -2491,7 +2491,16 @@ async function routeBuyerCmaDraft(raw){
  const d=state.buyerCmaDraft;if(!d||!globalThis.ACE_PRODUCTION_LIVE||!unifiedMode||!widgetMode)return false;
  const t=String(raw||'').trim(),idx=globalThis.ACE_IDX_LINK;
  if(d.stage==='sending'||d.stage==='status_pending'){sellerTurn(t);sellerReply('The earlier market analysis request status is not confirmed. Please don’t submit another copy.');return true;}
- if(/^(?:no thanks|no thank you|cancel(?: it| the request)?|never mind|not now|stop|i changed my mind)[.! ]*$/i.test(t)||(d.stage==='review'&&idx.ownerSearchDecline(t))){state.buyerCmaDraft=null;sellerTurn(t);sellerReply('No problem. We can keep exploring homes.');return true;}
+ const normalized=t.replace(/[’‘]/g,"'");
+ const refuse=/^(?:(?:please|no|actually|wait)[,. ]+)*(?:don't|do not|never) (?:send|submit|email|contact)(?: please)?[.!? ]*$/i.test(normalized)||/\b(?:don't|do not|never|rather not|no)\s+(?:(?:want to|want you to|please)\s+)?(?:send|submit|email|deliver|contact)\s*(?:it|that|this|anything|me|us|the (?:request|report|market analysis|cma)|my (?:request|report|details|information))\b/i.test(normalized)||/\b(?:no (?:contact|email|calls)|i (?:don't|do not) want (?:a|the) (?:report|cma|market analysis))\b/i.test(normalized);
+ if(refuse||/^(?:no thanks|no thank you|cancel(?: it| the request)?|never mind|not now|stop|i changed my mind)[.! ]*$/i.test(t)||(d.stage==='review'&&idx.ownerSearchDecline(t))){d.reviewRevision=(d.reviewRevision||0)+1;state.buyerCmaDraft=null;sellerTurn(t);sellerReply('No problem. I’ve cancelled the request. We can keep exploring homes.');return true;}
+ if(d.stage==='review'){
+  const hold=/\b(?:wait|hold on|hang on|give me (?:a minute|a second)|not ready|need to|let me|have to|want to)\b.{0,40}\b(?:think|talk|ask|check|consult|decide|review|wait)\b|^(?:wait|hold on|hang on|not ready|give me a minute|let me think)[.! ]*$/i.test(normalized);
+  const rereview=/^(?:please )?(?:confirm|review|repeat|show me)\b.{0,55}\b(?:request|cma|market analysis|report|details)\b/i.test(normalized);
+  if(hold){d.consentPaused=true;d.reviewRevision=(d.reviewRevision||0)+1;sellerTurn(t);sellerReply('Take your time. If you want to continue later, ask me to review the request again.');return true;}
+  if(rereview){sellerTurn(t);buyerCmaReview(d);return true;}
+  if(d.consentPaused&&ownerShowingReviewApproval(t)){sellerTurn(t);sellerReply('Please ask me to review the request again before submitting.');return true;}
+ }
  if(buyerProfile.represented===true){state.buyerCmaDraft=null;sellerTurn(t);sellerReply('Since you already have an agent, please ask them to prepare or review the comparable sales.');return true;}
  if(d.stage==='address'){
   const a=parseSellerAddress(t)||parseSellerAddress(t+', Arizona')||parseSellerAddress((d.reference||'')+', '+t+', Arizona');
@@ -2514,6 +2523,7 @@ async function routeBuyerCmaDraft(raw){
  // An actual new topic cancels the unfinished request rather than converting
  // it into someone's name or later treating an unrelated yes as approval.
  if(/\b(?:show|search|find|look at|switch topics?|change subjects?|mortgage|buyer.broker|other homes|showing|appointment|sell my home)\b/i.test(t)||/^(?:what|why|how|can|could|would|do|does|is|are|should)\b/i.test(t)){state.buyerCmaDraft=null;return false;}
+ if(d.stage==='review'){d.consentPaused=true;d.reviewRevision=(d.reviewRevision||0)+1;sellerTurn(t);sellerReply('We can hold the request here. If you want to continue, ask me to review it again.');return true;}
  sellerTurn(t);sellerReply(d.stage==='address'?'What is the full property address and Arizona city?':d.stage==='representation'?'Are you already working with another agent?':d.stage==='email'?'What email address should we use for your report?':d.stage==='name'?'What name should I put on the request?':'Please review the request and confirm if you want to submit it.');return true;
 }
 async function routeBuyerListingConversation(raw){
@@ -3582,7 +3592,7 @@ function spokenBudgetPause(text,base){
  if(/^oh[,. ]+no[.!?, ]*$/i.test(text))return Math.max(base,5000);
  // A short affirmative at a send-review is often followed by a correction
  // ("sure ... but don't email it"). Give that consent-sensitive turn more time.
- if(sellerLookup.stage==='cmaReview'||typeof ownerShowingDraft!=='undefined'&&ownerShowingDraft.stage==='review')return Math.max(base,4500);
+ if(sellerLookup.stage==='cmaReview'||typeof ownerShowingDraft!=='undefined'&&ownerShowingDraft.stage==='review'||globalThis.ACE_PRODUCTION_LIVE&&state.buyerCmaDraft?.stage==='review')return Math.max(base,4500);
  if(/^(?:actually|well|um|uh|ah|hang on|hold on|wait|so|yeah|no)[.!?, ]*$/i.test(text)&&!/^(?:yeah|no)[.!?, ]*$/i.test(text)||/\b(?:actually|well|um|uh|and|with|between|from|to|or|but|like|looking for|looking to|looking at|thinking about|the one on|the home on|can|could|i want to|because|if|can we take|going to be|what if the (?:buyer|seller)|the one that i liked|with (?:a|an|the)|and (?:a|an|the)|at (?:a|an|the))\s*$/i.test(text))return Math.max(base,4000);
  if(/\b(?:the one on|the home on|the house on|the property on)\b/i.test(text)&&!/\b(?:showing|schedule|tour|see it|visit|view it)\b/i.test(text))return Math.max(base,3200);
  if(typeof ownerShowingActive!=='undefined'&&ownerShowingActive)return Math.max(base,2800);

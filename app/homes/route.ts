@@ -22,7 +22,7 @@ export async function GET(req:NextRequest){
  
  const search=req.nextUrl.searchParams;
  const embed=search.get("embed")==="ace";const qa=embed&&search.get("qa")==="1";const aceContact=embed&&search.get("aceContact")==="1";
- const render=(body:string,status=200)=>response(embed?body.replace("<body>","<body class=\"aceEmbed\">"):body.replace("</body>",'<script src="/adt-tracking.js?v=4" integrity="sha256-njcLR20XaAGdKl5ScElcFfldKF13CN5aH6ZedDx8Gao=" defer></script></body>'),status,embed?{"Content-Security-Policy":CSP.replace("frame-ancestors 'none'","frame-ancestors 'self'")}:{});
+ const render=(body:string,status=200)=>response(embed?body.replace("<body>","<body class=\"aceEmbed\">"):body.replace("</body>",'<script src="/adt-tracking.js?v=4" integrity="sha256-IJycYz1SQCOKY4F4b/wk0DgUUz0qOA/1unE+/nB2BFQ=" defer></script></body>'),status,embed?{"Content-Security-Policy":CSP.replace("frame-ancestors 'none'","frame-ancestors 'self'")}:{});
  const listing=search.get("listing");
  if(listing){
   const detail=await getSparkIdxDetail(listing,req.headers.get("host")||"");

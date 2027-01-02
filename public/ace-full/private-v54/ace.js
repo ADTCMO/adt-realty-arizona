@@ -3374,8 +3374,12 @@ function stopHandsFree(message='Hands-free conversation off.'){
 }
 // Typing is a valid interruption of an explicitly started owner voice call.
 // Cancel only this turn's capture/playback, not the user's voice-session intent.
+function explicitVoiceStop(value){return /^(?:stop (?:listening|voice|conversation)|end voice|turn off (?:the )?microphone|text only|switch to (?:text|chat))[.! ]*$/i.test(String(value||'').trim());}
 async function submitComposerTurn(){
  const value=q('prompt').value;
+ // Explicit public opt-out must mute both the conversation and outer FAQ,
+ // even when microphone capture was temporarily paused or a reply is pending.
+ if(globalThis.ACE_PRODUCTION_LIVE&&!quietChat&&explicitVoiceStop(value)){q('prompt').value='';selectChildChatMode('chat');return;}
  if(unifiedMode&&handsFree){
   if(!String(value||'').trim()||busy&&!ownerLookupInterruptible())return;
   if(document.hidden){stopHandsFree('Voice paused when you left this tab.');}
@@ -3654,6 +3658,7 @@ function finishHandsFreeTurn(epoch,text,lowConfidence=false){
  text=String(text||'').trim();mirrorFirstQuestion(text);q('prompt').value='';
  if(!text){listenHandsFree(epoch);return;}
  hfUnclearCount=0;
+ if(globalThis.ACE_PRODUCTION_LIVE&&(explicitVoiceStop(text)||/^(?:stop|goodbye|bye)[.! ]*$/i.test(text))){selectChildChatMode('chat');return;}
  if(/^(?:stop(?: listening| conversation)?|end voice|goodbye|bye)[.! ]*$/i.test(text)){stopHandsFree();return;}
  if(typeof sellerCmaQaEnabled!=='undefined'&&sellerCmaQaEnabled){if(ownerIncidentalKind(text)||state.incidentalPause&&voiceAmbiguousConsentOnly(text)){ask(text);return;}if(state.incidentalPause)state.incidentalPause=false;}
  if(routeSpokenBudget(text))return;

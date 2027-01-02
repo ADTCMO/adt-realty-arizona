@@ -90,8 +90,45 @@ function greetAndTalk(){
 const ACEAI_FAQ_LINKS=[{"id":"what","question":"What is AceAI?","answer":"I’m AceAI, your AI-powered real estate concierge provided by ADT Realty Arizona. ACE stands for Ask, Connect, Explore. I’m here to answer questions and help you explore your options without obligation."},{"id":"person","question":"Is AceAI a real person?","answer":"No, I’m artificial intelligence, not a real person or a licensed real estate agent. I’m a tool ADT Realty provides to help you get real estate information."},{"id":"capabilities","question":"What can AceAI do?","answer":"I can help you search for homes and find a starting estimate of your home’s value. I can answer questions about buying, selling or financing, and help you prepare a showing or market analysis request. During this preview, requests are not sent. Think of me as your first stop for real estate information. When you’re ready, you can connect with a real ADT Realty agent."},{"id":"mistakes","question":"Can AceAI make mistakes?","answer":"Yes. I can misunderstand you or give information that is incomplete or inaccurate. Please verify important details with a qualified professional. If something doesn’t sound right, tell me and I’ll do my best to regroup."},{"id":"realtor","question":"Can AceAI replace my Realtor?","answer":"No. I can help you get informed, but I’m not a substitute for a licensed real estate professional. Your agent can provide personalized guidance, representation, negotiation and help throughout a transaction. My job is to help you explore, not replace your agent."},{"id":"limits","question":"What can AceAI not do?","answer":"I can provide general information and estimates, but I can’t give legal advice, approve a loan, guarantee a home’s value, negotiate on your behalf, or confirm an appointment. A licensed agent, lender, appraiser or attorney can help with those matters."},{"id":"showing","question":"Does AceAI confirm my showing appointment?","answer":"No. I can help you prepare a showing request. During this preview, no request is sent and no appointment is booked. Outside the preview, an agent must check availability and confirm the appointment with you."},{"id":"agent","question":"When do I need to talk to an agent?","answer":"You can explore here and ask questions at your own pace. When you’re ready for personalized guidance or to take the next step, a real ADT Realty agent can help. Real estate information without obligation."}];
 if(productionLive){ACEAI_FAQ_LINKS.find(x=>x.id==='capabilities').answer="I can help you search for homes and find a starting estimate of your home’s value. I can answer questions about buying, selling or financing, and help you submit a showing, market analysis, or agent contact request when you choose. Think of me as your first stop for real estate information. When you’re ready, I can connect you with a real ADT Realty agent.";ACEAI_FAQ_LINKS.find(x=>x.id==='showing').answer="No. I can help you prepare and submit a showing request after you review it. An ADT Realty agent must check availability and confirm the appointment with you. A request is not a confirmed appointment.";}
 let faqDialog=null,faqAnswer=null,faqStatus=null,faqButtons=[],faqOpen=false,faqSelected='';
+let faqAudio=null,faqUtterance=null,faqEpoch=0,faqTimer=null,faqRetry=null;
+function stopPublicFaqVoice(){
+ ++faqEpoch;clearTimeout(faqTimer);faqTimer=null;
+ if(faqAudio){const a=faqAudio;faqAudio=null;a.onended=a.onerror=a.onplaying=a.onwaiting=a.onstalled=null;try{a.pause()}catch{}}
+ if(faqUtterance){faqUtterance=null;try{window.speechSynthesis?.cancel()}catch{}}
+ if(faqRetry)faqRetry.hidden=true;
+}
+function playPublicFaq(item,deviceOnly=false){
+ stopPublicFaqVoice();const epoch=faqEpoch;const current=()=>faqOpen&&faqSelected===item.id&&epoch===faqEpoch;
+ let fallbackStarted=false;
+ const label=(v)=>{if(current()&&faqStatus)faqStatus.textContent=v;};
+ const retry=()=>{if(!current())return;label('Voice unavailable. You can read the answer or tap to try the device voice.');if(faqRetry)faqRetry.hidden=false;};
+ const timeout=(fn,ms)=>{clearTimeout(faqTimer);faqTimer=setTimeout(()=>{if(current())fn()},ms)};
+ const fallback=()=>{if(!current()||fallbackStarted)return;fallbackStarted=true;clearTimeout(faqTimer);
+  if(faqAudio){const a=faqAudio;faqAudio=null;a.onended=a.onerror=a.onplaying=a.onwaiting=a.onstalled=null;try{a.pause()}catch{}}
+  if(!window.speechSynthesis||typeof SpeechSynthesisUtterance==='undefined'){retry();return;}
+  try{const u=new SpeechSynthesisUtterance(item.answer.replace(/\bAceAI\b/g,'Ace AI').replace(/\bADT\b/g,'A D T'));faqUtterance=u;u.lang='en-US';
+   const valid=()=>current()&&faqUtterance===u;
+   const v=(speechSynthesis.getVoices?.()||[]).find(v=>v.localService===true&&v.lang?.toLowerCase().startsWith('en-us'));if(v)u.voice=v;
+   u.onstart=()=>{if(valid()){label('Speaking with your device voice…');timeout(retry,Math.max(25000,item.answer.length*160));}};
+   u.onend=()=>{if(valid()){faqUtterance=null;clearTimeout(faqTimer);label('Ready to help');}};
+   u.onerror=()=>{if(valid()){faqUtterance=null;clearTimeout(faqTimer);retry();}};
+   label('Opening your device voice…');timeout(retry,6000);speechSynthesis.speak(u);
+  }catch{retry();}
+ };
+ if(deviceOnly){fallback();return;}
+ // A direct top-level audio play begins during the visitor's actual tap.
+ // Fixed public Q&A never needs the private chat's session or microphone.
+ label('Getting voice ready…');
+ try{const a=new Audio('/ask-ace/full/api/voice?faq='+encodeURIComponent(item.id));faqAudio=a;a.preload='auto';const valid=()=>current()&&faqAudio===a;
+  a.onplaying=()=>{if(valid()){label('Speaking…');timeout(fallback,Math.max(25000,item.answer.length*160));}};
+  a.onwaiting=a.onstalled=()=>{if(valid()){label('Getting voice ready…');timeout(fallback,12000);}};
+  a.onended=()=>{if(valid()){faqAudio=null;clearTimeout(faqTimer);label('Ready to help');}};
+  a.onerror=()=>{if(valid())fallback()};
+  timeout(fallback,12000);Promise.resolve(a.play()).catch(()=>{if(valid())fallback()});
+ }catch{fallback();}
+}
 function closeFaq(){
- if(!faqOpen)return;faqOpen=false;faqSelected='';if(pending?.faqId)pending=null;
+ if(!faqOpen)return;if(productionLive)stopPublicFaqVoice();faqOpen=false;faqSelected='';if(pending?.faqId)pending=null;
  sendEvent('ace-widget-faq-close');if(faqDialog?.open)faqDialog.close();else faqDialog?.removeAttribute?.('open');
  if(firstTurnStaged)firstAnswerReady();
 }
@@ -108,7 +145,7 @@ function beginFaq(id){
  const item=ACEAI_FAQ_LINKS.find(q=>q.id===id);if(!testerQa||!item)return;
  openFaq();faqSelected=id;if(faqAnswer)faqAnswer.textContent=item.answer;if(faqStatus)faqStatus.textContent='Getting voice ready…';
  for(const b of faqButtons)b.setAttribute('aria-pressed',b.dataset.faqId===id?'true':'false');
- attempt=0;pending={faqId:id};forward();
+ if(productionLive){playPublicFaq(item);return;}attempt=0;pending={faqId:id};forward();
 }
 function installFaqDialog(){
  if(!testerQa||!document.createElement||!document.body.append)return;
@@ -121,7 +158,8 @@ function installFaqDialog(){
  const answer=document.createElement('div');faqAnswer=answer;answer.setAttribute('aria-live','polite');answer.style.cssText='margin:10px 0;padding:14px;border-radius:10px;background:#15325a;color:white;font-size:15px;line-height:1.55;';
  const statusLine=document.createElement('p');faqStatus=statusLine;statusLine.setAttribute('aria-live','polite');statusLine.style.cssText='font-size:12px;color:#adc9f2;margin:5px 0 10px;';
  for(const row of ACEAI_FAQ_LINKS){const b=document.createElement('button');b.type='button';b.textContent=row.question;b.dataset.faqId=row.id;b.setAttribute('aria-pressed','false');b.style.cssText='text-align:left;background:#102e5d;color:white;border:1px solid #4978b7;border-radius:8px;padding:11px 12px;font:inherit;font-size:14px;cursor:pointer;';b.onclick=()=>beginFaq(row.id);faqButtons.push(b);list.append(b);}
- d.append(header,intro,answer,statusLine,list);d.addEventListener('cancel',e=>{e.preventDefault();closeFaq()});d.addEventListener('close',closeFaq);document.body.append(d);
+ const retry=document.createElement('button');faqRetry=retry;retry.type='button';retry.hidden=true;retry.textContent='Play with device voice';retry.style.cssText='margin:0 0 10px;padding:9px 12px;color:white;background:#163865;border:1px solid #80a6d8;border-radius:9px;font:inherit;';retry.onclick=()=>{const item=ACEAI_FAQ_LINKS.find(q=>q.id===faqSelected);if(item)playPublicFaq(item,true);};
+ d.append(header,intro,answer,statusLine,retry,list);d.addEventListener('cancel',e=>{e.preventDefault();closeFaq()});d.addEventListener('close',closeFaq);document.body.append(d);
 }
 function addFaqPanel(root,anchor=null){
  if(!testerQa||!root||!document.createElement||!root.append)return;
@@ -155,7 +193,7 @@ const ownerVoiceStatus=(text)=>{
 };
 function monitor(){
  observer?.disconnect();const doc=frame.contentDocument,el=doc?.getElementById('voiceStatus');if(!el)return;frameReady=true;
- const update=()=>{const text=el.textContent||'';if(testerQa){const [st,label]=ownerVoiceStatus(text);orb.dataset.state=st;status.textContent=label;if(faqOpen&&faqSelected&&faqStatus)faqStatus.textContent=label;if(firstTurnStaged){welcomeOrb.dataset.state=st;tap.textContent=st==='ready'&&label==='Ready to help'?'Tap here to talk to ACE':label;const draft=doc.getElementById('prompt')?.value;if(st==='listening'&&draft)syncFirstQuestion(draft);firstAnswerReady();}$('chatVoice').setAttribute?.('aria-label',st==='speaking'||/^ACE is (?:preparing|buffering)/i.test(text)?'Interrupt ACE':'Start or stop ACE voice');return;}const st=/thinking|preparing/i.test(text)?'thinking':/listening|microphone/i.test(text)&&!/blocked|paused/i.test(text)?'listening':/speaking|welcoming/i.test(text)?'speaking':'ready';orb.dataset.state=st;status.textContent=st==='thinking'?'Thinking…':st==='listening'?'Listening…':st==='speaking'?'Speaking…':'Ready to help'};
+ const update=()=>{const text=el.textContent||'';if(testerQa){const [st,label]=ownerVoiceStatus(text);orb.dataset.state=st;status.textContent=label;if(!productionLive&&faqOpen&&faqSelected&&faqStatus)faqStatus.textContent=label;if(firstTurnStaged){welcomeOrb.dataset.state=st;tap.textContent=st==='ready'&&label==='Ready to help'?'Tap here to talk to ACE':label;const draft=doc.getElementById('prompt')?.value;if(st==='listening'&&draft)syncFirstQuestion(draft);firstAnswerReady();}$('chatVoice').setAttribute?.('aria-label',st==='speaking'||/^ACE is (?:preparing|buffering)/i.test(text)?'Interrupt ACE':'Start or stop ACE voice');return;}const st=/thinking|preparing/i.test(text)?'thinking':/listening|microphone/i.test(text)&&!/blocked|paused/i.test(text)?'listening':/speaking|welcoming/i.test(text)?'speaking':'ready';orb.dataset.state=st;status.textContent=st==='thinking'?'Thinking…':st==='listening'?'Listening…':st==='speaking'?'Speaking…':'Ready to help'};
  observer=new MutationObserver(update);observer.observe(el,{subtree:true,childList:true,characterData:true});observeFirstAnswer(doc);update();forward();
 }
 frame.addEventListener('load',monitor);$('firstQuestion').addEventListener('input',()=>{if(firstTurnStaged)firstTurnManual=true;});$('askForm').addEventListener('submit',e=>{e.preventDefault();const t=$('firstQuestion').value.trim();if(t)begin(t)});
@@ -216,7 +254,7 @@ $('mobileExpandChat').addEventListener('change',()=>{
  }
 });
 
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&greetingActive)stopGreeting()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&greetingActive)stopGreeting();if(document.hidden&&productionLive&&faqOpen){stopPublicFaqVoice();if(faqStatus)faqStatus.textContent='Voice paused. Tap a question to listen again.';}});
 // Owner-only comparison of a user-supplied full street address against
 // the authorized property-card address field. No listing information is returned.
 function normalizeOwnerStreet(raw){

@@ -1,4 +1,4 @@
-// Proposed app/ask-ace/route.ts. This candidate is not deployed.
+// Public Ask ACE entrance, with explicit owner-only QA access.
 import {PUBLIC_LIVE_ACE_COOKIE,publicLiveAceCookie,publicBetaPreviewCookie,betaAceActive,authorizedBetaCookie,redeemBetaInvitation,BETA_ACE_COOKIE,OWNER_ACE_MAX_MS,type PrivateEnv} from "../../lib/idx-showing-auth";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -31,20 +31,25 @@ export async function GET(req:NextRequest){
  // Signed tester link can redeem directly on navigation, without depending
  // on a browser retaining a URL fragment or running cached public scripts.
  // The capability is beta-only, expiring, and stripped before the page loads.
+ const production=process.env.ACE_PUBLIC_LIVE_ENABLED==="1"&&process.env.ACE_PUBLIC_REQUESTS_ENABLED==="1";
  const invite=req.nextUrl.searchParams.get("invite");
  if(invite!==null){
+  // Retired invitation URLs now lead to the real public experience. No preview or owner privileges are granted.
+  if(production)return new Response(null,{status:303,headers:{...headersForPage,Location:PATH}});
   const cookie=invite.length<=180?redeemBetaInvitation(invite,req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now()):null;
   if(!cookie)return response("Beta invitation invalid or expired.",403);
   return new Response(null,{status:303,headers:{...headersForPage,Location:PATH+"?v=55-faq2"+(process.env.ACE_PUBLIC_LIVE_ENABLED==="1"?"&beta=1":""),"Set-Cookie":cookie}});
  }
- const qa=active(req)&&authorized(req);
+ const qaRequested=req.nextUrl.searchParams.get("qa")==="1";
+ const qa=active(req)&&authorized(req)&&(qaRequested||!production);
  const beta=!qa&&authorizedBetaCookie(req.cookies.get(BETA_ACE_COOKIE)?.value||"",req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());
  if(req.nextUrl.searchParams.get("qa")==="1"&&!qa&&active(req))return response(login(),200);
  if(fullAceActive(req)){
-  if(process.env.ACE_PUBLIC_LIVE_ENABLED==="1"&&!qa&&(!beta||req.nextUrl.searchParams.get("beta")!=="1")){
+  if(production&&!qa){
    const key=(req.headers.get("x-vercel-forwarded-for")||req.headers.get("x-forwarded-for")||"unknown").split(",")[0].trim();
    const live=publicLiveAceCookie(req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now(),key);
    if(live){const page=renderFullAce(req,false,false,false,true);page.headers.append("Set-Cookie",live);page.headers.append("Set-Cookie",BETA_ACE_COOKIE+"=; Path=/ask-ace; Secure; HttpOnly; SameSite=Strict; Max-Age=0");if(req.cookies.get(COOKIE)?.value)page.headers.append("Set-Cookie",COOKIE+"=; Path=/ask-ace; Secure; HttpOnly; SameSite=Strict; Max-Age=0");return page;}
+   return response("AceAI is temporarily unavailable. Please try again shortly.",503);
   }
   // Mike-authorized limited public preview: no URL credential or redirect,
   // no owner capability, no real request delivery. Server cap remains.
@@ -62,12 +67,12 @@ export async function GET(req:NextRequest){
 export async function POST(req:NextRequest){
  if((!active(req)&&!betaAceActive(req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now()))||req.headers.get("origin")!==BROKER)return response("Not found",404);
  let pw="",grant="",betaGrant="";try{const f=await req.formData();const p=f.get("password"),g=f.get("grant"),b=f.get("betaGrant");if(typeof b==="string"&&b.length<=180)betaGrant=b;if(typeof p==="string"&&p.length<=100)pw=p;if(typeof g==="string"&&g.length<=180)grant=g;}catch{return response(login(true),403)}
- if(betaGrant){const cookie=redeemBetaInvitation(betaGrant,req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());if(!cookie)return response("Beta invitation invalid or expired.",403);return new Response(null,{status:303,headers:{...headersForPage,Location:PATH,"Set-Cookie":cookie}});}
+ if(betaGrant){if(process.env.ACE_PUBLIC_LIVE_ENABLED==="1"&&process.env.ACE_PUBLIC_REQUESTS_ENABLED==="1")return new Response(null,{status:303,headers:{...headersForPage,Location:PATH}});const cookie=redeemBetaInvitation(betaGrant,req.nextUrl.origin,req.headers.get("host")||"",process.env as PrivateEnv,Date.now());if(!cookie)return response("Beta invitation invalid or expired.",403);return new Response(null,{status:303,headers:{...headersForPage,Location:PATH,"Set-Cookie":cookie}});}
  if(!active(req))return response("Not found",404);
  let allowed=same(pw,process.env.IDX_PREVIEW_PASSWORD!),grantExpiry=Infinity;
  if(grant){const [exp,nonce,sig,...extra]=grant.split(".");const n=Number(exp);grantExpiry=n;allowed=!extra.length&&/^\d{13}$/.test(exp)&&/^[a-f0-9]{24}$/.test(nonce||"")&&!!sig&&n>Date.now()&&n<=Date.now()+OWNER_ACE_MAX_MS&&n<=Date.parse(process.env.IDX_PRIVATE_EXPIRES_AT!)&&same(sig,createHmac("sha256",process.env.IDX_PREVIEW_PASSWORD!).update("adt-private-ace-grant:"+exp+"."+nonce).digest("base64url"));}
  if(!allowed)return response(login(true),403);
  const exp=Math.min(Date.now()+OWNER_ACE_MAX_MS,Date.parse(process.env.IDX_PRIVATE_EXPIRES_AT!),grantExpiry);
- return new Response(null,{status:303,headers:{...headersForPage,Location:PATH,"Set-Cookie":COOKIE+"="+exp+"."+signature(exp)+"; Path="+PATH+"; Secure; HttpOnly; SameSite=Strict; Max-Age="+Math.max(1,Math.floor((exp-Date.now())/1000))}});
+ return new Response(null,{status:303,headers:{...headersForPage,Location:PATH+"?qa=1","Set-Cookie":COOKIE+"="+exp+"."+signature(exp)+"; Path="+PATH+"; Secure; HttpOnly; SameSite=Strict; Max-Age="+Math.max(1,Math.floor((exp-Date.now())/1000))}});
 }
 

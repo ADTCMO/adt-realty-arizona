@@ -2,7 +2,7 @@ import {timingSafeEqual} from "node:crypto";
 import type {NextRequest} from "next/server";
 import {authorizedPublicLiveCookie,PUBLIC_LIVE_ACE_COOKIE,BETA_ACE_COOKIE,PRIVATE_ACE_COOKIE,BROKER_ORIGIN,type PrivateEnv} from "../../../../../lib/idx-showing-auth";
 import {getSparkIdxDetail} from "../../../../../lib/spark-idx";
-import {abuseKey,deliverPublic,loftyPublic,supabaseStore,reviewTicket,validatePublic,verifyReview} from "../../../../../lib/ace-public-request";
+import {abuseKey,deliverPublic,loftyPublic,supabaseStore,reviewTicket,validatePublic,verifyReview,followupTicket,deliverShowingFollowup} from "../../../../../lib/ace-public-request";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=90;
@@ -34,13 +34,18 @@ export async function GET(req:NextRequest){
 export async function POST(req:NextRequest){
  if(!active(req)||req.headers.get("origin")!==BROKER_ORIGIN||req.headers.get("sec-fetch-site")!=="same-origin")return res({ok:false,accepted:false,error:"Real requests are unavailable in this preview. Nothing was sent."},403);
  if(!req.headers.get("content-type")?.startsWith("application/json"))return res({error:"JSON required."},415);
- const len=req.headers.get("content-length");if(len&&(!/^\d+$/.test(len)||Number(len)>10000))return res({error:"Request too large."},413);
+ const len=req.headers.get("content-length");if(len&&(!/^\d+$/.test(len)||Number(len)>64000))return res({error:"Request too large."},413);
  const reader=req.body?.getReader();if(!reader)return res({error:"Invalid request."},400);
  const chunks:Uint8Array[]=[];let size=0;
- try{while(true){const n=await reader.read();if(n.done)break;size+=n.value.length;if(size>10000){await reader.cancel();return res({error:"Request too large."},413);}chunks.push(n.value)}}catch{return res({error:"Invalid request."},400)}finally{reader.releaseLock();}
+ try{while(true){const n=await reader.read();if(n.done)break;size+=n.value.length;if(size>64000){await reader.cancel();return res({error:"Request too large."},413);}chunks.push(n.value)}}catch{return res({error:"Invalid request."},400)}finally{reader.releaseLock();}
  const bytes=new Uint8Array(size);let off=0;for(const c of chunks){bytes.set(c,off);off+=c.length;}
  let b:any;try{b=JSON.parse(new TextDecoder().decode(bytes));}catch{return res({error:"Invalid JSON."},400);}
- if(!b||typeof b!=="object"||Array.isArray(b)||!["review","submit"].includes(b.action)||Object.keys(b).some(k=>!["action","kind","fields","reviewTicket","consent"].includes(k)))return res({error:"Invalid request."},400);
+ if(!b||typeof b!=="object"||Array.isArray(b)||!["review","submit","followup"].includes(b.action))return res({error:"Invalid request."},400);
+ if(b.action==='followup'){
+  if(b.consent!==true||Object.keys(b).some(k=>!['action','followupTicket','transcript','consent'].includes(k)))return res({error:'Invalid follow-up.'},400);
+  try{const secret=process.env.ACE_REQUEST_SECRET!,session=req.cookies.get(PUBLIC_LIVE_ACE_COOKIE)!.value,store=supabaseStore(process.env.ACE_REQUEST_SUPABASE_URL!,process.env.ACE_REQUEST_STORE_KEY!),now=Date.now();if(!await store.rate(abuseKey(secret,req.headers.get('x-vercel-forwarded-for')||'unknown','followup',now),12,3700))return res({error:'Please wait before requesting again.'},429);const result=await deliverShowingFollowup({secret,ticket:b.followupTicket,session,now,transcript:b.transcript,store,crm:loftyPublic(process.env.LOFTY_API_KEY!)});return res(result.body,result.status);}catch{return res({error:'Follow-up delivery could not be confirmed.'},503);}
+ }
+ if(Object.keys(b).some(k=>!["action","kind","fields","reviewTicket","consent"].includes(k)))return res({error:"Invalid request."},400);
  const validated=validatePublic(b.kind,b.fields,Date.now());if("error" in validated)return res({ok:false,accepted:false,error:validated.error},400);
  const {kind,fields}=validated,secret=process.env.ACE_REQUEST_SECRET!,session=req.cookies.get(PUBLIC_LIVE_ACE_COOKIE)!.value;
  try{
@@ -57,6 +62,6 @@ export async function POST(req:NextRequest){
   }
   if(b.action==="review")return res({ok:true,...reviewTicket(secret,kind,fields,now,session),accepted:false});
   const result=await deliverPublic({kind,fields,...ticket!,secret,store,crm:loftyPublic(process.env.LOFTY_API_KEY!),property});
-  return res(result.body,result.status);
+  return res(result.body.accepted===true&&kind==='showing'&&fields.transcript?{...result.body,followupTicket:followupTicket(secret,ticket!.receiptId,session,now)}:result.body,result.status);
  }catch{return res({error:"Request service unavailable. No delivery is confirmed.",accepted:false,deliveryState:"unknown"},503);}
 }

@@ -1,8 +1,8 @@
 import {createHmac,randomUUID,timingSafeEqual} from "node:crypto";
 export type Kind="showing"|"cma"|"contact";
-export type Fields={name:string;email:string;contact:"email"|"call"|"text";phone?:string;representation:"unrepresented"|"unsure"|"represented";listingKey?:string;date?:string;time?:string;address?:string;message?:string;improvements?:string;timeline?:string;details?:string};
+export type Fields={name:string;email:string;contact:"email"|"call"|"text";phone?:string;representation:"unrepresented"|"unsure"|"represented";listingKey?:string;date?:string;time?:string;address?:string;message?:string;improvements?:string;timeline?:string;details?:string;transcript?:string};
 export type Property={key:string;address?:string;city:string;listingNumber?:string};
-export type RecordState={state:"pending"|"accepted"|"not_sent"|"unknown";digest:string;kind:Kind;receiptId:string;leadId?:string;acceptedAt?:string;contactRestricted?:boolean;failurePhase?:string};
+export type RecordState={state:"pending"|"accepted"|"not_sent"|"unknown";digest:string;kind:Kind;receiptId:string;leadId?:string;acceptedAt?:string;contactRestricted?:boolean;failurePhase?:string;conversationShared?:boolean};
 export type Store={claim(key:string,value:string,ttl:number):Promise<boolean>;get(key:string):Promise<string|null>;put(key:string,value:string,ttl:number):Promise<void>;release(key:string,value:string):Promise<void>;rate(key:string,max:number,ttl:number):Promise<boolean>};
 type Lead={id:string;emails:string[];phones?:string[];record:Record<string,any>};
 type Note={leadId:string;content:string;isPin:boolean;deleteFlag?:boolean};
@@ -24,9 +24,9 @@ const equal=(a:string,b:string)=>{const x=Buffer.from(a),y=Buffer.from(b);return
 export function validatePublic(kind:unknown,raw:unknown,now:number):{kind:Kind;fields:Fields}|{error:string}{
  if(!["showing","cma","contact"].includes(String(kind))||!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"Choose a valid request type."};
  const k=kind as Kind,v=raw as Record<string,unknown>;
- const keys=["name","email","phone","contact","representation","listingKey","date","time","address","message","improvements","timeline","details"];
+ const keys=["name","email","phone","contact","representation","listingKey","date","time","address","message","improvements","timeline","details","transcript"];
  if(Object.keys(v).some(x=>!keys.includes(x)))return{error:"Unexpected request fields."};
- const bounds:Record<string,number>={name:120,email:254,phone:40,contact:10,representation:20,listingKey:32,date:10,time:5,address:300,message:800,improvements:600,timeline:100,details:600};
+ const bounds:Record<string,number>={name:120,email:254,phone:40,contact:10,representation:20,listingKey:32,date:10,time:5,address:300,message:800,improvements:600,timeline:100,details:600,transcript:16000};
  for(const [key,x] of Object.entries(v))if(typeof x!=="string"||x.length>bounds[key])return{error:"Review and correct the request details."};
  const name=clean(v.name,120),email=clean(v.email,254).toLowerCase(),contact=v.contact,representation=v.representation;
  if(!name||(!email&&(contact==="email"||k==="cma"))||email&&(!/^[-a-z0-9._+]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)||/@(?:[^@]+\.)?(?:example|localhost)\.(?:invalid|test|example|com|net|org)$/i.test(email)||/\.(?:invalid|test|example|localhost)$/i.test(email)||/^(?:nigeltest|ace[-_.]?qa|qa[-_.]?ace)@/i.test(email)))return{error:"Enter your real name and valid contact information. A CMA request requires a deliverable email; test addresses are not accepted."};
@@ -47,6 +47,7 @@ export function validatePublic(kind:unknown,raw:unknown,now:number):{kind:Kind;f
   Object.assign(fields,{address,improvements:clean(v.improvements,600),timeline:clean(v.timeline,100),details:clean(v.details,600)});
  }
  fields.message=clean(v.message,800);
+ if(typeof v.transcript==='string'&&v.transcript.trim())fields.transcript=sanitizeTranscript(v.transcript);
  return{kind:k,fields};
 }
 export function reviewTicket(secret:string,kind:Kind,fields:Fields,now:number,session=""){
@@ -61,18 +62,52 @@ export function verifyReview(secret:string,kind:Kind,fields:Fields,ticket:unknow
  const computed=h(secret,"request-data:"+kind+":"+JSON.stringify(fields));
  return equal(computed,digest)&&equal(h(secret,"review-v1:"+h(secret,session)+":"+id+"."+expiry+"."+digest),sig)?{receiptId:id,digest}:null;
 }
+function sanitizeTranscript(v:string){return v.replace(/\r\n?/g,"\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g," ").replace(/\b\d{3}[- ]\d{2}[- ]\d{4}\b/g,"[Private identifier omitted]").replace(/\b(?:\d[ -]?){13,19}\b/g,"[Private identifier omitted]").replace(/https?:\/\/\S+/gi,"[Link omitted]").split("\n").map(line=>/\b(?:social security|ssn|password|passcode|pin number|routing number|bank account|credit card number|account number)\b/i.test(line)&&/\d/.test(line)?"[Private account or identifier details omitted]":line).join("\n").trim();}
+const CONVERSATION_MARKER="ACE PUBLIC CONSENTED CONVERSATION — OWNER REVIEW";
+function conversationNotes(f:Fields,id:string){
+ if(!f.transcript)return [];
+ const parts:string[]=[];
+ // Keep each note below the service limit. Split at whitespace when possible
+ // without dropping any reviewed text. A long turn may span multiple notes.
+ let left=f.transcript;while(left){let n=Math.min(left.length,3400);if(n<left.length){const breakAt=left.lastIndexOf("\n",n);if(breakAt>n/2)n=breakAt+1;}parts.push(left.slice(0,n).trimEnd());left=left.slice(n);}
+ return parts.map((part,i)=>[CONVERSATION_MARKER,"Request ID: "+id,"Part: "+(i+1)+" of "+parts.length,"Visible conversation shared with request by visitor consent:",part].join("\n"));
+}
+const FOLLOWUP_MARKER="ACE PUBLIC CONSENTED SHOWING FOLLOW-UP — OWNER REVIEW";
+export function followupTicket(secret:string,id:string,session:string,now:number){const plain=id+"."+(now+30*60000);return plain+"."+h(secret,"showing-followup:"+h(secret,session)+":"+plain);}
+function verifyFollowup(secret:string,ticket:unknown,session:string,now:number){if(typeof ticket!=="string"||ticket.length>160)return null;const [id,exp,sig,...extra]=ticket.split(".");if(extra.length||!uuid(id)||!/^\d{13}$/.test(exp)||Number(exp)<=now||Number(exp)>now+30*60000||!sig)return null;return equal(h(secret,"showing-followup:"+h(secret,session)+":"+id+"."+exp),sig)?id:null;}
+export async function deliverShowingFollowup(args:{secret:string;ticket:unknown;session:string;now:number;transcript:unknown;store:Store;crm:CRM}):Promise<Result>{
+ const {secret,ticket,session,now,transcript,store,crm}=args,id=verifyFollowup(secret,ticket,session,now);
+ if(!id||typeof transcript!=="string"||!transcript.trim()||transcript.length>3400)return fail(400,"Follow-up not sent.");
+ const content=[FOLLOWUP_MARKER,"Request ID: "+id,"Showing-related follow-up conversation shared by visitor consent:",sanitizeTranscript(transcript)].join("\n"),key="ace:req:followup:"+id,digest=h(secret,content),value=(state:string)=>JSON.stringify({digest,state});
+ let claimed=false,mutation=false;
+ try{
+  const raw=await store.get("ace:req:"+id),saved:RecordState|null=raw?JSON.parse(raw):null;
+  if(saved?.state!=="accepted"||saved.kind!=="showing"||saved.conversationShared!==true||!saved.leadId||!sid(saved.leadId))return fail(403,"Follow-up not authorized.");
+  const leadId=saved.leadId,prefix=PUBLIC_MARKER+"\nRequest ID: "+id+"\n";
+  const notes=await crm.notes(leadId);
+  if(notes.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&n.content.startsWith(prefix)&&n.content.includes("Request type: showing")&&n.content.includes("Conversation: Visitor chose to include reviewed visible conversation")).length!==1)return fail(403,"Original request could not be verified.");
+  claimed=await store.claim(key,value("pending"),TTL);
+  if(!claimed){const prev=await store.get(key);return prev===value("accepted")?{status:200,body:{ok:true,accepted:true,deduplicated:true}}:fail(409,"Follow-up status could not be reconciled. Do not send another copy.","unknown");}
+  const notePrefix=FOLLOWUP_MARKER+"\nRequest ID: "+id+"\n",match=(all:Note[])=>all.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&n.content.startsWith(notePrefix));
+  const before=match(notes);if(before.length>1||before.length===1&&before[0].content!==content)throw Error("conflicting follow-up");
+  if(!before.length){mutation=true;try{await crm.add(leadId,content);}catch{}let verified=false;for(let i=0;i<3;i++){const after=match(await crm.notes(leadId));if(after.length===1&&after[0].content===content){verified=true;break;}if(after.length)break;if(i<2)await new Promise(r=>setTimeout(r,250*(i+1)));}if(!verified)throw Error("follow-up not verified");}
+  await store.put(key,value("accepted"),TTL);return {status:200,body:{ok:true,accepted:true,deduplicated:false}};
+ }catch{if(claimed)try{await store.put(key,value(mutation?"unknown":"not_sent"),TTL)}catch{}return fail(502,"The showing request is already recorded, but the follow-up note could not be confirmed.","unknown");}
+}
 function noteText(kind:Kind,f:Fields,id:string,p?:Property){
  const lines=[PUBLIC_MARKER,"Request ID: "+id,"Request type: "+kind,"Name: "+f.name,"Email: "+(f.email||"Not provided"),"Preferred contact: "+f.contact,...(f.phone?["Phone: "+f.phone]:[]),"Representation: "+f.representation,"Explicit consent: Contact only about this request using the selected channel; no unrelated marketing. Existing opt-out or do-not-contact flags take precedence. If represented, coordinate with existing agent."];
  if(kind==="showing"&&p)lines.push("Property: "+(p.address||"Address not displayed")+", "+p.city+", AZ",...(p.listingNumber?["MLS number: "+p.listingNumber]:[]),"Preferred Arizona date/time: "+f.date+" "+f.time+" (Phoenix MST UTC−07)","Status: Requested, not booked or confirmed. Verify availability, representation and written agreement before touring.");
  if(kind==="cma")lines.push("Property: "+f.address,"Seller timeline: "+(f.timeline||"Not provided"),"Property details: "+(f.details||"Not provided"),"Improvements / system ages: "+(f.improvements||"Not provided"),"Status: Agent-reviewed CMA requested. No report or email is confirmed; no appraisal.");
  if(f.message)lines.push("Visitor note: "+f.message);
+ if(f.transcript)lines.push('Conversation: Visitor chose to include reviewed visible conversation; see the pinned conversation note(s) with this request ID.');
  return lines.join("\n").slice(0,4000);
 }
 const normalizedPhone=(s:string)=>s.replace(/\D/g,"").replace(/^1(?=\d{10}$)/,"");
 function sameLead(l:Lead,f:Fields,id?:string){return !!l&&!!sid(l.id)&&(!id||l.id===id)&&(f.email?Array.isArray(l.emails)&&l.emails.some(x=>typeof x==="string"&&x.toLowerCase()===f.email):!!f.phone&&Array.isArray(l.phones)&&l.phones.some(x=>typeof x==="string"&&normalizedPhone(x)===normalizedPhone(f.phone!)));}
 
 function notesState(ns:Note[],leadId:string,id:string,content:string){
- const matches=ns.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&n.content.startsWith(PUBLIC_MARKER+"\nRequest ID: "+id+"\n"));
+ const prefix=content.startsWith(CONVERSATION_MARKER)?content.split('\n').slice(0,3).join('\n')+'\n':PUBLIC_MARKER+'\nRequest ID: '+id+'\n';
+ const matches=ns.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&n.content.startsWith(prefix));
  return matches.length===0?"missing":matches.length===1&&matches[0].content===content?"exact":"conflict";
 }
 function receipt(kind:Kind,id:string,deduplicated:boolean,contactRestricted:boolean):Result{return{status:200,body:{ok:true,accepted:true,kind,receiptId:id,deduplicated,contactRestricted,appointmentConfirmed:false,emailSent:false}};}
@@ -81,8 +116,8 @@ function contactRestricted(record:Record<string,any>,channel:Fields['contact']){
 export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:string;digest:string;secret:string;store:Store;crm:CRM;property?:Property}):Promise<Result>{
  const {kind,fields:f,receiptId:id,digest,secret,store,crm,property}=args;
  if(kind==="showing"&&(!property||property.key!==f.listingKey||!clean(property.city,90)))return fail(400,"The selected property could not be verified.");
- const reqKey="ace:req:"+id,contactLocks=[...(f.email?["ace:email-lock:"+h(secret,"email:"+f.email)]:[]),...(f.phone?["ace:email-lock:"+h(secret,"phone:"+f.phone)]:[])].sort(),equivKey="ace:equiv:"+digest,token=randomUUID();
- const rec=(state:RecordState["state"],leadId?:string,restricted?:boolean,failurePhase?:string)=>JSON.stringify({state,digest,kind,receiptId:id,...(leadId?{leadId}:{}),...(state==="accepted"?{acceptedAt:new Date().toISOString(),contactRestricted:restricted===true}:{}),...(failurePhase?{failurePhase}:{} )});
+ const reqKey="ace:req:"+id,contactLocks=[...(f.email?["ace:email-lock:"+h(secret,"email:"+f.email)]:[]),...(f.phone?["ace:email-lock:"+h(secret,"phone:"+f.phone)]:[])].sort(),equivKey="ace:equiv:"+h(secret,'equiv:'+kind+':'+JSON.stringify({...f,transcript:undefined})),token=randomUUID();
+ const rec=(state:RecordState["state"],leadId?:string,restricted?:boolean,failurePhase?:string)=>JSON.stringify({state,digest,kind,receiptId:id,...(leadId?{leadId}:{}),...(state==="accepted"?{acceptedAt:new Date().toISOString(),contactRestricted:restricted===true,conversationShared:!!f.transcript}:{}),...(failurePhase?{failurePhase}:{} )});
  let mutation=false,claimed=false,equivClaimed=false;let phase='store',verifiedLeadId='';const locked:string[]=[];
  try{
   claimed=await store.claim(reqKey,rec("pending"),TTL);
@@ -118,13 +153,15 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
   if(!sameLead(actual,f,leadId)||found.length===0&&(sid(actual.record.ownershipId)!==OWNER||sid(actual.record.assignedUserId)!==OWNER))throw Error("Identity or new owner mismatch");
   verifiedLeadId=leadId;phase='note_read';
   // Existing assignment, phone, subscriptions, and permissions are untouched.
-  const before=notesState(await crm.notes(leadId),leadId,id,note);
-  if(before==="conflict")throw Error("Conflicting receipt");
-  if(before!=="exact"){
-   phase='note_write';mutation=true;try{await crm.add(leadId,note);}catch{}
-   let verified=false;
-   for(let i=0;i<3;i++){try{const state=notesState(await crm.notes(leadId),leadId,id,note);if(state==="exact"){verified=true;break;}if(state==="conflict")break;}catch{}if(i<2)await new Promise(r=>setTimeout(r,250*(i+1)));}
-   if(!verified)throw Error("Note not verified");
+  for(const content of [note,...conversationNotes(f,id)]){
+   phase='note_read';const before=notesState(await crm.notes(leadId),leadId,id,content);
+   if(before==='conflict')throw Error('Conflicting receipt');
+   if(before!=='exact'){
+    phase='note_write';mutation=true;try{await crm.add(leadId,content);}catch{}
+    let verified=false;
+    for(let i=0;i<3;i++){try{const current=notesState(await crm.notes(leadId),leadId,id,content);if(current==='exact'){verified=true;break;}if(current==='conflict')break;}catch{}if(i<2)await new Promise(r=>setTimeout(r,250*(i+1)));}
+    if(!verified)throw Error('Note not verified');
+   }
   }
   const restricted=contactRestricted(actual.record,f.contact);phase='receipt_store';
   await store.put(reqKey,rec("accepted",leadId,restricted),TTL);

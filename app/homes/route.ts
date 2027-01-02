@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 const PATH="/homes";
 const scriptHash=createHash("sha256").update(INQUIRY_SCRIPT).digest("base64");
 const detailHash=createHash("sha256").update(DETAIL_SCRIPT).digest("base64");
-const CSP="script-src 'sha256-"+scriptHash+"' 'sha256-"+detailHash+"' 'sha256-QsKCPwaouJ6YEyLbxs43vcKrx45CHKw2NCFYRtouLEw='; connect-src 'self'; frame-src 'self'; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https://sparkmark-cdn.flexmls.cloud https://cdn.photos.sparkplatform.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+const CSP="script-src 'sha256-"+scriptHash+"' 'sha256-"+detailHash+"' 'sha256-njcLR20XaAGdKl5ScElcFfldKF13CN5aH6ZedDx8Gao='; connect-src 'self'; frame-src 'self'; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https://sparkmark-cdn.flexmls.cloud https://cdn.photos.sparkplatform.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const common = {"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store, max-age=0","X-Robots-Tag":"noindex, nofollow, noarchive","Referrer-Policy":"no-referrer","Content-Security-Policy":CSP,"X-Content-Type-Options":"nosniff"};
 const esc=(s: unknown)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c));
 function response(html:string,status=200,extras:Record<string,string>={}){return new Response(html,{status,headers:{...common,...extras}})}
@@ -22,7 +22,7 @@ export async function GET(req:NextRequest){
  
  const search=req.nextUrl.searchParams;
  const embed=search.get("embed")==="ace";const qa=embed&&search.get("qa")==="1";const aceContact=embed&&search.get("aceContact")==="1";
- const render=(body:string,status=200)=>response(embed?body.replace("<body>","<body class=\"aceEmbed\">"):body.replace("</body>",'<script src="/adt-tracking.js?v=2" integrity="sha256-QsKCPwaouJ6YEyLbxs43vcKrx45CHKw2NCFYRtouLEw=" defer></script></body>'),status,embed?{"Content-Security-Policy":CSP.replace("frame-ancestors 'none'","frame-ancestors 'self'")}:{});
+ const render=(body:string,status=200)=>response(embed?body.replace("<body>","<body class=\"aceEmbed\">"):body.replace("</body>",'<script src="/adt-tracking.js?v=3" integrity="sha256-njcLR20XaAGdKl5ScElcFfldKF13CN5aH6ZedDx8Gao=" defer></script></body>'),status,embed?{"Content-Security-Policy":CSP.replace("frame-ancestors 'none'","frame-ancestors 'self'")}:{});
  const listing=search.get("listing");
  if(listing){
   const detail=await getSparkIdxDetail(listing,req.headers.get("host")||"");

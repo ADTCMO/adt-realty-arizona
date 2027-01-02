@@ -17,7 +17,7 @@ export function ownerVoiceSelected(){return process.env.ACE_OWNER_GOOGLE_VOICE_E
 const FIXED=new Set([...phrases,WELCOME,RETURN_WELCOME,"Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"]);
 const MAX=700, TTL=120_000;
 const AMOUNT="\\$[1-9]\\d{0,2}(?:,\\d{3}){1,2}";
-const budgetSpeech=new RegExp("^I heard "+ "(?:a home price range of "+AMOUNT+" to "+AMOUNT+"|a home price maximum of "+AMOUNT+"|a home price minimum of "+AMOUNT+")\\. Is that correct\\?$");
+const budgetSpeech=new RegExp("^I heard "+ "(?:a home price range of "+AMOUNT+" to "+AMOUNT+"|a home price maximum of "+AMOUNT+"|a home price minimum of "+AMOUNT+")\\. (?:Is that correct|Should I show matching homes)\\?$");
 const isBudgetSpeech=(text:string)=>budgetSpeech.test(text)&&[...text.matchAll(/\$[\d,]+/g)].every(m=>{const v=Number(m[0].replace(/[$,]/g,""));return Number.isInteger(v)&&v>=50000&&v<=25000000;});
 export const BROKER_PRONUNCIATION_SAMPLE="I work for ADT Realty Arizona.";
 export type BrokerPronunciationVariant="ipa"|"letters"|"spaced"|"phonetic";

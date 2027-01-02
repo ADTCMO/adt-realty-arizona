@@ -2692,7 +2692,7 @@ function presetOpening(t){
  let reply='',replyOpts={};
  if(t==="I'd like to search homes in Chandler"||t==="I'd like to search homes"){
   unifiedConversation={...unifiedConversation,goal:'buyer',pending:'none',searchPrepared:false};
-  rememberBuyer(t);reply=t.endsWith('Chandler')?'What price range and home features are you looking for?':'What city are you thinking?';
+  rememberBuyer(t);reply=t.endsWith('Chandler')?'Great! What price range are you comfortable with, and what features would you like?':'Okay, what city or area are you thinking?';
  }else if(t==='What is my home worth?'){
   resetOwnerShowing();sellerLookup.known=true;sellerLookup.brainGoal='seller';sellerLookup.propertyRole='owner';sellerLookup.stage='address';sellerLookup.pausedAddressCandidate='';sellerLookup.partial='';unifiedConversation={...unifiedConversation,goal:'seller',pending:'none'};reply='Sure. What’s the property address?';
  }else if(t==='What can I afford?'){
@@ -2816,7 +2816,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  if(rememberVolunteeredSellerDetails(t))return;
  if(ownerFeatureValueEducation(t))return;
  if(resumeKnownSeller(t))return;
- if((spokenBudgetDraft||spokenBudgetRetry)&&routeSpokenBudget(t))return;
+ if((spokenBudgetDraft||spokenBudgetRetry||collapsedBudgetRange(t,buyerProfile.preferences||{},dialogue.at(-1)?.content||''))&&routeSpokenBudget(t))return;
  if(ownerHumanSearchCorrection(t))return;
  if(await routeOwnerListingFacts(t))return;
  if(ownerContextualSearchTurn(t))return;
@@ -3000,7 +3000,7 @@ for(const phrase of ["ADT Realty’s Community Heroes program may provide saving
 for(const phrase of ["ADT Realty’s Community Heroes program may provide savings for eligible buyers and sellers working with a participating ADT Realty agent. The reward is 25% of that agent’s commission, not 25% of the home price. Military members and veterans, law enforcement, firefighters and EMS, healthcare workers, educators and school staff may qualify. Other community service may be considered. Actual eligibility and savings depend on program terms.", "For illustration, a $500,000 home with a 3% participating agent commission would produce a $3,750 Hero Reward. Commissions are negotiable and not set by law. Actual rewards and eligibility vary.", "Would you like to see an estimated Community Heroes reward?", "What estimated purchase or sale price would you like me to use? I can show an example, not a guaranteed reward.", "What estimated purchase price and sale price would you like me to use?", "Are you planning to buy, sell, or do both?", "I’ve calculated your illustrative Community Heroes reward in the conversation. Actual savings depend on the participating agent’s negotiated commission, eligibility and program terms.", "Would you like to speak with a participating ADT Realty agent about your eligibility and exact savings? Nothing has been sent.", "No problem. We can continue exploring real estate without discussing Community Heroes.", "ADT Realty Community Heroes is our own Arizona program. Homes for Heroes is a separate program. I can explain ADT’s program and show an illustrative reward; ask a participating agent to confirm any other program’s terms."])OWNER_VOICE_PHRASES.add(phrase);
 for(const phrase of ["Of course. How would you prefer an ADT Realty agent contact you: email, phone call, or text? For this preview, use sample contact details. Nothing has been sent or booked.", "What name should I put on the contact request?", "What email address should I use for the request?", "What phone number should I use for the request?", "I’ve prepared your contact request. Please review the name and contact information on screen. Would you like to complete this preview? Nothing has been sent.", "Your contact request was previewed. Nothing was sent, and no callback is arranged. If you want to speak with an ADT Realty agent now, you can use the contact link.", "No problem. I cleared the contact request. Nothing was sent. We can keep talking here.", "You can contact an ADT Realty agent whenever you’re ready. No contact request has been sent.", "Since you already have an agent for this transaction, please contact them for help. You can still ask me general real estate questions."])OWNER_VOICE_PHRASES.add(phrase);
 for(const phrase of ["What is your gross income before taxes, monthly or yearly, and what are your current monthly debt payments?", "I’ve calculated your debt-to-income ratio from the numbers you gave me. The exact figures are in our conversation. This is not a loan decision.", "I still have your income and debt figures. Your borrowing amount depends on the loan program and which debts will remain. Please review the calculation in our conversation with a loan expert.", "I cleared the private debt and income figures.", "Is the income amount you gave me per year or per month?", "Are those balances or the required monthly payments? The debt-to-income ratio uses monthly payments, not total balances.", "I have your income. What are your total required monthly debt payments, including any current mortgage, car loans and credit card minimums?"])OWNER_VOICE_PHRASES.add(phrase);
-for(const phrase of ["What price range and home features are you looking for?", "Buying before you sell can be possible. Will you need the equity from your current home for the down payment on the next one?"])OWNER_VOICE_PHRASES.add(phrase);
+for(const phrase of ["Okay, what city or area are you thinking?","Great! What price range are you comfortable with, and what features would you like?","What price range and home features are you looking for?", "Buying before you sell can be possible. Will you need the equity from your current home for the down payment on the next one?"])OWNER_VOICE_PHRASES.add(phrase);
 // During owner QA, a second recognition session listens only for a genuine
 // interruption. Reject likely ACE echo; never submit a bare interruption cue.
 function voiceBargeCandidate(heard,spoken){
@@ -3144,7 +3144,7 @@ async function submitComposerTurn(){
 }
 function ownerVoiceText(text,opts={}){
  const raw=String(text||'').trim();
- if(!opts.privateAddress&&(OWNER_VOICE_PHRASES.has(raw)||/^Did you mean (?:[1-9]|1[0-2])(?::[0-5]\d)? AM or PM Arizona time\?$/.test(raw)||raw===ACE_BROKER_REPLY||/^You’d like to see this home on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (?:January|February|March|April|May|June|July|August|September|October|November|December) [1-9]\d? at (?:[1-9]|1[0-2]):[0-5]\d (?:AM|PM) Arizona time\. We’ll check availability\. How should we contact you after we check availability: email, phone call, or text\?$/.test(raw)||/^I still have the address you gave me\. (?:How many bedrooms and bathrooms does the home have\?|(?:And h|H)ow many (?:bedrooms|bathrooms)\?|Is it a single-story or two-story home\?|Does it have a private pool\?|How many garage spaces does it have\?)$/.test(raw)||/^I heard (?:a home price range of \$[\d,]+ to \$[\d,]+|a home price (?:minimum|maximum) of \$[\d,]+)\. Is that correct\?$/.test(raw)||[SPOKEN_BUDGET_CLARIFY,SPOKEN_BUDGET_CANCEL,SPOKEN_BUDGET_SEARCH,SHOW_DATE,SHOW_TIME,SHOW_REP,SHOW_NAME,SHOW_QA_PHONE_NAME,SHOW_CONTACT,SHOW_PHONE,SHOW_REVIEW,SHOW_PENDING_TEST,SHOW_WAIT,SHOW_FILLED,"Would you like more information about that home, or would you like to request a showing?","Your test showing request is recorded. No appointment is booked or confirmed.","Your test showing request was previewed. Nothing was sent or booked.","I couldn’t confirm the showing form update. Please review it on screen. Nothing is confirmed."].includes(raw)||raw==="Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"))return {text:raw};
+ if(!opts.privateAddress&&(OWNER_VOICE_PHRASES.has(raw)||/^Did you mean (?:[1-9]|1[0-2])(?::[0-5]\d)? AM or PM Arizona time\?$/.test(raw)||raw===ACE_BROKER_REPLY||/^You’d like to see this home on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (?:January|February|March|April|May|June|July|August|September|October|November|December) [1-9]\d? at (?:[1-9]|1[0-2]):[0-5]\d (?:AM|PM) Arizona time\. We’ll check availability\. How should we contact you after we check availability: email, phone call, or text\?$/.test(raw)||/^I still have the address you gave me\. (?:How many bedrooms and bathrooms does the home have\?|(?:And h|H)ow many (?:bedrooms|bathrooms)\?|Is it a single-story or two-story home\?|Does it have a private pool\?|How many garage spaces does it have\?)$/.test(raw)||/^I heard (?:a home price range of \$[\d,]+ to \$[\d,]+|a home price (?:minimum|maximum) of \$[\d,]+)\. (?:Is that correct|Should I show matching homes)\?$/.test(raw)||[SPOKEN_BUDGET_CLARIFY,SPOKEN_BUDGET_CANCEL,SPOKEN_BUDGET_SEARCH,SHOW_DATE,SHOW_TIME,SHOW_REP,SHOW_NAME,SHOW_QA_PHONE_NAME,SHOW_CONTACT,SHOW_PHONE,SHOW_REVIEW,SHOW_PENDING_TEST,SHOW_WAIT,SHOW_FILLED,"Would you like more information about that home, or would you like to request a showing?","Your test showing request is recorded. No appointment is booked or confirmed.","Your test showing request was previewed. Nothing was sent or booked.","I couldn’t confirm the showing form update. Please review it on screen. Nothing is confirmed."].includes(raw)||raw==="Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?"))return {text:raw};
  const clean=raw.replace(/\*\*/g,'').replace(/https?:\/\/\S+/g,'source available on screen').trim();
  if(!opts.privateAddress&&typeof opts.voiceTicket==='string'&&clean.length<=700)return {text:clean,ticket:opts.voiceTicket};
  if(opts.spokenFallback&&(OWNER_VOICE_PHRASES.has(opts.spokenFallback)||opts.spokenFallback===SHOW_NEAR))return {text:opts.spokenFallback};
@@ -3240,21 +3240,37 @@ const SPOKEN_BUDGET_CANCEL="No problem. I’ll leave your previous search unchan
 const SPOKEN_BUDGET_SEARCH="Would you like me to show you matching homes now?";
 function spokenBudgetContext(text=''){
  if(!unifiedMode||typeof buyerProfile==='undefined'||typeof unifiedConversation==='undefined'||(typeof ownerShowingActive!=='undefined'&&ownerShowingActive)||sellerLookup.stage||state.paymentPlan?.active||state.showingDraft?.active)return false;
- if(/\b(?:mortgage|payment|per month|monthly|down payment|income|salary|showing|tour|appointment|a\.?m\.?|p\.?m\.?|bedrooms?|bathrooms?|garage|sq\.?\s*ft|square feet|year built)\b/i.test(text)&&!/\b(?:budget|price range|between|from|under|below|up to|at most|maximum|max)\b/i.test(text))return false;
+ if(/\b(?:mortgage|payment|per month|monthly|down payment|income|salary|showing|tour|appointment|a\.?m\.?|p\.?m\.?|bedrooms?|bathrooms?|garage|sq\.?\s*ft|square feet|year built)\b/i.test(text)&&!/\b(?:budget|price range|within|between|from|under|below|up to|at most|maximum|max)\b/i.test(text))return false;
  const prior=buyerProfile.preferences||{},last=dialogue.at(-1)?.content||'';
  return Boolean(spokenBudgetDraft||spokenBudgetRetry||(['buyer','both'].includes(unifiedConversation.goal)&&(prior.city||prior.area||/\bbudget|price range\b/i.test(last)))||/\b(?:buy|homes?|houses?|listings?)\b/i.test(text)&&/\b(?:budget|price range|between|under|from)\b/i.test(text));
+}
+function collapsedBudgetRange(raw,prior={},previous=''){
+ const t=String(raw||'');
+ if(!prior.city||!/\b(?:price|budget|spend)\b/i.test(previous)&&!/\b(?:within|between|budget|price range|from)\b/i.test(t))return null;
+ if(/\b(?:mortgage|income|salary|per month|monthly|down payment|interest rate|showing|tour|appointment|a\.?m\.?|p\.?m\.?|address|phone)\b/i.test(t))return null;
+ const m=t.match(/(?<![\d,])\$?(\d{2,3})(?:,000)?\s*,\s*\$?(\d{2,3}),000(?![\d,])/);
+ if(!m)return null;
+ const min=Number(m[1])*1000,max=Number(m[2])*1000;
+ return {text:t.replace(m[0],'between $'+min+' and $'+max).replace(/\bwithin\s+between\b/i,'between'),min,max,issue:min<50000||max>25000000||min>=max};
 }
 function spokenBudgetDecision(raw,prior={},previous='',awaiting=false){
  const idx=globalThis.ACE_IDX_LINK,t=String(raw||'').trim();
  if(!idx||!t)return null;
+ const collapsed=collapsedBudgetRange(t,prior,previous);
+ if(collapsed){
+  if(collapsed.issue)return {issue:true};
+  const criteria=idx.mergeCriteria(prior,collapsed.text,idx.extract(collapsed.text));
+  if(criteria.min!==collapsed.min||criteria.max!==collapsed.max)return {issue:true};
+  return {criteria,phrase:'I heard a home price range of '+money(collapsed.min)+' to '+money(collapsed.max)+'. Should I show matching homes?',direct:true};
+ }
  if(/\b(?:per month|monthly|down payment|mortgage|interest rate|showing|appointment|tour|a\.?m\.?|p\.?m\.?|year built|square feet|sq\.?\s*ft|income|salary)\b/i.test(t))return null;
- const roomOnly=/\b(?:bedrooms?|beds?|bathrooms?|baths?|garage|story|stories|levels?)\b/i.test(t)&&!/\b(?:budget|price range|between|from|under|over)\b|\$/i.test(t);
+ const roomOnly=/\b(?:bedrooms?|beds?|bathrooms?|baths?|garage|story|stories|levels?)\b/i.test(t)&&!/\b(?:budget|price range|within|between|from|under|over)\b|\$/i.test(t)&&!/(?:\d{1,3},\d{3}|\d{5,})\b/.test(t);
  if(roomOnly)return null;
  // Speech recognizers sometimes leave home-price numbers as words instead of
  // normalizing digits (e.g. "between five-fifty and six hundred thousand").
  // Keep this in the buyer price context and confirm before modifying filters.
  const wordMoney=/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)\b/i.test(t)&&/\b(?:thousand|million)\b/i.test(t)&&/\b(?:between|from|to|and|under|below|up to|at least|over)\b/i.test(t);
- const explicit=wordMoney||/\b(?:budget|price range|price cap|maximum price|minimum price)\b|\b(?:between|from|under|below|up to|at least|over)\s+(?:\$|\d)/i.test(t);
+ const explicit=wordMoney||/\b(?:budget|price range|price cap|maximum price|minimum price)\b|\b(?:within|between|from|under|below|up to|at least|over)\s+(?:\$|\d)/i.test(t);
  const numericOnly=/^(?:no[, ]+|actually[, ]+|yeah[, ]+|yes[, ]+)?(?:\$?\d[\d,.: ]*(?:(?:to|and|[-–])\s*\$?\d[\d,.: ]*)?(?:thousand|million|k|m)?|thousand|million)[.!? ]*$/i.test(t);
  const priceQuestion=/\b(?:price range|budget|price point|how much.*(?:spend|pay))\b/i.test(previous)&&/\?/.test(previous);
  if(!explicit&&!numericOnly&&!/\$[\d,]+/.test(t))return null;
@@ -3277,7 +3293,7 @@ function routeSpokenBudget(text){
   const d=spokenBudgetDraft;spokenBudgetDraft=null;spokenBudgetRetry=false;sellerTurn(text);
   buyerProfile.preferences=d.criteria;buyerProfile.pausedSearch=false;unifiedConversation={...unifiedConversation,goal:'buyer',pending:'none'};
   if((state.idxPrepared||d.direct)&&d.criteria.city){sellerReply(idx.embeddedReply,{render:box=>renderIdxLink(box,d.criteria)});unifiedConversation.searchPrepared=true;return true;}
-  if(!d.criteria.city){sellerReply('What city are you thinking?');return true;}
+  if(!d.criteria.city){sellerReply('Okay, what city or area are you thinking?');return true;}
   state.idxPendingSearch={...d.criteria};unifiedConversation.pending='search';sellerReply(SPOKEN_BUDGET_SEARCH);return true;
  }
  if(spokenBudgetDraft&&/^(?:no|nope|not right|incorrect|wrong)[.!? ]*$/i.test(text)){spokenBudgetDraft=null;spokenBudgetRetry=true;sellerTurn(text);sellerReply(SPOKEN_BUDGET_CLARIFY);return true;}

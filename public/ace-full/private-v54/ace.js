@@ -566,7 +566,7 @@ function routeOwnerShowing(t){
   if(/^(?:no|nope|wrong|not that one)[.! ]*$/i.test(t)){ownerShowingNear=false;sellerTurn(t);ownerShowingReply('Tap the correct home in the search results, or tell me its full street address.');return true;}
  }
  if(!intent&&!continuation&&ref&&!/\b(?:sell|value|estimate|my home|my property)\b/i.test(t)&&state.idxPrepared){
-  ownerShowingReference=ref;state.ownerShowingChoicePending=true;if(dt.ambiguous||dt.past)ownerShowingClarifySchedule(dt);else if(dt.date||dt.time||dt.ambiguousTime)Object.assign(ownerShowingDraft,dt);ownerShowingWhen=ownerShowingPreference(t)||ownerShowingWhen;sellerTurn(t);ownerShowingReply('Would you like more information about that home, or would you like to request a showing?');return true;
+  ownerShowingReference=ref;state.buyerListingReference=ref;state.ownerShowingChoicePending=true;if(dt.ambiguous||dt.past)ownerShowingClarifySchedule(dt);else if(dt.date||dt.time||dt.ambiguousTime)Object.assign(ownerShowingDraft,dt);ownerShowingWhen=ownerShowingPreference(t)||ownerShowingWhen;sellerTurn(t);ownerShowingReply('Would you like more information about that home, or would you like to request a showing?');return true;
  }
  if(continuation&&!intent){
   const d=ownerShowingDraft;
@@ -844,11 +844,11 @@ function agentScopeStage(d,goal){
  d.stage=!d.method?'method':!d.name?'name':!d.detail?'detail':'review';
  if(d.stage==='review')agentContactReview(d);else sellerReply(agentContactPrompt(d));
 }
-function beginAgentContact(raw,property=''){
+function beginAgentContact(raw,property='',topic=''){
  const goal=property?'buyer':['buyer','seller','both'].includes(unifiedConversation.goal)?unifiedConversation.goal:sellerLookup.brainGoal==='seller'?'seller':'general';
  if(goal==='seller'&&(sellerLookup.represented===true||state.activeListingAdvice?.active)||goal==='buyer'&&buyerProfile.represented===true){sellerTurn(raw);sellerReply('Since you already have an agent for this transaction, please contact them for help. You can still ask me general real estate questions.');return true;}
  if(state.paymentPlan)state.paymentPlan.active=false;if(ownerShowingActive)resetOwnerShowing();if(sellerLookup.stage){const saved=sellerLookup.cmaDisposition==='saved';sellerBrainPause(goal);if(!saved){sellerLookup.cma=null;sellerLookup.cmaDisposition='held';}}
- state.journeyOffer=null;state.loanOfficerOffer=false;state.idxPendingSearch=null;unifiedConversation.pending='none';const method=ownerShowingContactChoice(raw),detail=method==='email'?agentContactEmail(raw):method?agentContactPhone(raw):'';const heroTopic=!property&&(/\b(?:community heroes|hero rewards?|hero savings)\b/i.test(raw)||privateHero?.active&&privateHero.stage==='contact');privateAgentRequest={stage:goal==='both'?'scope':method?'name':'method',goal,combined:goal==='both',...(heroTopic?{topic:'Community Heroes eligibility and savings'}:{}),...(property?{property}:{}),...(method?{method}:{}),...(detail?{detail}:{})};if(heroTopic){privateHero.active=false;privateHero.stage='';}sellerTurn(raw);sellerReply(agentContactPrompt(privateAgentRequest));return true;
+ state.journeyOffer=null;state.loanOfficerOffer=false;state.idxPendingSearch=null;unifiedConversation.pending='none';const method=ownerShowingContactChoice(raw),detail=method==='email'?agentContactEmail(raw):method?agentContactPhone(raw):'';const heroTopic=!property&&(/\b(?:community heroes|hero rewards?|hero savings)\b/i.test(raw)||privateHero?.active&&privateHero.stage==='contact');privateAgentRequest={stage:goal==='both'?'scope':method?'name':'method',goal,combined:goal==='both',...(topic?{topic}:heroTopic?{topic:'Community Heroes eligibility and savings'}:{}),...(property?{property}:{}),...(method?{method}:{}),...(detail?{detail}:{})};if(heroTopic){privateHero.active=false;privateHero.stage='';}sellerTurn(raw);sellerReply(agentContactPrompt(privateAgentRequest));return true;
 }
 function agentContactEmail(raw){
  const t=String(raw||'').trim().replace(/\s+at\s+/gi,'@').replace(/\s+dot\s+/gi,'.').replace(/\s+@\s+|\s+@|@\s+/g,'@');
@@ -1175,6 +1175,7 @@ function showDtiShortcuts(r){return r.totalRatio<65;}
 function localDtiNextQuestion(r,history=[]){const timingKnown=history.some(x=>x.role==='user'&&/(?:in|within|over the next)\s+(?:\d+|a|one|two|three|six|twelve)\s*(?:month|week|year)|(?:this|next)\s+(?:spring|summer|fall|winter|year|month)|lease (?:ends|expires)|not in a rush/i.test(x.content||''));if(r.totalRatio>43||r.housingRatio>31){const borrowerKnown=history.some(x=>x.role==='user'&&/(?:buying|purchase|buy) (?:alone|on my own|with)|co.borrower|co.signer|my spouse|my partner/i.test(x.content||''));if(!borrowerKnown&&r.totalRatio>=65)return 'That is a high ratio compared with the usual reference. Are you planning to purchase on your own, or with a co-borrower contributing income? We can work through your situation and timeline together.';return timingKnown?'Would you consider a lower monthly housing payment, or would you like to talk through ways to reduce your monthly debts? We can keep exploring together.':'How soon are you hoping to buy? If your timing is flexible, we can talk through ways to lower your monthly debts or adjust the housing budget before you move. You can keep asking questions.'}return 'Would you like to talk to a lender, or do you have other questions? We can keep exploring financing, timing, or homes at your pace.'}
 function calculateLocalDti(v){const {income,housing,car,cards,student,other,coIncome=0,coDebt=0}=v;if(![income,housing,car,cards,student,other,coIncome,coDebt].every(Number.isFinite)||income<=0||[housing,car,cards,student,other,coIncome,coDebt].some(x=>x<0))return null;const otherDebt=car+cards+student+other+coDebt,totalIncome=income+coIncome;return {housingRatio:100*housing/totalIncome,totalRatio:100*(housing+otherDebt)/totalIncome,otherDebt}}
 function renderIdxLink(box,criteria){
+ state.buyerListingReference='';state.buyerPriceReview=null;if(globalThis.ACE_PRODUCTION_LIVE)ownerShowingReference='';
  if(state.propertyMemory)state.propertyMemory.focus='';
  const r=globalThis.ACE_IDX_LINK.link(criteria);if(r.error){box.append(elem('p','fine',r.error));return;}
  state.mode='search';state.topics.add('Home search');state.filters={...r.criteria};buyerProfile.preferences={...r.criteria};state.results=[];state.home=null;state.idxPrepared=true;
@@ -2410,24 +2411,60 @@ async function routeOwnerPropertyStatus(raw){
  }catch{if(state===snapshot&&state.propertyMemory?.focus===propertyKey(address))sellerReply('I couldn’t verify that listing in the live IDX right now. I don’t want to guess.');}finally{sellerWaiting(false);}
  return true;
 }
+// Buyer questions about one listing are not search refinements or seller CMA intake.
+function buyerListingPriceIntent(t){
+ const q=String(t||'').replace(/[’‘]/g,"'");
+ if(/\b(?:my|our) (?:current |own |existing )?(?:home|house|property)\b|\b(?:how does|what is a|what's a|explain) (?:a )?(?:cma|market analysis|comparative market analysis)\b|\b(?:don't|do not|never) (?:want|need) (?:a )?(?:cma|market analysis)\b/i.test(q))return false;
+ return /\b(?:cma|comparative market analysis|market analysis|comparable sales|comps|overpriced|underpriced|priced (?:right|fairly|correctly|too high|too low)|fair (?:asking |list )?price|good price|right price|correct price|price (?:is |seems )?(?:good|fair|right|correct|reasonable|in the ballpark|too high|too low)|worth (?:the|that|this) (?:asking |list )?price|asking (?:too much|too little))\b/i.test(q);
+}
+async function routeBuyerListingConversation(raw){
+ if(!globalThis.ACE_PRODUCTION_LIVE||!widgetMode||!unifiedMode||!sellerCmaQaEnabled||busy||ownerShowingActive||privateAgentRequest||sellerLookup.stage||!state.idxPrepared||unifiedConversation.goal==='seller')return false;
+ const t=String(raw||'').trim(),ref=ownerShowingAddress(t),pending=state.buyerPriceReview,idx=globalThis.ACE_IDX_LINK;
+ const explicit=buyerListingPriceIntent(t),correction=!!(pending&&ref&&/\b(?:no|actually|sorry|i'm on|i am on|the one on|the home on)\b/i.test(t));
+ if(pending&&!explicit&&!correction&&!ref&&idx.searchOfferAcceptance(t)){
+  state.buyerPriceReview=null;
+  if(pending.reference)return beginAgentContact(t,pending.reference,'Buyer pricing review / comparable market analysis requested');
+  sellerTurn(t);sellerReply('Which home would you like the agent to review? Open that listing or tell me the street address and city.');return true;
+ }
+ if(pending&&!explicit&&!correction&&!ref&&idx.ownerSearchDecline(t)){state.buyerPriceReview=null;sellerTurn(t);sellerReply('No problem. We can keep looking at homes or discuss this one.');return true;}
+ if(!explicit&&!correction&&!(pending&&!pending.reference&&ref)){state.buyerPriceReview=null;return false;}
+ // An explicit new address overrides a prior click; otherwise resolve the
+ // currently displayed property locally, not by giving listing data to AI.
+ const snap=state,turn=propertyMemoryTurn;let selected='';
+ sellerWaiting(true);selected=await readSelectedPropertyReference();sellerWaiting(false);if(state!==snap||propertyMemoryTurn!==turn)return true;
+ const sameSelected=ref&&selected&&propertyKey(selected.split(',')[0])===propertyKey(ref);
+ const reference=(sameSelected?selected:ref)||selected||state.buyerListingReference||ownerShowingReference||pending?.reference||'';
+ if(reference){state.buyerListingReference=reference;ownerShowingReference=reference;}
+ state.idxPendingSearch=null;unifiedConversation.pending='none';state.ownerShowingChoicePending=false;state.journeyOffer=null;privateAgentOffer=false;
+ sellerTurn(t);
+ if(!reference){state.buyerPriceReview={reference:''};sellerReply('Which home do you want me to check? Open its listing or tell me the address. I can help arrange a comparable-sales review.');return true;}
+ if(/\b(?:no (?:agent|contact|calls?)|don't (?:contact|call|text|email|want (?:an? )?agent)|do not (?:contact|call|text|email))\b/i.test(t)){state.buyerPriceReview=null;sellerReply('Of course. You don’t have to contact an agent. Recent comparable closed sales, adjustments for size and condition, and the home’s features are the right way to evaluate the asking price. The displayed listing alone can’t establish fair market value.');return true;}
+ if(buyerProfile.represented===true){state.buyerPriceReview=null;sellerReply('To tell whether the price is in the ballpark, your agent can compare recent similar closed sales, condition and upgrades. Since you already have an agent, please ask them to review this property.');return true;}
+ state.buyerPriceReview={reference};
+ sellerReply('I understand. You want to know whether the asking price for '+reference+' is reasonable. The listing alone can’t establish market value. A comparable-sales review looks at recent similar closed sales, condition, and features. Would you like an ADT Realty agent to check the price against comparable sales for you?',{privateAddress:true,spokenFallback:'I understand. You want to know if this home is priced fairly. The listing alone can’t establish market value. Would you like an ADT Realty agent to check the price against recent comparable sales for you?'});
+ return true;
+}
 async function routeOwnerListingFacts(t){
  if(!unifiedMode||!widgetMode||!state.idxPrepared||ownerShowingActive)return false;
  const explicitListing=/\b(?:this|that|other|selected|displayed) (?:home|house|property|one|listing)\b|\b(?:on (?:the )?screen|the listing|we were looking at|we just looked at)\b/i.test(t);
  if((sellerLookup.stage||unifiedConversation.goal==='seller')&&!explicitListing)return false;
  // Never leave a contact/consent stage active across a listing detour.
  if(/^cma(?:Review|Email|Name)$/.test(sellerLookup.stage||''))return false;
- const keys=requestedListingFacts(t);if(!keys.length)return false;
+ const broad=globalThis.ACE_PRODUCTION_LIVE&&/\b(?:more (?:information|details)|other (?:information|details)|what (?:else|other information)|tell me (?:more|about)|what (?:can|do) you (?:know|have))\b/i.test(t)&&(/\b(?:this|that|the|selected|clicked|opened) (?:home|house|property|one|listing)\b/i.test(t)||ownerShowingAddress(t)||state.buyerListingReference);
+ const keys=requestedListingFacts(t);if(!keys.length&&broad)keys.push('price','beds','baths','sqft');if(!keys.length)return false;
  const m=state.propertyMemory,focused=m?.records[m.focus];
  if(focused?.kind==='lookup'&&focused.lookupState&&focused.lookupState!=='found'&&!ownerShowingAddress(t)){
   sellerTurn(t);sellerReply('I couldn’t verify an active listing for that property, so I can’t confirm its listing details.');return true;
  }
  if(keys.includes('dom')&&!keys.includes('onmarket')&&keys.length<4)keys.push('onmarket');
  sellerTurn(t);sellerWaiting(true);
+ let reference=ownerShowingAddress(t)||(focused?.kind==='lookup'&&focused.lookupState==='found'?focused.address.split(',')[0]:'');
+ if(!reference&&globalThis.ACE_PRODUCTION_LIVE&&state.buyerListingReference){const selected=await readSelectedPropertyReference();reference=(selected||state.buyerListingReference).split(',')[0];}
  const nonce=++listingReadNonce;
  const result=await new Promise(resolve=>{
   const timer=setTimeout(()=>{if(listingReadPending?.nonce===nonce){listingReadPending=null;resolve({status:'missing',facts:[]});}},6500);
   listingReadPending={nonce,keys,resolve:r=>{clearTimeout(timer);resolve(r);}};
-  window.parent.postMessage({type:'ace-widget-owner-listing-facts',nonce,keys,reference:ownerShowingAddress(t)||(focused?.kind==='lookup'&&focused.lookupState==='found'?focused.address.split(',')[0]:'')},location.origin);
+  window.parent.postMessage({type:'ace-widget-owner-listing-facts',nonce,keys,reference},location.origin);
  });
  sellerWaiting(false);
  const values=result.facts||[],sentences=[];const source=result.listingUrl?{label:'View full listing and ARMLS disclosures',url:result.listingUrl}:undefined;
@@ -2663,7 +2700,7 @@ function ownerReviewSafety(t){
  const cancel=/\b(?:don't|do not|never|rather not|no)\s+(?:want\s+)?(?:any contact|contact me|contact us|be contacted|want any contact|send it|email the report|send the report|send the request)\b/i.test(n);
  const hold=/\b(?:need to|let me|have to|want to)\s+(?:think|talk to|ask|check with|consult)\b|^(?:hold on|hang on|wait|give me a minute)[.! ]*$/i.test(n);
  if(reset||(review&&(exit||cancel))){
-  if(reset){state.showingFollowupShare=null;sharedVisibleTurns=[];sharedVisibleLength=0;sharedVisibleOverflow=false;privateAgentRequest=null;privateAgentOffer=false;resetSellerEstimate();buyerProfile={};state.filters={};state.idxPrepared=false;state.paymentPlan=null;state.sellerFactClarify=null;state.postShowingFinancing=false;state.postShowingAgreement=false;state.postShowingOtherHomes=false;state.postShowingOpenQuestions=false;state.journeyOffer=null;state.journeyOffered={};state.journeyDeclined={};state.loanOfficerOffer=false;state.loanOfficerOffered=false;state.propertyStatusAddressPending=false;state.propertyMemory=null;state.ownershipClarify=null;state.propertyReferenceChoice=null;dialogue=[];}
+  if(reset){state.showingFollowupShare=null;sharedVisibleTurns=[];sharedVisibleLength=0;sharedVisibleOverflow=false;privateAgentRequest=null;privateAgentOffer=false;resetSellerEstimate();buyerProfile={};state.filters={};state.idxPrepared=false;state.buyerListingReference='';state.buyerPriceReview=null;state.paymentPlan=null;state.sellerFactClarify=null;state.postShowingFinancing=false;state.postShowingAgreement=false;state.postShowingOtherHomes=false;state.postShowingOpenQuestions=false;state.journeyOffer=null;state.journeyOffered={};state.journeyDeclined={};state.loanOfficerOffer=false;state.loanOfficerOffered=false;state.propertyStatusAddressPending=false;state.propertyMemory=null;state.ownershipClarify=null;state.propertyReferenceChoice=null;dialogue=[];}
   else if(c){sellerBrainPause('seller');sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';}
   if(s||reset)resetOwnerShowing();
   if(sellerLookup.agentReview?.status==='offered')sellerLookup.agentReview.status='closed';
@@ -2826,6 +2863,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  if(ownerReviewSafety(t)){state.journeyOffer=null;state.loanOfficerOffer=false;return;}
  const topicSwitch=ownerValuationTopicSwitch(t);if(topicSwitch.handled)return;t=topicSwitch.text;
  if(ownerFaqTurn(t))return;
+ if(await routeBuyerListingConversation(t))return;
  if(ownerCmaRequestTurn(t))return;
  if(routeAgentContact(t,representationChanges))return;
  if(routeCommunityHeroes(t))return;
@@ -3050,7 +3088,7 @@ q('composer').onsubmit=e=>{e.preventDefault();submitComposerTurn();};
 q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposerTurn();}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));
 q('summaryBtn').onclick=()=>openHandoff('Buyer brief');q('humanBtn').onclick=()=>{if(unifiedMode&&widgetMode&&sellerCmaQaEnabled){void ask("I'd like to talk to an ADT Realty agent");}else openHandoff('Agent introduction');};
-q('restart').onclick=()=>{state.showingFollowupShare=null;sharedVisibleTurns=[];sharedVisibleLength=0;sharedVisibleOverflow=false;resetOwnerShowing();spokenBudgetDraft=null;spokenBudgetRetry=false;resetSellerEstimate();stopHandsFree();stopDictation(true);dialogue=[];nextAck='';buyerProfile={};unifiedConversation={goal:'general',pending:'none',searchPrepared:false};privateDtiDraft=null;privateSpokenDti=null;privateAgentRequest=null;privateAgentOffer=false;privateHero={offered:false,declined:false,active:false};hasVisitorTurn=false;widgetWelcomePlayed=false;presetSpeechPending=false;++presetVoiceEpoch;state={name:'',questions:[],filters:{},results:[],mode:null,finance:{},topics:new Set(),home:null,requested:null,contact:{},pending:null,share:false,sms:false};q('conversation').replaceChildren();q('prompt').value='';document.body.classList.remove('active-chat');suggest(['What are today’s interest rates?','What can I afford?','Where do I get financed?','Find a home with a pool']);window.scrollTo(0,0)};
+q('restart').onclick=()=>{state.buyerListingReference='';state.buyerPriceReview=null;state.showingFollowupShare=null;sharedVisibleTurns=[];sharedVisibleLength=0;sharedVisibleOverflow=false;resetOwnerShowing();spokenBudgetDraft=null;spokenBudgetRetry=false;resetSellerEstimate();stopHandsFree();stopDictation(true);dialogue=[];nextAck='';buyerProfile={};unifiedConversation={goal:'general',pending:'none',searchPrepared:false};privateDtiDraft=null;privateSpokenDti=null;privateAgentRequest=null;privateAgentOffer=false;privateHero={offered:false,declined:false,active:false};hasVisitorTurn=false;widgetWelcomePlayed=false;presetSpeechPending=false;++presetVoiceEpoch;state={name:'',questions:[],filters:{},results:[],mode:null,finance:{},topics:new Set(),home:null,requested:null,contact:{},pending:null,share:false,sms:false};q('conversation').replaceChildren();q('prompt').value='';document.body.classList.remove('active-chat');suggest(['What are today’s interest rates?','What can I afford?','Where do I get financed?','Find a home with a pool']);window.scrollTo(0,0)};
 q('listen').onclick=()=>{voice=!voice;q('listen').setAttribute('aria-pressed',String(voice));q('voiceStatus').textContent=voice?(ownerSpeechSelected?'ACE spoken replies enabled.':'Spoken replies are enabled using your device voice.'):'Spoken replies off.';if(!voice)cancelAceSpeech();if(voice&&!window.speechSynthesis&&!ownerSpeechEnabled){voice=false;q('listen').setAttribute('aria-pressed','false');q('voiceStatus').textContent='Speech playback is not available in this browser.'}};
 let recognition=null,recordTimer=null,voiceEpoch=0;
 function micUI(active){q('mic').setAttribute('aria-pressed',String(active));q('mic').setAttribute('aria-label',active?'Stop dictation':'Speak to ACE');q('mic').querySelector('span').textContent=active?'Stop':'Speak';}

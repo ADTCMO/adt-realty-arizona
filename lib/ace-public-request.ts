@@ -104,6 +104,10 @@ function noteText(kind:Kind,f:Fields,id:string,p?:Property){
   let improvements=f.improvements||"";
   const duplicate=f.details?"Self-reported home details: "+f.details:"";
   if(duplicate&&improvements.startsWith(duplicate))improvements=improvements.slice(duplicate.length).trimStart();
+  const duplicateSystemText=improvements.match(/^(.*?)Self-reported roof \/ AC: (.*?) Improvements: (.*)$/);
+  if(duplicateSystemText&&duplicateSystemText[2].trim()===duplicateSystemText[3].trim()){
+   improvements=(duplicateSystemText[1].trim()?duplicateSystemText[1].trim()+"; ":"")+duplicateSystemText[2].trim();
+  }
   if(improvements)lines.push("Improvements / system ages: "+improvements);
   lines.push("Status: Agent-reviewed CMA requested. No report or email is confirmed; no appraisal.");
  }

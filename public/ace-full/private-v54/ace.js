@@ -8,6 +8,7 @@ const q=id=>document.getElementById(id), money=v=>new Intl.NumberFormat('en-US',
 const buyerGuide='https://www.nar.realtor/the-facts/consumer-guide-to-written-buyer-agreements';
 const homes=[];
 let faqModalOpen=false;
+let quietChat=globalThis.ACE_PRODUCTION_LIVE;
 let presetSpeechPending=false,hasVisitorTurn=false,presetVoiceEpoch=0;
 let state={name:'',questions:[],filters:{},results:[],mode:null,finance:{},topics:new Set(),home:null,requested:null,contact:{},pending:null,share:false,sms:false},voice=false;
 function elem(tag,cls,txt){const el=document.createElement(tag);if(cls)el.className=cls;if(txt!==undefined)el.textContent=txt;return el}
@@ -50,7 +51,7 @@ function conversationReviewCard(card,d,showing=false){
  card.append(label,details,elem('p','fine','Only visible conversation text shown here will be included if selected. Private financial and account details are omitted. You can uncheck this and send the request details only.'));
 }
 function reviewedConversationFields(d){return d.shareConversation===true&&d.reviewedConversation?{transcript:d.reviewedConversation}:{};}
-function msg(who,text,opts={}){if(who!=='you'&&presetSpeechPending&&!opts.silent){presetSpeechPending=false;opts={...opts,forceSpeech:true};}if(who!=='you')privateAgentOffer=/\b(?:would you like|do you want)\b.{0,70}\b(?:connect with an agent|connect you with (?:a |an |the )?(?:real |ADT )?agent|arrange (?:a )?(?:call|agent contact)|listing consultation)\b/i.test(text);const repeated=ownerTrackRepeatedPrompt(who,text,opts);if(repeated){text=repeated.text;opts=repeated.opts;}if(who!=='you'&&nextAck){const ack=nextAck;nextAck='';if(ack&&!text.toLowerCase().startsWith(ack.toLowerCase()))text=ack+' '+text;}if(!opts.localOnly&&typeof dialogue!=='undefined'&&!state.pending&&!(who==='you'&&(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)||/^\+?[\d ()-]{10,20}$/.test(text)||/^(?:my name is |call me )/i.test(text)))){let safe=String(text).slice(0,350);if(state.name)safe=safe.replace(new RegExp('\\b'+state.name.replace(/[^a-z]/gi,'')+'\\b','gi'),'[first name]');dialogue.push({role:who==='you'?'user':'assistant',content:safe});dialogue=dialogue.slice(-10);}const row=elem('div','message '+(who==='you'?'you':'ace'));if(who!=='you')row.append(elem('div','badge','ACE'));const box=elem('div','bubble');box.append(elem('p','',text));if(opts.source){const a=elem('a','',opts.source.label);a.href=opts.source.url;a.target='_blank';a.rel='noopener noreferrer';box.append(a)}if(opts.render)opts.render(box);if(who!=='you'&&privateHero?.offerQueued){privateHero.offerQueued=false;privateHero.offered=true;const tip=elem('div','data-card');tip.append(elem('p','fine','Your work or service may make the ADT Realty Community Heroes program worth exploring. Eligibility and savings vary.'));action(tip,'Learn about Community Heroes',()=>void ask('What is ADT Realty Community Heroes?'));box.append(tip);}if(opts.choices){const bar=elem('div','actions');opts.choices.forEach(choice=>action(bar,choice[0],choice[1]));box.append(bar)}row.append(box);q('conversation').append(row);if(globalThis.ACE_PRODUCTION_LIVE)visibleShareTurn(who,text,opts);if(!opts.silent&&who!=='you'&&!faqModalOpen&&(voice||handsFree||opts.forceSpeech)&&(window.speechSynthesis||ownerSpeechEnabled||opts.forceSpeech))speakAce(text,{privateAddress:opts.privateAddress,spokenFallback:opts.spokenFallback,voiceTicket:opts.voiceTicket,localListingFact:opts.localListingFact,listingDisclosureUrl:opts.localListingFact?opts.source?.url:undefined,forceSpeech:opts.forceSpeech===true});return box}
+function msg(who,text,opts={}){if(who!=='you'&&presetSpeechPending&&!opts.silent){presetSpeechPending=false;opts={...opts,forceSpeech:true};}if(who!=='you')privateAgentOffer=/\b(?:would you like|do you want)\b.{0,70}\b(?:connect with an agent|connect you with (?:a |an |the )?(?:real |ADT )?agent|arrange (?:a )?(?:call|agent contact)|listing consultation)\b/i.test(text);const repeated=ownerTrackRepeatedPrompt(who,text,opts);if(repeated){text=repeated.text;opts=repeated.opts;}if(who!=='you'&&nextAck){const ack=nextAck;nextAck='';if(ack&&!text.toLowerCase().startsWith(ack.toLowerCase()))text=ack+' '+text;}if(!opts.localOnly&&typeof dialogue!=='undefined'&&!state.pending&&!(who==='you'&&(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)||/^\+?[\d ()-]{10,20}$/.test(text)||/^(?:my name is |call me )/i.test(text)))){let safe=String(text).slice(0,350);if(state.name)safe=safe.replace(new RegExp('\\b'+state.name.replace(/[^a-z]/gi,'')+'\\b','gi'),'[first name]');dialogue.push({role:who==='you'?'user':'assistant',content:safe});dialogue=dialogue.slice(-10);}const row=elem('div','message '+(who==='you'?'you':'ace'));if(who!=='you')row.append(elem('div','badge','ACE'));const box=elem('div','bubble');box.append(elem('p','',text));if(opts.source){const a=elem('a','',opts.source.label);a.href=opts.source.url;a.target='_blank';a.rel='noopener noreferrer';box.append(a)}if(opts.render)opts.render(box);if(who!=='you'&&privateHero?.offerQueued){privateHero.offerQueued=false;privateHero.offered=true;const tip=elem('div','data-card');tip.append(elem('p','fine','Your work or service may make the ADT Realty Community Heroes program worth exploring. Eligibility and savings vary.'));action(tip,'Learn about Community Heroes',()=>void ask('What is ADT Realty Community Heroes?'));box.append(tip);}if(opts.choices){const bar=elem('div','actions');opts.choices.forEach(choice=>action(bar,choice[0],choice[1]));box.append(bar)}row.append(box);q('conversation').append(row);if(globalThis.ACE_PRODUCTION_LIVE)visibleShareTurn(who,text,opts);if(!opts.silent&&who!=='you'&&!faqModalOpen&&(!globalThis.ACE_PRODUCTION_LIVE||!quietChat)&&(voice||handsFree||opts.forceSpeech)&&(window.speechSynthesis||ownerSpeechEnabled||opts.forceSpeech))speakAce(text,{privateAddress:opts.privateAddress,spokenFallback:opts.spokenFallback,voiceTicket:opts.voiceTicket,localListingFact:opts.localListingFact,listingDisclosureUrl:opts.localListingFact?opts.source?.url:undefined,forceSpeech:opts.forceSpeech===true});return box}
 const say=(text,opts={})=>msg('ace',text,opts);
 const labelFilter=(f)=>[f.city||f.area,f.max?'Up to '+money(f.max):'',f.min?'From '+money(f.min):'',f.story===1?'Single story':f.story===2?'Two stories':'',f.beds?f.beds+'+ beds':'',f.garage?f.garage+'+ car garage':'',f.baths?f.baths+'+ baths':'',f.minSqft?'From '+f.minSqft.toLocaleString('en-US')+' sq ft':'',f.maxSqft?'Up to '+f.maxSqft.toLocaleString('en-US')+' sq ft':'',f.minYear?'Built '+f.minYear+' or later':'',f.maxYear?'Built '+f.maxYear+' or earlier':'',f.minLotSqft?f.minLotSqft.toLocaleString('en-US')+'+ sq ft lot':'',f.mountain?'Mountain view':'',f.golf?'Golf-course lot':'',f.basement?'Basement':'',f.guestHouse?'Guest house / casita':'',f.waterfront?'Waterfront':'',f.rvGarage?'RV garage':'',f.pool?f.pool==='any'?'Any pool':f.pool==='none'?'No private pool':f.pool==='private'?'Private pool':f.pool+' pool':''].filter(Boolean).join(' · ');
 const num=(n,s='')=>Number(n.replaceAll(',',''))*(s.toLowerCase()==='k'?1e3:s.toLowerCase()==='m'?1e6:1);
@@ -3208,11 +3209,12 @@ q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.pre
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));
 q('summaryBtn').onclick=()=>openHandoff('Buyer brief');q('humanBtn').onclick=()=>{if(unifiedMode&&widgetMode&&sellerCmaQaEnabled){void ask("I'd like to talk to an ADT Realty agent");}else openHandoff('Agent introduction');};
 q('restart').onclick=()=>{state.buyerListingReference='';state.buyerPriceReview=null;state.buyerCmaDraft=null;state.buyerBudgetHelp=false;state.sellerCommissionOffer=false;state.buyerCompensationOffer=false;state.showingFollowupShare=null;sharedVisibleTurns=[];sharedVisibleLength=0;sharedVisibleOverflow=false;resetOwnerShowing();spokenBudgetDraft=null;spokenBudgetRetry=false;resetSellerEstimate();stopHandsFree();stopDictation(true);dialogue=[];nextAck='';buyerProfile={};unifiedConversation={goal:'general',pending:'none',searchPrepared:false};privateDtiDraft=null;privateSpokenDti=null;privateAgentRequest=null;privateAgentOffer=false;privateHero={offered:false,declined:false,active:false};hasVisitorTurn=false;widgetWelcomePlayed=false;presetSpeechPending=false;++presetVoiceEpoch;state={name:'',questions:[],filters:{},results:[],mode:null,finance:{},topics:new Set(),home:null,requested:null,contact:{},pending:null,share:false,sms:false};q('conversation').replaceChildren();q('prompt').value='';document.body.classList.remove('active-chat');suggest(['What are today’s interest rates?','What can I afford?','Where do I get financed?','Find a home with a pool']);window.scrollTo(0,0)};
-q('listen').onclick=()=>{voice=!voice;q('listen').setAttribute('aria-pressed',String(voice));q('voiceStatus').textContent=voice?(ownerSpeechSelected?'ACE spoken replies enabled.':'Spoken replies are enabled using your device voice.'):'Spoken replies off.';if(!voice)cancelAceSpeech();if(voice&&!window.speechSynthesis&&!ownerSpeechEnabled){voice=false;q('listen').setAttribute('aria-pressed','false');q('voiceStatus').textContent='Speech playback is not available in this browser.'}};
+q('listen').onclick=()=>{if(globalThis.ACE_PRODUCTION_LIVE&&quietChat)selectChildChatMode('voice');voice=!voice;q('listen').setAttribute('aria-pressed',String(voice));q('voiceStatus').textContent=voice?(ownerSpeechSelected?'ACE spoken replies enabled.':'Spoken replies are enabled using your device voice.'):'Spoken replies off.';if(!voice)cancelAceSpeech();if(voice&&!window.speechSynthesis&&!ownerSpeechEnabled){voice=false;q('listen').setAttribute('aria-pressed','false');q('voiceStatus').textContent='Speech playback is not available in this browser.'}};
 let recognition=null,recordTimer=null,voiceEpoch=0;
 function micUI(active){q('mic').setAttribute('aria-pressed',String(active));q('mic').setAttribute('aria-label',active?'Stop dictation':'Speak to ACE');q('mic').querySelector('span').textContent=active?'Stop':'Speak';}
 function stopDictation(abort=false){if(!recognition)return;const rec=recognition;if(abort){recognition=null;++voiceEpoch;clearTimeout(recordTimer);micUI(false);try{rec.abort()}catch{};return;}try{rec.stop()}catch{recognition=null;clearTimeout(recordTimer);micUI(false)}}
 q('mic').onclick=()=>{
+ if(globalThis.ACE_PRODUCTION_LIVE&&quietChat)selectChildChatMode('voice');
  if(handsFree)stopHandsFree();
  if(recognition){stopDictation();return;}
  const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -3454,6 +3456,7 @@ async function speakOwnerVoice(text,opts,isCall,epoch){
  }
 }
 async function speakAce(text,opts={}){
+ if(globalThis.ACE_PRODUCTION_LIVE&&quietChat)return;
  // The broker confirmed the permitted audio scope. Actual listing values
  // may be spoken only by a verified on-device English voice and only with the
  // full attributed listing already linked in the visible response.
@@ -3719,8 +3722,16 @@ function listenHandsFree(epoch,reuse=null,offset=0,alreadyStarted=false,echo='',
   if(reuse&&alreadyStarted){rec.onstart();}else{q('voiceStatus').textContent=prefix?'Still listening… take your time.':'Starting microphone… browser speech processing may be remote.';if(unifiedMode){clearTimeout(hfTimer);hfTimer=setTimeout(()=>{if(valid())stopHandsFree('Microphone did not start. Tap Talk with ACE to retry, or type.');},8000);}if(!reuse)rec.start();}
  }catch{if(prefix)q('prompt').value=prefix;stopHandsFree('Microphone could not start. You can type instead.');}
 }
+function selectChildChatMode(mode,announce=true){
+ if(!globalThis.ACE_PRODUCTION_LIVE)return;
+ quietChat=mode!=='voice';const silent=q('silentChat');if(silent)silent.hidden=quietChat;
+ q('prompt').placeholder=quietChat?'Type your question here…':'Speak or type here…';
+ if(quietChat){++presetVoiceEpoch;presetSpeechPending=false;voice=false;q('listen').setAttribute('aria-pressed','false');widgetGreetingActive=false;++widgetVoiceRequestNonce;if(handsFree)stopHandsFree('Chat mode · silent');else{cancelAceSpeech();q('voiceStatus').textContent='Chat mode · silent';}stopDictation(true);}
+ if(announce&&widgetMode)window.parent.postMessage({type:'ace-widget-mode-changed',mode:quietChat?'chat':'voice'},location.origin);
+}
 function startHandsFree(deferFirstReply=false){
  if(handsFree)return;
+ if(globalThis.ACE_PRODUCTION_LIVE)selectChildChatMode('voice');
  // Browser microphone and guided local tools work even when the paid model is disabled.
  if(!(window.SpeechRecognition||window.webkitSpeechRecognition)||(!window.speechSynthesis&&!ownerSpeechEnabled)){q('voiceStatus').textContent='Hands-free voice is not supported in this browser. Try Chrome or use typing.';return;}
  stopDictation(true);cancelAceSpeech();handsFree=true;requestAceWakeLock();const epoch=++hfEpoch;hfCarry='';hfCarryLow=false;hfLastSpeechAt=0;hfUnclearCount=0;hfStart=Date.now();hfIdleSince=hfStart;q('handsFree').setAttribute('aria-pressed','true');q('handsFree').textContent='End voice';
@@ -3728,7 +3739,8 @@ function startHandsFree(deferFirstReply=false){
  if(!dialogue.length&&!widgetWelcomePlayed){document.body.classList.add('active-chat');say(widgetMode?'Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?':'Hi, I’m ACE, your ADT Realty Arizona homebuying concierge. How can I help with your home search today?');scrollLatest();}
  else listenHandsFree(epoch);
 }
-q('handsFree').onclick=()=>{if(handsFree){if(unifiedMode&&hfSpeech&&interruptAceSpeech())return;stopHandsFree();return;}startHandsFree();};
+q('handsFree').onclick=()=>{if(handsFree){if(unifiedMode&&hfSpeech&&interruptAceSpeech())return;if(globalThis.ACE_PRODUCTION_LIVE)selectChildChatMode('chat');else stopHandsFree();return;}startHandsFree();};
+if(globalThis.ACE_PRODUCTION_LIVE){const b=q('silentChat');if(b)b.onclick=()=>{selectChildChatMode('chat');q('prompt').focus();};q('prompt').placeholder='Type your question here…';q('voiceStatus').textContent='Chat mode · silent';}
 function localTestChatText(){
  const lines=[...q('conversation').querySelectorAll('.message')].map(row=>{
   const body=row.querySelector('.bubble > p');return body?(row.classList.contains('you')?'You: ':'ACE: ')+body.textContent.trim():'';
@@ -3744,16 +3756,17 @@ if(widgetMode){
 }
 
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&handsFree)stopHandsFree('Voice paused when you left this tab.');});window.addEventListener('pagehide',()=>{if(handsFree)stopHandsFree();});
-if(widgetMode){q('intro').querySelector('h1').textContent='Welcome to ADT Realty';q('intro').querySelector('.lead').textContent='Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?';q('intro').querySelector('.name-line').textContent='Talk with ACE or type your answer.';q('prompt').placeholder='Speak or type here…';q('humanBtn').textContent='Talk with an ADT agent';}
+if(widgetMode){q('intro').querySelector('h1').textContent='Welcome to ADT Realty';q('intro').querySelector('.lead').textContent='Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?';q('intro').querySelector('.name-line').textContent='Talk with ACE or type your answer.';q('prompt').placeholder=quietChat?'Type your question here…':'Speak or type here…';q('humanBtn').textContent='Talk with an ADT agent';}
 window.addEventListener('message',e=>{
  if(!widgetMode||e.origin!==location.origin||e.source!==window.parent)return;
  if(handleSelectedPropertyReference(e))return;
  if(handleOwnerListingFacts(e))return;
  if(handleOwnerShowingResult(e))return;
+ if(globalThis.ACE_PRODUCTION_LIVE&&e.data?.type==='ace-widget-mode'&&['chat','voice'].includes(e.data.mode)){selectChildChatMode(e.data.mode,false);return;}
  if(e.data?.type==='ace-widget-greeting-start'){widgetGreetingActive=true;widgetWelcomePlayed=true;q('voiceStatus').textContent='ACE is preparing welcome…';if(!dialogue.length)dialogue.push({role:'assistant',content:'Hi, I’m ACE. Are you looking to buy, sell, do both, or ask a general real estate question?'});}
  if(e.data?.type==='ace-widget-greeting-playing'&&widgetGreetingActive)q('voiceStatus').textContent='ACE is speaking…';
  if(e.data?.type==='ace-widget-greeting-buffering'&&widgetGreetingActive)q('voiceStatus').textContent='ACE is preparing welcome…';
- if(e.data?.type==='ace-widget-greeting-end'){widgetGreetingActive=false;if(handsFree)listenHandsFree(hfEpoch);else q('voiceStatus').textContent='Talk with ACE or type your answer.';}
+ if(e.data?.type==='ace-widget-greeting-end'){widgetGreetingActive=false;if(globalThis.ACE_PRODUCTION_LIVE&&quietChat){q('voiceStatus').textContent='Chat mode · silent';return;}if(handsFree)listenHandsFree(hfEpoch);else q('voiceStatus').textContent='Talk with ACE or type your answer.';}
  if(e.data?.type==='ace-widget-faq-open'&&sellerCmaQaEnabled){
   if(faqModalOpen)return;faqModalOpen=true;if(handsFree)stopHandsFree('Voice paused for the Q&A.');else cancelAceSpeech();stopDictation(true);
   if(ownerShowingActive&&ownerShowingDraft.stage==='review')state.showConsentPaused=true;
@@ -3776,10 +3789,10 @@ window.addEventListener('message',e=>{
  if(e.data?.type==='ace-widget-preset'&&sellerCmaQaEnabled){
   const prompt=String(e.data.prompt||'').trim();if(!prompt||prompt.length>200||busy)return;
   widgetWelcomePlayed=true;const presetEpoch=++presetVoiceEpoch;presetSpeechPending=true;q('prompt').value=prompt;
-  if(globalThis.ACE_PRODUCTION_LIVE&&!hasVisitorTurn&&!handsFree)startHandsFree(true);
+  if(globalThis.ACE_PRODUCTION_LIVE&&e.data.mode==='voice'&&!quietChat&&!hasVisitorTurn&&!handsFree)startHandsFree(true);
   void submitComposerTurn().finally(()=>{if(presetEpoch===presetVoiceEpoch)presetSpeechPending=false;});return;
  }
- if(e.data?.type==='ace-widget-start-voice'){if(e.data.skipGreeting===true)widgetWelcomePlayed=true;++widgetVoiceRequestNonce;startHandsFree();}
+ if(e.data?.type==='ace-widget-start-voice'){if(globalThis.ACE_PRODUCTION_LIVE)selectChildChatMode('voice');if(e.data.skipGreeting===true)widgetWelcomePlayed=true;++widgetVoiceRequestNonce;startHandsFree();}
  if(e.data?.type==='ace-widget-home-selected'){const h=state.results.find(h=>h.n===e.data.name);if(h&&!busy){state.home=h;ask('Tell me more about '+h.n);}}
  if(e.data?.type==='ace-widget-close'){++widgetVoiceRequestNonce;widgetGreetingActive=false;if(handsFree)stopHandsFree('Voice paused.');stopDictation(true);cancelAceSpeech();}
 });

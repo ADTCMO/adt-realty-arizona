@@ -90,7 +90,7 @@ export async function deliverShowingFollowup(args:{secret:string;ticket:unknown;
   if(!claimed){const prev=await store.get(key);return prev===value("accepted")?{status:200,body:{ok:true,accepted:true,deduplicated:true}}:fail(409,"Follow-up status could not be reconciled. Do not send another copy.","unknown");}
   const notePrefix=FOLLOWUP_MARKER+"\nRequest ID: "+id+"\n",match=(all:Note[])=>all.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&n.content.startsWith(notePrefix));
   const before=match(notes);if(before.length>1||before.length===1&&before[0].content!==content)throw Error("conflicting follow-up");
-  if(!before.length){mutation=true;try{await crm.add(leadId,content);}catch{}let verified=false;for(let i=0;i<3;i++){const after=match(await crm.notes(leadId));if(after.length===1&&after[0].content===content){verified=true;break;}if(after.length)break;if(i<2)await new Promise(r=>setTimeout(r,250*(i+1)));}if(!verified)throw Error("follow-up not verified");}
+  if(!before.length){mutation=true;try{await crm.add(leadId,content);}catch{}let verified=false;for(const delay of [0,250,750,1500,2500,4000]){if(delay)await new Promise(r=>setTimeout(r,delay));try{const after=match(await crm.notes(leadId));if(after.length===1&&after[0].content===content){verified=true;break;}if(after.length)break;}catch{}}if(!verified)throw Error("follow-up not verified");}
   await store.put(key,value("accepted"),TTL);return {status:200,body:{ok:true,accepted:true,deduplicated:false}};
  }catch{if(claimed)try{await store.put(key,value(mutation?"unknown":"not_sent"),TTL)}catch{}return fail(502,"The showing request is already recorded, but the follow-up note could not be confirmed.","unknown");}
 }
@@ -178,7 +178,7 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
    if(before!=='exact'){
     phase='note_write';mutation=true;try{await crm.add(leadId,content);}catch{}
     let verified=false;
-    for(let i=0;i<3;i++){try{const current=notesState(await crm.notes(leadId),leadId,id,content);if(current==='exact'){verified=true;break;}if(current==='conflict')break;}catch{}if(i<2)await new Promise(r=>setTimeout(r,250*(i+1)));}
+    for(const delay of [0,250,750,1500,2500,4000]){if(delay)await new Promise(r=>setTimeout(r,delay));try{const current=notesState(await crm.notes(leadId),leadId,id,content);if(current==='exact'){verified=true;break;}if(current==='conflict')break;}catch{}}
     if(!verified)throw Error('Note not verified');
    }
   }

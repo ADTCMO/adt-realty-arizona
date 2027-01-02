@@ -2267,6 +2267,21 @@ function ownerBuilderEducation(t){
 }
 // Arizona buyer may remain unrepresented, or choose limited dual agency.
 // Compensation is negotiated in writing, never inferred from the listing.
+// Seller fees are a brokerage/marketing question, not an IDX search.
+function ownerSellerCompensationEducation(raw){
+ if(!globalThis.ACE_PRODUCTION_LIVE||!unifiedMode||!widgetMode||!sellerCmaQaEnabled||busy||ownerShowingActive||state.buyerCmaDraft||privateAgentRequest||publicPrivateInput(raw))return false;
+ const t=String(raw||'').trim().replace(/[’‘]/g,"'"),idx=globalThis.ACE_IDX_LINK,pending=state.sellerCommissionOffer;
+ const amount=/\b(?:charge|fee|fees|commission|commissions|compensation|brokerage rate|listing rate)\b/i.test(t)||/\b(?:pay|cost)\b.{0,35}\b(?:agent|broker)\b/i.test(t)||/\b(?:agent|broker)\b.{0,35}\b(?:pay|cost)\b/i.test(t);
+ const seller=/\b(?:listing (?:a|my|our|the) (?:home|house|property)|listing (?:fee|fees|commission|commissions|agent|broker)|list (?:my|our|a|the) (?:home|house|property)|sell(?:ing)? (?:my|our|a|the) (?:home|house|property)|you (?:sell|list)|seller(?:'s)? (?:agent|broker|commission|fee)|when (?:listing|selling))\b/i.test(t);
+ const buyer=/\b(?:buyer(?:'s)?[- ](?:agent|broker)|buying a home|buyer agreement)\b/i.test(t);
+ if(amount&&!seller&&!buyer&&!pending&&!['buyer','seller','both'].includes(unifiedConversation.goal)&&/\b(?:you charge|your (?:commission|fee)|what do you charge|how much do you charge)\b/i.test(t)){sellerTurn(raw);sellerReply('Do you mean the fee to list and sell your home, or compensation for a buyer’s agent? All commissions are negotiable.');return true;}
+ if(pending&&idx.searchOfferAcceptance(t)){state.sellerCommissionOffer=false;unifiedConversation={...unifiedConversation,goal:'seller',pending:'none'};return beginAgentContact(t,'','Selling a home — discuss listing services and negotiated compensation');}
+ if(pending&&idx.ownerSearchDecline(t)){state.sellerCommissionOffer=false;sellerTurn(raw);sellerReply('No problem. You can keep asking questions without any obligation.');return true;}
+ if(!(amount&&(seller||(!buyer&&pending)||!buyer&&unifiedConversation.goal==='seller'&&/\b(?:commission|fee|fees|charge|compensation)\b/i.test(t)))){state.sellerCommissionOffer=false;return false;}
+ if(/\b(?:show|search|browse|find|look at)\b.{0,30}\b(?:homes|houses|listings|properties)\b/i.test(t)){state.sellerCommissionOffer=false;return false;}
+ state.buyerCompensationOffer=false;state.idxPendingSearch=null;state.journeyOffer=null;state.loanOfficerOffer=false;privateAgentOffer=false;state.sellerCommissionOffer=true;spokenBudgetDraft=null;spokenBudgetRetry=false;unifiedConversation={...unifiedConversation,goal:'seller',pending:'none'};
+ sellerTurn(raw);sellerReply(pending?'I understand you want an actual number before deciding. I can’t quote a rate on behalf of the brokerage. All commissions are negotiable, and you can ask an agent for a written proposal showing exactly what services are included, what the agreed fee covers, and any other costs. Would you like to speak with an ADT Realty agent about your options?':'All real estate commissions are negotiable and are not set by law. For selling your home, the listing services and compensation are agreed to in writing with your agent. I don’t have a fixed fee to quote you. A live ADT Realty agent can explain the marketing plan, discuss your needs, and negotiate the fee with you before you commit. Would you like me to connect you with an ADT Realty agent?',{source:{label:'NAR guide to listing agreements',url:'https://www.nar.realtor/node/200438'}});return true;
+}
 function ownerBuyerCompensationEducation(raw){
  if(!globalThis.ACE_PRODUCTION_LIVE||!unifiedMode||!widgetMode||!sellerCmaQaEnabled||busy||ownerShowingActive||sellerLookup.stage||state.buyerCmaDraft||privateAgentRequest||publicPrivateInput(raw))return false;
  const t=String(raw||'').trim().replace(/[’‘]/g,"'"),idx=globalThis.ACE_IDX_LINK,pending=state.buyerCompensationOffer;
@@ -2784,7 +2799,7 @@ function ownerReviewSafety(t){
  const cancel=/\b(?:don't|do not|never|rather not|no)\s+(?:want\s+)?(?:any contact|contact me|contact us|be contacted|want any contact|send it|email the report|send the report|send the request)\b/i.test(n);
  const hold=/\b(?:need to|let me|have to|want to)\s+(?:think|talk to|ask|check with|consult)\b|^(?:hold on|hang on|wait|give me a minute)[.! ]*$/i.test(n);
  if(reset||(review&&(exit||cancel))){
-  if(reset){state.showingFollowupShare=null;sharedVisibleTurns=[];sharedVisibleLength=0;sharedVisibleOverflow=false;privateAgentRequest=null;privateAgentOffer=false;resetSellerEstimate();buyerProfile={};state.filters={};state.idxPrepared=false;state.buyerBudgetHelp=false;state.buyerCompensationOffer=false;state.buyerListingReference='';state.buyerPriceReview=null;state.buyerCmaDraft=null;state.paymentPlan=null;state.sellerFactClarify=null;state.postShowingFinancing=false;state.postShowingAgreement=false;state.postShowingOtherHomes=false;state.postShowingOpenQuestions=false;state.journeyOffer=null;state.journeyOffered={};state.journeyDeclined={};state.loanOfficerOffer=false;state.loanOfficerOffered=false;state.propertyStatusAddressPending=false;state.propertyMemory=null;state.ownershipClarify=null;state.propertyReferenceChoice=null;dialogue=[];}
+  if(reset){state.showingFollowupShare=null;sharedVisibleTurns=[];sharedVisibleLength=0;sharedVisibleOverflow=false;privateAgentRequest=null;privateAgentOffer=false;resetSellerEstimate();buyerProfile={};state.filters={};state.idxPrepared=false;state.buyerBudgetHelp=false;state.sellerCommissionOffer=false;state.buyerCompensationOffer=false;state.buyerListingReference='';state.buyerPriceReview=null;state.buyerCmaDraft=null;state.paymentPlan=null;state.sellerFactClarify=null;state.postShowingFinancing=false;state.postShowingAgreement=false;state.postShowingOtherHomes=false;state.postShowingOpenQuestions=false;state.journeyOffer=null;state.journeyOffered={};state.journeyDeclined={};state.loanOfficerOffer=false;state.loanOfficerOffered=false;state.propertyStatusAddressPending=false;state.propertyMemory=null;state.ownershipClarify=null;state.propertyReferenceChoice=null;dialogue=[];}
   else if(c){sellerBrainPause('seller');sellerLookup.cma=null;sellerLookup.cmaDisposition='declined';}
   if(s||reset)resetOwnerShowing();
   if(sellerLookup.agentReview?.status==='offered')sellerLookup.agentReview.status='closed';
@@ -2945,6 +2960,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  const representationChanges=widgetMode?rememberBuyerRepresentation(t):{};
  if(ownerRepresentationSafety(t,representationChanges)){state.journeyOffer=null;state.loanOfficerOffer=false;return;}
  if(ownerReviewSafety(t)){state.journeyOffer=null;state.loanOfficerOffer=false;return;}
+ if(ownerSellerCompensationEducation(t))return;
  const topicSwitch=ownerValuationTopicSwitch(t);if(topicSwitch.handled)return;t=topicSwitch.text;
  if(ownerBuyerCompensationEducation(t))return;
  if(ownerDirectListingEducation(t))return;
@@ -3176,7 +3192,7 @@ q('composer').onsubmit=e=>{e.preventDefault();submitComposerTurn();};
 q('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposerTurn();}};
 document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>ask(b.dataset.ask));
 q('summaryBtn').onclick=()=>openHandoff('Buyer brief');q('humanBtn').onclick=()=>{if(unifiedMode&&widgetMode&&sellerCmaQaEnabled){void ask("I'd like to talk to an ADT Realty agent");}else openHandoff('Agent introduction');};
-q('restart').onclick=()=>{state.buyerListingReference='';state.buyerPriceReview=null;state.buyerCmaDraft=null;state.buyerBudgetHelp=false;state.buyerCompensationOffer=false;state.showingFollowupShare=null;sharedVisibleTurns=[];sharedVisibleLength=0;sharedVisibleOverflow=false;resetOwnerShowing();spokenBudgetDraft=null;spokenBudgetRetry=false;resetSellerEstimate();stopHandsFree();stopDictation(true);dialogue=[];nextAck='';buyerProfile={};unifiedConversation={goal:'general',pending:'none',searchPrepared:false};privateDtiDraft=null;privateSpokenDti=null;privateAgentRequest=null;privateAgentOffer=false;privateHero={offered:false,declined:false,active:false};hasVisitorTurn=false;widgetWelcomePlayed=false;presetSpeechPending=false;++presetVoiceEpoch;state={name:'',questions:[],filters:{},results:[],mode:null,finance:{},topics:new Set(),home:null,requested:null,contact:{},pending:null,share:false,sms:false};q('conversation').replaceChildren();q('prompt').value='';document.body.classList.remove('active-chat');suggest(['What are today’s interest rates?','What can I afford?','Where do I get financed?','Find a home with a pool']);window.scrollTo(0,0)};
+q('restart').onclick=()=>{state.buyerListingReference='';state.buyerPriceReview=null;state.buyerCmaDraft=null;state.buyerBudgetHelp=false;state.sellerCommissionOffer=false;state.buyerCompensationOffer=false;state.showingFollowupShare=null;sharedVisibleTurns=[];sharedVisibleLength=0;sharedVisibleOverflow=false;resetOwnerShowing();spokenBudgetDraft=null;spokenBudgetRetry=false;resetSellerEstimate();stopHandsFree();stopDictation(true);dialogue=[];nextAck='';buyerProfile={};unifiedConversation={goal:'general',pending:'none',searchPrepared:false};privateDtiDraft=null;privateSpokenDti=null;privateAgentRequest=null;privateAgentOffer=false;privateHero={offered:false,declined:false,active:false};hasVisitorTurn=false;widgetWelcomePlayed=false;presetSpeechPending=false;++presetVoiceEpoch;state={name:'',questions:[],filters:{},results:[],mode:null,finance:{},topics:new Set(),home:null,requested:null,contact:{},pending:null,share:false,sms:false};q('conversation').replaceChildren();q('prompt').value='';document.body.classList.remove('active-chat');suggest(['What are today’s interest rates?','What can I afford?','Where do I get financed?','Find a home with a pool']);window.scrollTo(0,0)};
 q('listen').onclick=()=>{voice=!voice;q('listen').setAttribute('aria-pressed',String(voice));q('voiceStatus').textContent=voice?(ownerSpeechSelected?'ACE spoken replies enabled.':'Spoken replies are enabled using your device voice.'):'Spoken replies off.';if(!voice)cancelAceSpeech();if(voice&&!window.speechSynthesis&&!ownerSpeechEnabled){voice=false;q('listen').setAttribute('aria-pressed','false');q('voiceStatus').textContent='Speech playback is not available in this browser.'}};
 let recognition=null,recordTimer=null,voiceEpoch=0;
 function micUI(active){q('mic').setAttribute('aria-pressed',String(active));q('mic').setAttribute('aria-label',active?'Stop dictation':'Speak to ACE');q('mic').querySelector('span').textContent=active?'Stop':'Speak';}
@@ -3562,6 +3578,7 @@ function voiceHesitationOnly(text){
 }
 function spokenBudgetPause(text,base){
  if(!unifiedMode)return base;
+ if(globalThis.ACE_PRODUCTION_LIVE&&/\b(?:listing|selling|sell my|list my|commission|charge me|how much do you charge)\b/i.test(text))return Math.max(base,3200);
  if(/^oh[,. ]+no[.!?, ]*$/i.test(text))return Math.max(base,5000);
  // A short affirmative at a send-review is often followed by a correction
  // ("sure ... but don't email it"). Give that consent-sensitive turn more time.
@@ -3631,7 +3648,7 @@ function voiceAmbiguousConsentOnly(text){
  return /^(?:(?:yes|yeah|yep|sure|okay|ok|absolutely|right|correct|perfect|great|please|go ahead|sounds good|that sounds good|that works|you got it|that(?:'d|’d| would) be great|that(?:'s|’s| is) (?:right|correct))(?:[,. ]+please)?)[.!?, ]*$/i.test(String(text||'').trim());
 }
 function listenHandsFree(epoch,reuse=null,offset=0,alreadyStarted=false,echo='',promotedInterim=false){
- if(!handsFree||epoch!==hfEpoch)return;if(widgetGreetingActive)return;if(document.hidden||Date.now()-hfStart>300000){stopHandsFree('Voice paused. Tap Talk with ACE to resume.');return;}
+ if(!handsFree||epoch!==hfEpoch)return;if(widgetGreetingActive)return;if(document.hidden||Date.now()-(globalThis.ACE_PRODUCTION_LIVE?hfIdleSince:hfStart)>300000){stopHandsFree('Voice paused. Tap Talk with ACE to resume.');return;}
  if(busy&&!ownerLookupInterruptible()){setTimeout(()=>listenHandsFree(epoch),50);return;}if(hfRec||hfSpeech||hfVoiceAbort)return;
  const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Rec){stopHandsFree('Hands-free speech is not supported by this browser.');return;}
  const prefix=hfCarry,prefixLow=hfCarryLow;const showingStage=typeof state!=='undefined'&&state.showingDraft?.active?({phone:'showingPhone',email:'showingEmail',name:'showingName'}[state.showingDraft.stage]):null;const pause=voiceTurnPauseMs(showingStage||sellerLookup.stage);

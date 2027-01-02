@@ -2867,6 +2867,11 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  if(rememberVolunteeredSellerDetails(t))return;
  if(ownerFeatureValueEducation(t))return;
  if(resumeKnownSeller(t))return;
+ // A direct request for the value of one's own home must begin at the
+ // local valuation intake, not the generic model's buyer/property questions.
+ if(unifiedMode&&widgetMode&&sellerCmaQaEnabled&&!sellerLookup.stage&&!sellerLookup.address&&!ownerShowingActive&&!sellerConsentHold(t)&&!ownerSellerBuyerPivot(t)&&explicitOwnerValuation(t)&&!parseSellerAddress(t)&&!partialSellerAddress(t)){
+  const revised=rememberSellerContext(t,sellerLookup);sellerLookup.intent=revised.intent;sellerLookup.timeline=revised.timeline;sellerLookup.propertyRole='owner';unifiedConversation={...unifiedConversation,goal:'seller',pending:'none'};sellerTurn(t);askSellerAddressBrain();return;
+ }
  if((spokenBudgetDraft||spokenBudgetRetry||collapsedBudgetRange(t,buyerProfile.preferences||{},dialogue.at(-1)?.content||''))&&routeSpokenBudget(t))return;
  if(ownerHumanSearchCorrection(t))return;
  if(await routeOwnerListingFacts(t))return;

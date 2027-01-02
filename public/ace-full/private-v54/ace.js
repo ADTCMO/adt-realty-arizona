@@ -1188,7 +1188,7 @@ function renderCards(box,cards){
 }
 // Real seller estimator, distinct from the sample IDX search and CRM preview.
 let sellerLookup={stage:null,status:null,partial:'',address:'',cancel:null,known:false,facts:{},detailKey:null,systemAges:'',roofAnswered:false,acAnswered:false,upgradesAnswered:false,intent:'unknown',timeline:'',cmaDisposition:'unknown'};
-function resetSellerEstimate(){if(sellerLookup.cancel)sellerLookup.cancel();sellerLookup={stage:null,status:null,partial:'',address:'',cancel:null,known:false,facts:{},detailKey:null,systemAges:'',roofAnswered:false,acAnswered:false,upgradesAnswered:false,intent:'unknown',timeline:'',cmaDisposition:'unknown'};}
+function resetSellerEstimate(){state.sellerTopicPaused=null;if(sellerLookup.cancel)sellerLookup.cancel();sellerLookup={stage:null,status:null,partial:'',address:'',cancel:null,known:false,facts:{},detailKey:null,systemAges:'',roofAnswered:false,acAnswered:false,upgradesAnswered:false,intent:'unknown',timeline:'',cmaDisposition:'unknown'};}
 function sellerTurn(text){q('prompt').value='';document.body.classList.add('active-chat');msg('you',text,{localOnly:true});scrollLatest();}
 function sellerReply(text,opts={}){say(text,{...opts,localOnly:true});if(!opts.keepEstimateVisible)scrollLatest();}
 function revealEstimateResult(frame){
@@ -2772,7 +2772,8 @@ function ownerValuationTopicSwitch(raw){
   sellerBrainPause('other');sellerLookup.partial='';sellerLookup.known=false;
  }
  state.journeyOffer=null;state.idxPendingSearch=null;state.loanOfficerOffer=false;state.incidentalPause=false;unifiedConversation={...unifiedConversation,goal:'general',pending:'none'};
- if(!q){sellerTurn(raw);sellerReply('Absolutely. What would you like to talk about instead?');return {handled:true};}
+ if(!q){sellerTurn(raw);sellerReply('Absolutely. What would you like to talk about instead?',{spokenFallback:'I’m ready to help. What can I answer for you?'});return {handled:true};}
+ if((requirement||bbaIntro)&&aiMode)return {text:q}; // The server owns approved educational wording and its matching voice ticket.
  if(requirement||bbaIntro){
   const reply=(requirement||'Of course. A buyer-broker agreement is a written agreement between you and the real estate professional working with you as a buyer. It explains their services, how long the agreement lasts, whether it is exclusive, and how compensation works. You can negotiate its terms, including limiting it to one home or one day. You do not need to sign one just to browse online or visit an open house independently.')+' This is general information; confirm your signed terms with a licensed real estate agent or broker.';
   sellerTurn(raw);sellerReply(reply,{source:{label:'Arizona REALTORS®: written buyer agreements',url:'https://www.aaronline.com/thegreateight/'}});state.topics.add('Buyer-broker agreement');rememberUnifiedTurn(q,reply);return {handled:true};

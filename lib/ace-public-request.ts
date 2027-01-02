@@ -1,6 +1,6 @@
 import {createHmac,randomUUID,timingSafeEqual} from "node:crypto";
 export type Kind="showing"|"cma"|"contact";
-export type Fields={name:string;email:string;contact:"email"|"call"|"text";phone?:string;representation:"unrepresented"|"unsure"|"represented";listingKey?:string;date?:string;time?:string;address?:string;message?:string;improvements?:string;timeline?:string;details?:string;transcript?:string};
+export type Fields={name:string;email:string;contact:"email"|"call"|"text";phone?:string;representation:"unrepresented"|"unsure"|"represented";cmaPurpose?:"buyer"|"seller";listingKey?:string;date?:string;time?:string;address?:string;message?:string;improvements?:string;timeline?:string;details?:string;transcript?:string};
 export type Property={key:string;address?:string;city:string;listingNumber?:string};
 export type RecordState={state:"pending"|"accepted"|"not_sent"|"unknown";digest:string;kind:Kind;receiptId:string;leadId?:string;acceptedAt?:string;contactRestricted?:boolean;failurePhase?:string;conversationShared?:boolean};
 export type Store={claim(key:string,value:string,ttl:number):Promise<boolean>;get(key:string):Promise<string|null>;put(key:string,value:string,ttl:number):Promise<void>;release(key:string,value:string):Promise<void>;rate(key:string,max:number,ttl:number):Promise<boolean>};
@@ -24,9 +24,9 @@ const equal=(a:string,b:string)=>{const x=Buffer.from(a),y=Buffer.from(b);return
 export function validatePublic(kind:unknown,raw:unknown,now:number):{kind:Kind;fields:Fields}|{error:string}{
  if(!["showing","cma","contact"].includes(String(kind))||!raw||typeof raw!=="object"||Array.isArray(raw))return{error:"Choose a valid request type."};
  const k=kind as Kind,v=raw as Record<string,unknown>;
- const keys=["name","email","phone","contact","representation","listingKey","date","time","address","message","improvements","timeline","details","transcript"];
+ const keys=["name","email","phone","contact","representation","listingKey","date","time","address","message","improvements","timeline","details","transcript","cmaPurpose"];
  if(Object.keys(v).some(x=>!keys.includes(x)))return{error:"Unexpected request fields."};
- const bounds:Record<string,number>={name:120,email:254,phone:40,contact:10,representation:20,listingKey:32,date:10,time:5,address:300,message:800,improvements:600,timeline:100,details:600,transcript:16000};
+ const bounds:Record<string,number>={name:120,email:254,phone:40,contact:10,representation:20,listingKey:32,date:10,time:5,address:300,message:800,improvements:600,timeline:100,details:600,transcript:16000,cmaPurpose:6};
  for(const [key,x] of Object.entries(v))if(typeof x!=="string"||x.length>bounds[key])return{error:"Review and correct the request details."};
  const name=clean(v.name,120),email=clean(v.email,254).toLowerCase(),contact=v.contact,representation=v.representation;
  if(!name||(!email&&(contact==="email"||k==="cma"))||email&&(!/^[-a-z0-9._+]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)||/@(?:[^@]+\.)?(?:example|localhost)\.(?:invalid|test|example|com|net|org)$/i.test(email)||/\.(?:invalid|test|example|localhost)$/i.test(email)||/^(?:nigeltest|ace[-_.]?qa|qa[-_.]?ace)@/i.test(email)))return{error:"Enter your real name and valid contact information. A CMA request requires a deliverable email; test addresses are not accepted."};
@@ -36,6 +36,7 @@ export function validatePublic(kind:unknown,raw:unknown,now:number):{kind:Kind;f
  if(contact!=="email"&&/^1?\d{3}55501\d{2}$/.test(digits))return{error:"Enter your real phone number."};
  if(representation!=="unrepresented"&&representation!=="unsure"&&representation!=="represented")return{error:"Please say whether another agent already represents you."};
  if(representation==="represented"&&k!=="contact")return{error:"Please coordinate this request with your current agent. No request was sent."};
+ if(v.cmaPurpose!==undefined&&(k!=="cma"||(v.cmaPurpose!=="buyer"&&v.cmaPurpose!=="seller")))return{error:"Choose a valid market analysis purpose."};
  const fields:Fields={name,email,contact,representation,...(contact==="email"?{}:{phone:digits.length===10?"+1"+digits:"+"+digits})};
  if(k==="showing"){
   const listingKey=clean(v.listingKey,32),date=clean(v.date,10),time=clean(v.time,5);
@@ -44,6 +45,7 @@ export function validatePublic(kind:unknown,raw:unknown,now:number):{kind:Kind;f
  }
  if(k==="cma"){
   const address=clean(v.address,300);if(!/^\d{1,8}\s+\S/.test(address))return{error:"Enter the complete property street address, city and state."};
+  if(v.cmaPurpose==="buyer"){if(contact!=="email"||!/^\d{1,8}\s+[^,]+,\s*[^,]+,\s*(?:AZ|Arizona)(?:\s+\d{5})?$/i.test(address))return{error:"Review the buyer property street address, city, state and email."};fields.cmaPurpose="buyer";}
   Object.assign(fields,{address,improvements:clean(v.improvements,600),timeline:clean(v.timeline,100),details:clean(v.details,600)});
  }
  fields.message=clean(v.message,800);
@@ -133,7 +135,7 @@ function noteText(kind:Kind,f:Fields,id:string,p?:Property){
  const lines=[...(preview?[preview]:[]),PUBLIC_MARKER,"Request ID: "+id,"","Request type: "+kind];
  if(kind==="showing"&&p)lines.push("Property: "+(p.address||"Address not displayed")+", "+p.city+", AZ",...(p.listingNumber?["MLS number: "+p.listingNumber]:[]),"Preferred Arizona date/time: "+f.date+" "+f.time+" (Phoenix MST UTC−07)","Status: Requested, not booked or confirmed. Verify availability, representation and written agreement before touring.");
  if(kind==="cma"){
-  lines.push("Property: "+f.address,"Seller timeline: "+(f.timeline||"Not provided"),"Property details: "+(f.details||"Not provided"));
+  lines.push("Property: "+f.address,...(f.cmaPurpose==="buyer"?["CMA purpose: Buyer — review asking price against comparable sales; not a seller/listing inquiry."]:["Seller timeline: "+(f.timeline||"Not provided")]),"Property details: "+(f.details||"Not provided"));
   // Older clients send the same property facts inside their notes as well.
   // Remove only that exact duplicate, never any customer-provided upgrades.
   let improvements=f.improvements||"";
@@ -243,7 +245,7 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
  }finally{if(equivClaimed&&!mutation)try{await store.release(equivKey,token);}catch{}for(const lock of locked)try{await store.release(lock,token);}catch{}}
 }
 function leadTypesForRequest(kind:Kind,f:Fields){
- if(kind==="cma")return [1]; // Seller
+ if(kind==="cma")return f.cmaPurpose==="buyer"?[2]:[1]; // Buyer price review or seller CMA
  if(kind==="showing")return [2]; // Buyer
  const topic=(f.message||"").trim();
  if(/^Buying and selling(?:\b|$)/i.test(topic))return [1,2];

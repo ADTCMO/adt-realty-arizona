@@ -19,10 +19,34 @@ export function renderFullAce(req:NextRequest,child=false,verifiedOwnerQa=false,
  const privateBuild=child?conversationalAceCookie(req,process.env as PrivateEnv,Date.now()):verifiedOwnerQa||verifiedBeta||live;
  const display=child?html:withAceAiAvatar(verifiedBeta?html.replace('Welcome to ACE.','Welcome to AceAI.').replace('No registration to start. Real-estate guidance at your pace.','AceAI live preview. Explore without obligation. Requests are previews only; no real appointment or market analysis request is submitted.'):html,verifiedOwnerQa||verifiedBeta||live);
  const contactLayout=privateBuild&&!child?display.replace("</head>",'<style>@media(max-width:720px){.workspace.has-results.contact-chat:has(#mobileExpandChat:checked){grid-template-rows:auto minmax(0,1fr)!important;grid-template-areas:"summary" "chat"!important}.workspace.has-results.contact-chat:has(#mobileExpandChat:checked) .sample-results{display:none!important}.workspace.has-results.contact-chat:has(#mobileExpandChat:checked) .chat-shell{min-height:0}.workspace.has-results.contact-chat:has(#mobileExpandChat:checked) #aceFrame{min-height:0;flex:1}}</style></head>'):display;
+ // Mobile listings retain the active conversation, but the homes get most of the screen.
+ // Keep the full review/contact view available via Expand chat; never hide or reload its iframe.
+ const mobileDock=privateBuild?contactLayout.replace("</head>",child?`<style>
+ @media(max-width:720px) and (max-height:145px){
+ body.ace-widget.owner-mobile-results main{padding:2px 5px;gap:0}
+ body.ace-widget.owner-mobile-results .conversation{padding:0 2px 2px;gap:3px}
+ body.ace-widget.owner-mobile-results .bubble{padding:4px 6px;font-size:12px;line-height:1.3}
+ body.ace-widget.owner-mobile-results .composerWrap{padding:2px 0 0}
+ body.ace-widget.owner-mobile-results .composerWrap form{display:flex;align-items:center;gap:5px;padding:3px 4px}
+ body.ace-widget.owner-mobile-results .composerWrap textarea{flex:1;min-width:0;min-height:40px;max-height:40px;font-size:16px;padding:2px;resize:none}
+ body.ace-widget.owner-mobile-results .compose-actions{flex:none;gap:4px;flex-wrap:nowrap}
+ body.ace-widget.owner-mobile-results #handsFree,body.ace-widget.owner-mobile-results .send{min-height:38px;padding:5px 6px;font-size:11px;min-width:0}
+ body.ace-widget.owner-mobile-results .voice-status{font-size:10px;line-height:1.1;margin:1px 0}
+ body.ace-widget.owner-mobile-results footer{display:none}
+ }
+ </style></head>`:`<style>
+ @media(max-width:720px){
+ body:is([data-owner-qa="1"],[data-beta-qa="1"],[data-production-live="1"]).results-active .workspace.has-results:not(:has(#mobileExpandChat:checked)){grid-template-rows:auto minmax(0,1fr) clamp(132px,23dvh,174px)}
+ body:is([data-owner-qa="1"],[data-beta-qa="1"],[data-production-live="1"]).results-active .workspace.has-results:not(:has(#mobileExpandChat:checked)) #aceFrame{position:static;top:auto;left:auto;width:100%;height:auto;flex:1;min-height:0;visibility:visible;pointer-events:auto}
+ }
+ @media(max-width:720px) and (max-height:520px){
+ body:is([data-owner-qa="1"],[data-beta-qa="1"],[data-production-live="1"]).results-active .workspace.has-results:not(:has(#mobileExpandChat:checked)){grid-template-rows:auto minmax(32px,1fr) clamp(118px,27dvh,145px)}
+ }
+ </style></head>`):contactLayout;
  // Every production deployment must load its own public JS assets, even on phones
  // that have cached a prior preview-era URL.
  const revision=/^[a-f0-9]{7,40}$/i.test(process.env.VERCEL_GIT_COMMIT_SHA||"")?process.env.VERCEL_GIT_COMMIT_SHA!.slice(0,12):"80-live-public";
- const versioned=privateBuild?contactLayout.replace(/\/ace-full\/(idx-link|orb|ace|buyer-payment|combined-move)\.js(?:\?v=[a-zA-Z0-9-]+)?/g,(_match,name)=>'/ace-full/private-v54/'+name+'.js?v='+(['orb','ace'].includes(name)?revision:name==='idx-link'?'55':'54')):display;
+ const versioned=privateBuild?mobileDock.replace(/\/ace-full\/(idx-link|orb|ace|buyer-payment|combined-move)\.js(?:\?v=[a-zA-Z0-9-]+)?/g,(_match,name)=>'/ace-full/private-v54/'+name+'.js?v='+(['orb','ace'].includes(name)?revision:name==='idx-link'?'55':'54')):display;
  const tracked=!child&&!verifiedOwnerQa?versioned.replace("</body>",'<script src="/adt-tracking.js?v=1" defer></script></body>'):versioned;
  return new Response(tracked,{status:200,headers});
 }

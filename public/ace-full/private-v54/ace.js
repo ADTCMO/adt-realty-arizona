@@ -2265,6 +2265,20 @@ function ownerBuilderEducation(t){
  if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||ownerShowingActive||publicPrivateInput(t)||!/\b(?:builder|new build|new construction)\b/i.test(t)||!/\b(?:agent|representation|realtor)\b/i.test(t)||!/\b(?:can i|could i|do i have to|must i|have to use|required to use|need to use|my own agent|independent representation)\b/i.test(t)||/\b(?:show|search|find)\b.{0,35}\b(?:homes|listings|properties)\b/i.test(t))return false;
  sellerTurn(t);sellerReply('The builder’s on-site sales representative works for the builder. You can ask about having your own independent buyer’s agent. Builders can have registration and compensation policies, especially if you visited before bringing your agent, so clarify those in writing before signing anything. Don’t assume the builder will pay your agent or that you have to use the builder’s representative. Confirm your agreement with a licensed real estate professional.');return true;
 }
+// Arizona buyer may remain unrepresented, or choose limited dual agency.
+function ownerDirectListingEducation(raw){
+ if(!globalThis.ACE_PRODUCTION_LIVE||!unifiedMode||!widgetMode||!sellerCmaQaEnabled||busy||ownerShowingActive||publicPrivateInput(raw)||state.buyerCmaDraft||privateAgentRequest)return false;
+ const t=String(raw||'').trim().replace(/[’‘]/g,"'");
+ if(/\b(?:my listing agent|i am selling|my home is listed|outside arizona|in (?:texas|california|florida|new york))\b/i.test(t))return false;
+ const direct=/\b(?:listing agent|listing broker|seller's agent|seller's broker|seller agent)\b/i.test(t)&&/\b(?:can|could|should|may|do i|do we|what if|instead|only|direct(?:ly)?|without|represent|work with|go to|contact|talk to|buy through|sign|show|tour)\b/i.test(t);
+ const both=/\b(?:dual agency|dual representation|limited representation|represent (?:both|the buyer and seller|the seller and buyer|me and the seller|the seller and me))\b/i.test(t)&&/\b(?:what|how|can|could|does|do|explain|is|would|should)\b/i.test(t);
+ if(!direct&&!both)return false;
+ if(!both&&!/\b(?:i|we|me|us|buyer|buyers|my|our)\b/i.test(t))return false;
+ if(sellerLookup.stage&&unifiedConversation.goal==='seller')return false;
+ sellerTurn(raw);state.journeyOffer=null;privateAgentOffer=false;
+ sellerReply('Yes, you can approach the listing agent directly. If they’re acting only for the seller, they may show you the home with the seller’s authorization and you can remain unrepresented; they still must deal fairly and disclose material facts. They are not your independent advocate. In Arizona, the same agent may represent both buyer and seller only with prior written consent from all parties and if the brokerage permits it. Under ARMLS rules, if the agent starts working with you as a buyer, a written buyer agreement is required before touring together. Ask the listing agent to clarify their role and any paperwork before you visit. Separate buyer representation is your choice.',{source:{label:'Arizona licensee duties (R4-28-1101)',url:'https://apps.azsos.gov/public_services/Title_04/4-28.pdf#page=24'}});
+ return true;
+}
 function ownerBrokerSafetyEducation(t){
  if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||ownerShowingActive||publicPrivateInput(t))return false;
  const question=/\?|\b(?:can|could|what|why|how|does|do|should|tell me|explain)\b/i.test(t);
@@ -2917,6 +2931,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  if(ownerRepresentationSafety(t,representationChanges)){state.journeyOffer=null;state.loanOfficerOffer=false;return;}
  if(ownerReviewSafety(t)){state.journeyOffer=null;state.loanOfficerOffer=false;return;}
  const topicSwitch=ownerValuationTopicSwitch(t);if(topicSwitch.handled)return;t=topicSwitch.text;
+ if(ownerDirectListingEducation(t))return;
  if(ownerFaqTurn(t))return;
  if(await routeBuyerCmaDraft(t))return;
  if(await routeBuyerListingConversation(t))return;

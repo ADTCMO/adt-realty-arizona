@@ -476,7 +476,7 @@ function postShowingFinancing(raw){
   const text=String(raw||'').trim(),idx=globalThis.ACE_IDX_LINK,status=buyerFinancingStatus(text);
   if(status)buyerProfile.financingStatus=status;
   const yes=idx.ownerSearchConfirmation(text)||/^(?:yes|yeah|yep|sure)[,. ]+(?:there is|there are|one more|another one|a few more)[.!?, ]*$/i.test(text);
-  const no=idx.ownerSearchDecline(text)||negativeRepresentationAnswer(text)||/^(?:(?:no|nope|nah)[,. ]+)?(?:that is all|that's all|that’s all|just (?:this|that|the) (?:one|home)|only (?:this|that|the) (?:one|home)|i (?:am|'m) good|i (?:just|only) (?:want to|wanna|would like to) see (?:this|that|the|one|just one) (?:home|property|house)?)[.!?, ]*$/i.test(text);
+  const no=idx.ownerSearchDecline(text)||negativeRepresentationAnswer(text)||/^(?:(?:no|nope|nah)[,. ]+)?(?:that is all|that's all|that’s all|just (?:this|that|the) (?:one|home)|only (?:this|that|the) (?:one|home)|i (?:am|'m) good|i (?:just|only) (?:want to|wanna|would like to) see (?:this|that|the|one|just one) (?:home|property|house)?)(?: (?:for now|right now|at (?:this|the) moment|today|at this time))?[.!?, ]*$/i.test(text);
   const address=ownerShowingAddress(text);
   if(yes||address){
    const prior=buyerProfile.preferences||state.filters||{},r=idx.link(prior);

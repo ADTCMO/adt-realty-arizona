@@ -2731,6 +2731,55 @@ function ownerCmaRequestTurn(raw){
  if(sellerLookup.status!=='success'&&!offer&&!stage){confirmOwnerCmaAddress(sellerLookup.address);return true;}
  askCmaSystems();return true;
 }
+
+// A topic change is not an address answer. Keep an unfinished valuation draft
+// private in this browser, deactivate its intake, and require an explicit return.
+function ownerValuationTopicSwitch(raw){
+ if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||busy||ownerShowingActive||privateAgentRequest)return {text:raw};
+ const t=String(raw||'').trim().replace(/[’‘]/g,"'");
+ const stages=['address','addressConfirm','details','retry'];
+ const active=stages.includes(sellerLookup.stage);
+ let saved=state.sellerTopicPaused;
+ // A newly started valuation or a new chat must not restore an older draft.
+ if(active&&saved){state.sellerTopicPaused=null;saved=null;}
+ const switchMatch=t.match(/^(?:(?:oh|okay|ok|yeah|yes|well|actually|alright|all right|hey ace)[,.!? ]+)*(?:(?:i'm|i am|we're|we are) (?:changing|switching) (?:the )?(?:subject|topics?)|(?:(?:i|we) (?:want|would like|need)|(?:i|we)'d like) to (?:change|switch) (?:the )?(?:subject|topics?)|(?:let's|can we|could we|please) (?:change|switch) (?:the )?(?:subject|topics?)|(?:change|switch) (?:the )?(?:subject|topics?)|(?:new|different|another) (?:question|topic|subject)|(?:i|we) (?:have|got) (?:a |an )?(?:new|different|another) (?:question|topic|subject))(?=$|[,.!? ]|:)[,.!?: ]*/i);
+ const q=switchMatch?t.slice(switchMatch[0].length).trim():t;
+ const resume=/\b(?:go back(?: to)?|return(?: to)?|resume|continue(?: with)?|back to)\b.{0,60}\b(?:valuation|estimate|home value|my home|our home|selling|address)\b/i.test(t)||explicitOwnerValuation(t);
+ if(saved&&!active&&!switchMatch&&resume&&!/\b(?:another|different|new|wrong|correct|change|update)\s+(?:home|house|property|address)\b/i.test(t)&&!parseSellerAddress(t)&&!partialSellerAddress(t)){
+  const {stage,partial,pendingAddress,addressNumberConflict,detailKey}=saved;
+  state.sellerTopicPaused=null;Object.assign(sellerLookup,{stage,partial,pendingAddress,addressNumberConflict,detailKey,known:true,brainGoal:'seller'});
+  unifiedConversation={...unifiedConversation,goal:'seller',pending:'none'};sellerTurn(raw);
+  if(stage==='addressConfirm'&&addressNumberConflict){sellerReply('I still have two possible street numbers. Which street number should I use?');return {handled:true};}
+  if(stage==='addressConfirm'&&pendingAddress){confirmAzAddress(pendingAddress);return {handled:true};}
+  if(stage==='details'&&sellerLookup.address){advanceSellerDetails();return {handled:true};}
+  if(stage==='retry'&&sellerLookup.address){sellerReply('I still have your address. Would you like me to retry the estimate?');return {handled:true};}
+  sellerLookup.stage='address';sellerReply(partial?'Of course. I still have the street address. '+missingSellerAddressPrompt(partial):'Of course. What’s the property address?');return {handled:true};
+ }
+ if(saved&&!active&&!switchMatch&&asksAddressReadback(t)&&(saved.partial||saved.pendingAddress)){sellerTurn(raw);const r=sellerAddressReadback(saved.partial,saved.pendingAddress||sellerLookup.address);sellerReply(r.text,{privateAddress:true,spokenFallback:r.spokenFallback});return {handled:true};}
+ if(saved&&!active&&resume&&(parseSellerAddress(t)||partialSellerAddress(t)||/\b(?:another|different|new|wrong|correct|change|update)\s+(?:home|house|property|address)\b/i.test(t)))state.sellerTopicPaused=null;
+ if(!active&&!saved&&!switchMatch)return {text:raw};
+ if(!active&&sellerLookup.stage)return {text:raw}; // Never bypass CMA consent, submission or review.
+ if(publicPrivateInput(q)||parseSellerAddress(q)||partialSellerAddress(q)||asksAddressReadback(q)||sellerConsentHold(q))return {text:raw};
+ const agreement=/\b(?:buyer[ -]broker(?: (?:representation|employment))? agreement|buyer(?:'s)? (?:representation )?agreement|bba)\b/i.test(q);
+ const bbaIntro=agreement&&/\b(?:don.t understand|do not understand|don.t get|do not get|not sure what|confused (?:about|by)|what (?:is|are)|explain|tell me about|help me understand|want to (?:know|learn) about)\b/i.test(q)&&!/\b(?:cancel|terminate|break|exit|enforce|lawsuit|compensation|commission|fee|pay|already signed|outside arizona|in (?:texas|california|florida|new york))\b/i.test(q);
+ const requirement=globalThis.ACE_DAY3_PLAYBOOK?.buyerAgreementRequirementReply(q);
+ const education=!!(requirement||bbaIntro||globalThis.ACE_IDX_LINK.educationQuestion(q)&&/\b(?:agreement|escrow|inspection|earnest money|appraisal|loan|mortgage|financing|preapproval|pre.approval|closing costs?|disclosure|spds|spuds|contract|commission|hoa|community heroes)\b/i.test(q));
+ if(!switchMatch&&!education)return {text:raw};
+ // Preserve the established composite address-confirmation + buyer-pivot route.
+ if(!switchMatch&&ownerSellerBuyerPivot(q))return {text:raw};
+ if(active){
+  state.sellerTopicPaused={stage:sellerLookup.stage,partial:sellerLookup.partial,pendingAddress:sellerLookup.pendingAddress,addressNumberConflict:sellerLookup.addressNumberConflict,detailKey:sellerLookup.detailKey};
+  sellerBrainPause('other');sellerLookup.partial='';sellerLookup.known=false;
+ }
+ state.journeyOffer=null;state.idxPendingSearch=null;state.loanOfficerOffer=false;state.incidentalPause=false;unifiedConversation={...unifiedConversation,goal:'general',pending:'none'};
+ if(!q){sellerTurn(raw);sellerReply('Absolutely. What would you like to talk about instead?');return {handled:true};}
+ if(requirement||bbaIntro){
+  const reply=(requirement||'Of course. A buyer-broker agreement is a written agreement between you and the real estate professional working with you as a buyer. It explains their services, how long the agreement lasts, whether it is exclusive, and how compensation works. You can negotiate its terms, including limiting it to one home or one day. You do not need to sign one just to browse online or visit an open house independently.')+' This is general information; confirm your signed terms with a licensed real estate agent or broker.';
+  sellerTurn(raw);sellerReply(reply,{source:{label:'Arizona REALTORS®: written buyer agreements',url:'https://www.aaronline.com/thegreateight/'}});state.topics.add('Buyer-broker agreement');rememberUnifiedTurn(q,reply);return {handled:true};
+ }
+ return {text:q};
+}
+
 async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMessage({type:"ace-widget-cancel-greeting"},location.origin);
  let t=String(raw||'').trim();if(!t)return;const firstVisitor=!hasVisitorTurn;hasVisitorTurn=true;if(widgetMode)widgetWelcomePlayed=true;++propertyMemoryTurn;
  if(firstVisitor&&presetSpeechPending&&presetOpening(t))return;
@@ -2741,6 +2790,7 @@ async function ask(raw){if(widgetMode&&widgetGreetingActive)window.parent.postMe
  const representationChanges=widgetMode?rememberBuyerRepresentation(t):{};
  if(ownerRepresentationSafety(t,representationChanges)){state.journeyOffer=null;state.loanOfficerOffer=false;return;}
  if(ownerReviewSafety(t)){state.journeyOffer=null;state.loanOfficerOffer=false;return;}
+ const topicSwitch=ownerValuationTopicSwitch(t);if(topicSwitch.handled)return;t=topicSwitch.text;
  if(ownerFaqTurn(t))return;
  if(ownerCmaRequestTurn(t))return;
  if(routeAgentContact(t,representationChanges))return;

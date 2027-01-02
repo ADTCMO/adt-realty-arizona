@@ -63,14 +63,43 @@ export function verifyReview(secret:string,kind:Kind,fields:Fields,ticket:unknow
  return equal(computed,digest)&&equal(h(secret,"review-v1:"+h(secret,session)+":"+id+"."+expiry+"."+digest),sig)?{receiptId:id,digest}:null;
 }
 function sanitizeTranscript(v:string){return v.replace(/\r\n?/g,"\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g," ").replace(/\b\d{3}[- ]\d{2}[- ]\d{4}\b/g,"[Private identifier omitted]").replace(/\b(?:\d[ -]?){13,19}\b/g,"[Private identifier omitted]").replace(/https?:\/\/\S+/gi,"[Link omitted]").split("\n").map(line=>/\b(?:social security|ssn|password|passcode|pin number|routing number|bank account|credit card number|account number)\b/i.test(line)&&/\d/.test(line)?"[Private account or identifier details omitted]":line).join("\n").trim();}
+// Lofty shows newest notes first, regardless of pinning. Lead with the same
+// two agent-facing lines in every showing note, preserving exact receipt markers.
+function markerOffset(content:string,marker:string,id:string){
+ const lines=content.split("\n");
+ for(const i of [0,2])if(lines[i]===marker&&lines[i+1]==="Request ID: "+id)return i;
+ return -1;
+}
+function showingPreview(name:string,property:string,date:string,time:string,method:string,contact:string){
+ let when=date+" "+time;
+ try{when=new Intl.DateTimeFormat("en-US",{timeZone:"America/Phoenix",weekday:"long",month:"long",day:"numeric",hour:"numeric",minute:"2-digit"}).format(new Date(date+"T"+time+":00-07:00"));}catch{}
+ const label=method==="email"?"email":method==="text"?"text message":"phone call";
+ return name+" wants to see "+property+" on "+when+" Arizona time.\nContact by "+label+": "+contact;
+}
+function showingPreviewFromNote(content:string){
+ const lines=content.split("\n"),field=(key:string)=>lines.find(l=>l.startsWith(key+": "))?.slice(key.length+2)||"";
+ const name=field("Name"),property=field("Property"),method=field("Preferred contact"),dateTime=field("Preferred Arizona date/time").match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/),contact=method==="email"?field("Email"):field("Phone");
+ return name&&property&&dateTime&&contact&&["email","call","text"].includes(method)?showingPreview(name,property,dateTime[1],dateTime[2],method,contact):"";
+}
+function followupKeyAnswers(transcript:string){
+ const lines=transcript.split("\n"),out:string[]=[];
+ const questions=[["Lender/preapproval",/^(?:ACE:).*?(?:spoken with a lender|are you already pre-qualified|have you been pre-approved).*?\?/i],["Buyer-broker familiarity",/^ACE:.*buyer-broker agreement with you\. Are you familiar with that\?/i]] as const;
+ for(const [label,pattern] of questions)for(let i=0;i<lines.length-1;i++){
+  if(!pattern.test(lines[i])||!/^You: /i.test(lines[i+1]))continue;
+  const answer=lines[i+1].slice(5).trim();
+  if(answer.length<=140&&!/\d|(?:password|social security|credit card|bank account|income|salary)/i.test(answer))out.push(label+": "+answer);
+  break;
+ }
+ return out.length?out.join("\n")+"\n":"";
+}
 const CONVERSATION_MARKER="ACE PUBLIC CONSENTED CONVERSATION — OWNER REVIEW";
-function conversationNotes(f:Fields,id:string){
+function conversationNotes(f:Fields,id:string,preview=""){
  if(!f.transcript)return [];
  const parts:string[]=[];
  // Keep each note below the service limit. Split at whitespace when possible
  // without dropping any reviewed text. A long turn may span multiple notes.
- let left=f.transcript;while(left){let n=Math.min(left.length,3400);if(n<left.length){const breakAt=left.lastIndexOf("\n",n);if(breakAt>n/2)n=breakAt+1;}parts.push(left.slice(0,n).trimEnd());left=left.slice(n);}
- return parts.map((part,i)=>[CONVERSATION_MARKER,"Request ID: "+id,"Part: "+(i+1)+" of "+parts.length,"Visible conversation shared with request by visitor consent:",part].join("\n"));
+ let left=f.transcript;while(left){let n=Math.min(left.length,Math.min(3400,3700-preview.length));if(n<left.length){const breakAt=left.lastIndexOf("\n",n);if(breakAt>n/2)n=breakAt+1;}parts.push(left.slice(0,n).trimEnd());left=left.slice(n);}
+ return parts.map((part,i)=>[...(preview?[preview]:[]),CONVERSATION_MARKER,"Request ID: "+id,"Part: "+(i+1)+" of "+parts.length,"Visible conversation shared with request by visitor consent:",part].join("\n"));
 }
 const FOLLOWUP_MARKER="ACE PUBLIC CONSENTED SHOWING FOLLOW-UP — OWNER REVIEW";
 export function followupTicket(secret:string,id:string,session:string,now:number){const plain=id+"."+(now+30*60000);return plain+"."+h(secret,"showing-followup:"+h(secret,session)+":"+plain);}
@@ -78,24 +107,30 @@ function verifyFollowup(secret:string,ticket:unknown,session:string,now:number){
 export async function deliverShowingFollowup(args:{secret:string;ticket:unknown;session:string;now:number;transcript:unknown;store:Store;crm:CRM}):Promise<Result>{
  const {secret,ticket,session,now,transcript,store,crm}=args,id=verifyFollowup(secret,ticket,session,now);
  if(!id||typeof transcript!=="string"||!transcript.trim()||transcript.length>3400)return fail(400,"Follow-up not sent.");
- const content=[FOLLOWUP_MARKER,"Request ID: "+id,"Showing-related follow-up conversation shared by visitor consent:",sanitizeTranscript(transcript)].join("\n"),key="ace:req:followup:"+id,digest=h(secret,content),value=(state:string)=>JSON.stringify({digest,state});
+ const baseContent=[FOLLOWUP_MARKER,"Request ID: "+id,"Showing-related follow-up conversation shared by visitor consent:",sanitizeTranscript(transcript)].join("\n"),key="ace:req:followup:"+id,digest=h(secret,baseContent),value=(state:string)=>JSON.stringify({digest,state});
  let claimed=false,mutation=false;
  try{
   const raw=await store.get("ace:req:"+id),saved:RecordState|null=raw?JSON.parse(raw):null;
   if(saved?.state!=="accepted"||saved.kind!=="showing"||saved.conversationShared!==true||!saved.leadId||!sid(saved.leadId))return fail(403,"Follow-up not authorized.");
   const leadId=saved.leadId,prefix=PUBLIC_MARKER+"\nRequest ID: "+id+"\n";
   const notes=await crm.notes(leadId);
-  if(notes.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&n.content.startsWith(prefix)&&n.content.includes("Request type: showing")&&(n.content.includes("Conversation: Visitor chose to include reviewed visible conversation")||n.content.includes("Conversation: Full reviewed transcript saved separately by visitor consent."))).length!==1)return fail(403,"Original request could not be verified.");
+  const original=notes.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&markerOffset(n.content,PUBLIC_MARKER,id)>=0&&n.content.includes("Request type: showing")&&(n.content.includes("Conversation: Visitor chose to include reviewed visible conversation")||n.content.includes("Conversation: Full reviewed transcript saved separately by visitor consent.")));
+  if(original.length!==1)return fail(403,"Original request could not be verified.");
+  const preview=showingPreviewFromNote(original[0].content);
+  const lender=followupKeyAnswers(sanitizeTranscript(transcript));
+  const content=(preview?preview+"\n":"")+baseContent.replace("Showing-related follow-up conversation shared by visitor consent:",lender+"Showing-related follow-up conversation shared by visitor consent:");
+  if(content.length>4000)return fail(400,"Follow-up too long; existing showing request unchanged.");
   claimed=await store.claim(key,value("pending"),TTL);
   if(!claimed){const prev=await store.get(key);return prev===value("accepted")?{status:200,body:{ok:true,accepted:true,deduplicated:true}}:fail(409,"Follow-up status could not be reconciled. Do not send another copy.","unknown");}
-  const notePrefix=FOLLOWUP_MARKER+"\nRequest ID: "+id+"\n",match=(all:Note[])=>all.filter(n=>n.leadId===leadId&&!n.deleteFlag&&n.content.startsWith(notePrefix));
+  const notePrefix=FOLLOWUP_MARKER+"\nRequest ID: "+id+"\n",match=(all:Note[])=>all.filter(n=>n.leadId===leadId&&!n.deleteFlag&&markerOffset(n.content,FOLLOWUP_MARKER,id)>=0);
   const before=match(notes);if(before.length>1||before.length===1&&before[0].content!==content)throw Error("conflicting follow-up");
   if(!before.length){mutation=true;try{await crm.add(leadId,content,false);}catch{}let verified=false;for(const delay of [0,250,750,1500,2500,4000]){if(delay)await new Promise(r=>setTimeout(r,delay));try{const after=match(await crm.notes(leadId));if(after.length===1&&after[0].content===content){verified=true;break;}if(after.length)break;}catch{}}if(!verified)throw Error("follow-up not verified");}
   await store.put(key,value("accepted"),TTL);return {status:200,body:{ok:true,accepted:true,deduplicated:false}};
  }catch{if(claimed)try{await store.put(key,value(mutation?"unknown":"not_sent"),TTL)}catch{}return fail(502,"The showing request is already recorded, but the follow-up note could not be confirmed.","unknown");}
 }
 function noteText(kind:Kind,f:Fields,id:string,p?:Property){
- const lines=[PUBLIC_MARKER,"Request ID: "+id,"","Request type: "+kind];
+ const preview=kind==="showing"&&p?showingPreview(f.name,(p.address||"Address not displayed")+", "+p.city+", AZ",f.date!,f.time!,f.contact,f.contact==="email"?f.email:f.phone||""):"";
+ const lines=[...(preview?[preview]:[]),PUBLIC_MARKER,"Request ID: "+id,"","Request type: "+kind];
  if(kind==="showing"&&p)lines.push("Property: "+(p.address||"Address not displayed")+", "+p.city+", AZ",...(p.listingNumber?["MLS number: "+p.listingNumber]:[]),"Preferred Arizona date/time: "+f.date+" "+f.time+" (Phoenix MST UTC−07)","Status: Requested, not booked or confirmed. Verify availability, representation and written agreement before touring.");
  if(kind==="cma"){
   lines.push("Property: "+f.address,"Seller timeline: "+(f.timeline||"Not provided"),"Property details: "+(f.details||"Not provided"));
@@ -122,9 +157,9 @@ const normalizedPhone=(s:string)=>s.replace(/\D/g,"").replace(/^1(?=\d{10}$)/,""
 function sameLead(l:Lead,f:Fields,id?:string){return !!l&&!!sid(l.id)&&(!id||l.id===id)&&(f.email?Array.isArray(l.emails)&&l.emails.some(x=>typeof x==="string"&&x.toLowerCase()===f.email):!!f.phone&&Array.isArray(l.phones)&&l.phones.some(x=>typeof x==="string"&&normalizedPhone(x)===normalizedPhone(f.phone!)));}
 
 function notesState(ns:Note[],leadId:string,id:string,content:string){
- const prefix=content.startsWith(CONVERSATION_MARKER)?content.split('\n').slice(0,3).join('\n')+'\n':PUBLIC_MARKER+'\nRequest ID: '+id+'\n';
- const shouldPin=!content.startsWith(CONVERSATION_MARKER);
- const matches=ns.filter(n=>n.leadId===leadId&&!n.deleteFlag&&n.content.startsWith(prefix));
+ const convOffset=markerOffset(content,CONVERSATION_MARKER,id),shouldPin=convOffset<0;
+ const part=convOffset>=0?content.split("\n")[convOffset+2]:null,marker=shouldPin?PUBLIC_MARKER:CONVERSATION_MARKER;
+ const matches=ns.filter(n=>{const off=markerOffset(n.content,marker,id);return n.leadId===leadId&&!n.deleteFlag&&off>=0&&(shouldPin||n.content.split("\n")[off+2]===part);});
  return matches.length===0?"missing":matches.length===1&&matches[0].content===content&&matches[0].isPin===shouldPin?"exact":"conflict";
 }
 function receipt(kind:Kind,id:string,deduplicated:boolean,contactRestricted:boolean):Result{return{status:200,body:{ok:true,accepted:true,kind,receiptId:id,deduplicated,contactRestricted,appointmentConfirmed:false,emailSent:false}};}
@@ -189,11 +224,11 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
   if(!actual)throw Error("Identity or new owner not independently verified");
   verifiedLeadId=leadId;phase='note_read';
   // Existing assignment, phone, subscriptions, and permissions are untouched.
-  for(const content of [note,...conversationNotes(f,id)]){
+  for(const content of [note,...conversationNotes(f,id,kind==="showing"?showingPreviewFromNote(note):"")]){
    phase='note_read';const before=notesState(await crm.notes(leadId),leadId,id,content);
    if(before==='conflict')throw Error('Conflicting receipt');
    if(before!=='exact'){
-    phase='note_write';mutation=true;try{await crm.add(leadId,content,!content.startsWith(CONVERSATION_MARKER));}catch{}
+    phase='note_write';mutation=true;try{await crm.add(leadId,content,markerOffset(content,CONVERSATION_MARKER,id)<0);}catch{}
     let verified=false;
     for(const delay of [0,250,750,1500,2500,4000]){if(delay)await new Promise(r=>setTimeout(r,delay));try{const current=notesState(await crm.notes(leadId),leadId,id,content);if(current==='exact'){verified=true;break;}if(current==='conflict')break;}catch{}}
     if(!verified)throw Error('Note not verified');

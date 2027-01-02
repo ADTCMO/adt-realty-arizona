@@ -6,7 +6,7 @@ export type RecordState={state:"pending"|"accepted"|"not_sent"|"unknown";digest:
 export type Store={claim(key:string,value:string,ttl:number):Promise<boolean>;get(key:string):Promise<string|null>;put(key:string,value:string,ttl:number):Promise<void>;release(key:string,value:string):Promise<void>;rate(key:string,max:number,ttl:number):Promise<boolean>};
 type Lead={id:string;emails:string[];phones?:string[];record:Record<string,any>};
 type Note={leadId:string;content:string;isPin:boolean;deleteFlag?:boolean};
-export type CRM={find(value:string,channel?:"email"|"phone"):Promise<Lead[]>;detail(id:string):Promise<Lead>;notes(id:string):Promise<Note[]>;create(fields:Fields,note:string):Promise<string>;add(id:string,note:string):Promise<void>};
+export type CRM={find(value:string,channel?:"email"|"phone"):Promise<Lead[]>;detail(id:string):Promise<Lead>;notes(id:string):Promise<Note[]>;create(fields:Fields,note:string,kind:Kind):Promise<string>;add(id:string,note:string,isPin?:boolean):Promise<void>};
 export type Result={status:number;body:Record<string,unknown>};
 const OWNER="844769665620463";
 export const PUBLIC_MARKER="ACE PUBLIC CONSENTED REQUEST — OWNER REVIEW";
@@ -85,21 +85,33 @@ export async function deliverShowingFollowup(args:{secret:string;ticket:unknown;
   if(saved?.state!=="accepted"||saved.kind!=="showing"||saved.conversationShared!==true||!saved.leadId||!sid(saved.leadId))return fail(403,"Follow-up not authorized.");
   const leadId=saved.leadId,prefix=PUBLIC_MARKER+"\nRequest ID: "+id+"\n";
   const notes=await crm.notes(leadId);
-  if(notes.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&n.content.startsWith(prefix)&&n.content.includes("Request type: showing")&&n.content.includes("Conversation: Visitor chose to include reviewed visible conversation")).length!==1)return fail(403,"Original request could not be verified.");
+  if(notes.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&n.content.startsWith(prefix)&&n.content.includes("Request type: showing")&&(n.content.includes("Conversation: Visitor chose to include reviewed visible conversation")||n.content.includes("Conversation: Full reviewed transcript saved separately by visitor consent."))).length!==1)return fail(403,"Original request could not be verified.");
   claimed=await store.claim(key,value("pending"),TTL);
   if(!claimed){const prev=await store.get(key);return prev===value("accepted")?{status:200,body:{ok:true,accepted:true,deduplicated:true}}:fail(409,"Follow-up status could not be reconciled. Do not send another copy.","unknown");}
-  const notePrefix=FOLLOWUP_MARKER+"\nRequest ID: "+id+"\n",match=(all:Note[])=>all.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&n.content.startsWith(notePrefix));
+  const notePrefix=FOLLOWUP_MARKER+"\nRequest ID: "+id+"\n",match=(all:Note[])=>all.filter(n=>n.leadId===leadId&&!n.deleteFlag&&n.content.startsWith(notePrefix));
   const before=match(notes);if(before.length>1||before.length===1&&before[0].content!==content)throw Error("conflicting follow-up");
-  if(!before.length){mutation=true;try{await crm.add(leadId,content);}catch{}let verified=false;for(const delay of [0,250,750,1500,2500,4000]){if(delay)await new Promise(r=>setTimeout(r,delay));try{const after=match(await crm.notes(leadId));if(after.length===1&&after[0].content===content){verified=true;break;}if(after.length)break;}catch{}}if(!verified)throw Error("follow-up not verified");}
+  if(!before.length){mutation=true;try{await crm.add(leadId,content,false);}catch{}let verified=false;for(const delay of [0,250,750,1500,2500,4000]){if(delay)await new Promise(r=>setTimeout(r,delay));try{const after=match(await crm.notes(leadId));if(after.length===1&&after[0].content===content){verified=true;break;}if(after.length)break;}catch{}}if(!verified)throw Error("follow-up not verified");}
   await store.put(key,value("accepted"),TTL);return {status:200,body:{ok:true,accepted:true,deduplicated:false}};
  }catch{if(claimed)try{await store.put(key,value(mutation?"unknown":"not_sent"),TTL)}catch{}return fail(502,"The showing request is already recorded, but the follow-up note could not be confirmed.","unknown");}
 }
 function noteText(kind:Kind,f:Fields,id:string,p?:Property){
- const lines=[PUBLIC_MARKER,"Request ID: "+id,"Request type: "+kind,"Name: "+f.name,"Email: "+(f.email||"Not provided"),"Preferred contact: "+f.contact,...(f.phone?["Phone: "+f.phone]:[]),"Representation: "+f.representation,"Explicit consent: Contact only about this request using the selected channel; no unrelated marketing. Existing opt-out or do-not-contact flags take precedence. If represented, coordinate with existing agent."];
+ const lines=[PUBLIC_MARKER,"Request ID: "+id,"","Request type: "+kind];
  if(kind==="showing"&&p)lines.push("Property: "+(p.address||"Address not displayed")+", "+p.city+", AZ",...(p.listingNumber?["MLS number: "+p.listingNumber]:[]),"Preferred Arizona date/time: "+f.date+" "+f.time+" (Phoenix MST UTC−07)","Status: Requested, not booked or confirmed. Verify availability, representation and written agreement before touring.");
- if(kind==="cma")lines.push("Property: "+f.address,"Seller timeline: "+(f.timeline||"Not provided"),"Property details: "+(f.details||"Not provided"),"Improvements / system ages: "+(f.improvements||"Not provided"),"Status: Agent-reviewed CMA requested. No report or email is confirmed; no appraisal.");
+ if(kind==="cma"){
+  lines.push("Property: "+f.address,"Seller timeline: "+(f.timeline||"Not provided"),"Property details: "+(f.details||"Not provided"));
+  // Older clients send the same property facts inside their notes as well.
+  // Remove only that exact duplicate, never any customer-provided upgrades.
+  let improvements=f.improvements||"";
+  const duplicate=f.details?"Self-reported home details: "+f.details:"";
+  if(duplicate&&improvements.startsWith(duplicate))improvements=improvements.slice(duplicate.length).trimStart();
+  if(improvements)lines.push("Improvements / system ages: "+improvements);
+  lines.push("Status: Agent-reviewed CMA requested. No report or email is confirmed; no appraisal.");
+ }
+ if(kind==="contact")lines.push("Status: Agent contact requested; follow up using the chosen method.");
+ lines.push("","CONTACT","Name: "+f.name,"Preferred contact: "+f.contact,...(f.email?["Email: "+f.email]:[]),...(f.phone?["Phone: "+f.phone]:[]),"Representation: "+f.representation);
  if(f.message)lines.push("Visitor note: "+f.message);
- if(f.transcript)lines.push('Conversation: Visitor chose to include reviewed visible conversation; see the pinned conversation note(s) with this request ID.');
+ lines.push("","CONSENT","Explicit consent: Contact only about this request using the selected channel; no unrelated marketing. Existing opt-out or do-not-contact flags take precedence. If represented, coordinate with existing agent.");
+ if(f.transcript)lines.push("Conversation: Full reviewed transcript saved separately by visitor consent.");
  return lines.join("\n").slice(0,4000);
 }
 const normalizedPhone=(s:string)=>s.replace(/\D/g,"").replace(/^1(?=\d{10}$)/,"");
@@ -107,8 +119,9 @@ function sameLead(l:Lead,f:Fields,id?:string){return !!l&&!!sid(l.id)&&(!id||l.i
 
 function notesState(ns:Note[],leadId:string,id:string,content:string){
  const prefix=content.startsWith(CONVERSATION_MARKER)?content.split('\n').slice(0,3).join('\n')+'\n':PUBLIC_MARKER+'\nRequest ID: '+id+'\n';
- const matches=ns.filter(n=>n.leadId===leadId&&n.isPin&&!n.deleteFlag&&n.content.startsWith(prefix));
- return matches.length===0?"missing":matches.length===1&&matches[0].content===content?"exact":"conflict";
+ const shouldPin=!content.startsWith(CONVERSATION_MARKER);
+ const matches=ns.filter(n=>n.leadId===leadId&&!n.deleteFlag&&n.content.startsWith(prefix));
+ return matches.length===0?"missing":matches.length===1&&matches[0].content===content&&matches[0].isPin===shouldPin?"exact":"conflict";
 }
 function receipt(kind:Kind,id:string,deduplicated:boolean,contactRestricted:boolean):Result{return{status:200,body:{ok:true,accepted:true,kind,receiptId:id,deduplicated,contactRestricted,appointmentConfirmed:false,emailSent:false}};}
 const isBlocked=(v:unknown)=>v===true||v===1||v==='true'||v==='1';
@@ -146,7 +159,7 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
    // Create once, then reconcile using the exact normalized identity. A
    // new CRM record may take several seconds to appear in search. Never
    // retry the create mutation; only bounded read-only recovery.
-   phase='create';try{await crm.create(f,note);}catch{}
+   phase='create';try{await crm.create(f,note,kind);}catch{}
    // The create response may contain a leadUserId, an acknowledgement id,
    // or a record whose detail endpoint is not indexed yet. Reconcile by the
    // exact contact identity even when the POST returned a plausible number.
@@ -176,7 +189,7 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
    phase='note_read';const before=notesState(await crm.notes(leadId),leadId,id,content);
    if(before==='conflict')throw Error('Conflicting receipt');
    if(before!=='exact'){
-    phase='note_write';mutation=true;try{await crm.add(leadId,content);}catch{}
+    phase='note_write';mutation=true;try{await crm.add(leadId,content,!content.startsWith(CONVERSATION_MARKER));}catch{}
     let verified=false;
     for(const delay of [0,250,750,1500,2500,4000]){if(delay)await new Promise(r=>setTimeout(r,delay));try{const current=notesState(await crm.notes(leadId),leadId,id,content);if(current==='exact'){verified=true;break;}if(current==='conflict')break;}catch{}}
     if(!verified)throw Error('Note not verified');
@@ -189,6 +202,15 @@ export async function deliverPublic(args:{kind:Kind;fields:Fields;receiptId:stri
   if(claimed)try{await store.put(reqKey,rec(mutation?"unknown":"not_sent",verifiedLeadId||undefined,undefined,phase),TTL);}catch{}
   return fail(mutation||!claimed?502:503,mutation||!claimed?"The request could not be confirmed. Please do not submit it again; contact ADT if needed.":"Request service unavailable. Nothing was sent.",mutation||!claimed?"unknown":"not_sent");
  }finally{if(equivClaimed&&!mutation)try{await store.release(equivKey,token);}catch{}for(const lock of locked)try{await store.release(lock,token);}catch{}}
+}
+function leadTypesForRequest(kind:Kind,f:Fields){
+ if(kind==="cma")return [1]; // Seller
+ if(kind==="showing")return [2]; // Buyer
+ const topic=(f.message||"").trim();
+ if(/^Buying and selling(?:\b|$)/i.test(topic))return [1,2];
+ if(/^Buying a home(?:\b|$)/i.test(topic))return [2];
+ if(/^Selling a home(?:\b|$)/i.test(topic))return [1];
+ return [-1]; // Truly general, or intent not independently established.
 }
 function boundedResponse(raw:string){if(raw.length>262144)throw Error("Response too large");return raw?JSON.parse(raw):{};}
 export function loftyPublic(key:string,fetcher:typeof fetch=fetch):CRM{
@@ -210,11 +232,11 @@ export function loftyPublic(key:string,fetcher:typeof fetch=fetch):CRM{
    if(!Array.isArray(n)||r?.hasMore===true||r?.data?.hasMore===true||Number(r?.total??r?.data?.total??n.length)>n.length)throw Error("Unverified notes");
    return n.filter(x=>sid(x?.leadId)===id&&typeof x?.content==="string"&&typeof x?.isPin==="boolean").map(x=>({leadId:id,content:x.content,isPin:x.isPin,deleteFlag:x.deleteFlag===true}));
   },
-  async create(f,_note){const [firstName,...rest]=f.name.split(/\s+/);
-   const r=await call("/v1.0/leads",{method:"POST",body:JSON.stringify({firstName,lastName:rest.join(" "),emails:f.email?[f.email]:[],phones:f.phone?[normalizedPhone(f.phone)]:[],source:"adtrealtyaz.com/ask-ace",assignedUserId:Number(OWNER),ownershipId:Number(OWNER),ownershipScope:"PERSONAL",welcomeEmail:false,leadAlert:true,defaultInquiryParam:false,unsubscription:true,cannotEmail:f.contact!=="email",cannotCall:f.contact!=="call",cannotText:f.contact!=="text"})});
+  async create(f,_note,kind){const [firstName,...rest]=f.name.split(/\s+/);
+   const r=await call("/v1.0/leads",{method:"POST",body:JSON.stringify({firstName,lastName:rest.join(" "),emails:f.email?[f.email]:[],phones:f.phone?[normalizedPhone(f.phone)]:[],source:"Website",tagsAdd:["AceAI","adtrealtyaz.com/ask-ace"],leadTypes:leadTypesForRequest(kind,f),assignedUserId:Number(OWNER),ownershipId:Number(OWNER),ownershipScope:"PERSONAL",welcomeEmail:false,leadAlert:true,defaultInquiryParam:false,unsubscription:true,cannotEmail:f.contact!=="email",cannotCall:f.contact!=="call",cannotText:f.contact!=="text"})});
    return sid(r?.leadId)||sid(r?.data?.leadId)||sid(r?.lead?.leadId)||sid(r?.data?.lead?.leadId)||sid(r?.id)||sid(r?.data?.id)||sid(r?.lead?.id)||sid(r?.data)||sid(r);
   },
-  async add(id,content){await call("/v1.0/notes",{method:"POST",body:JSON.stringify({leadId:Number.isSafeInteger(Number(id))?Number(id):id,content,isPin:true})});}
+  async add(id,content,isPin=true){await call("/v1.0/notes",{method:"POST",body:JSON.stringify({leadId:Number.isSafeInteger(Number(id))?Number(id):id,content,isPin})});}
  };
 }
 export function abuseKey(secret:string,client:string,action:string,now:number){return "ace:rate:"+action+":"+Math.floor(now/3600000)+":"+h(secret,client.slice(0,160));}

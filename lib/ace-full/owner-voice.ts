@@ -65,7 +65,10 @@ export function takeOwnerSpeech(req:NextRequest,text:string){
  for(const [k,v] of sessions)if(v.until<=now)sessions.delete(k);
  if(sessions.size>500&&!sessions.has(id))return false;
  const b=sessions.get(id)||{count:0,chars:0,until:now+30*60_000};
- if(b.count>=25||b.chars+text.length>4000)return false;
+ const origin=req.nextUrl.origin,host=req.headers.get("host")||"",env=process.env as PrivateEnv;
+ const isLive=typeof authorizedPublicLiveCookie==="function"&&authorizedPublicLiveCookie(req.cookies.get("adt_ace_live")?.value||"",origin,host,env,now)&&!authorizedAceCookie(req.cookies.get(PRIVATE_ACE_COOKIE)?.value||"",origin,host,env,now)&&!authorizedBetaCookie(req.cookies.get(BETA_ACE_COOKIE)?.value||"",origin,host,env,now);
+ // Thirty-minute session safeguards, not the original short QA test run.
+ if(b.count>=(isLive?120:25)||b.chars+text.length>(isLive?84000:4000))return false;
  b.count++;b.chars+=text.length;sessions.set(id,b);return true;
 }
 async function oidcToken(){const {getVercelOidcToken}=await import("@vercel/oidc");return getVercelOidcToken({audience:AUDIENCE});}

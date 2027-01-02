@@ -2920,7 +2920,7 @@ function ownerCmaRequestTurn(raw){
 // A topic change is not an address answer. Keep an unfinished valuation draft
 // private in this browser, deactivate its intake, and require an explicit return.
 function ownerValuationTopicSwitch(raw){
- if(!unifiedMode||!widgetMode||!sellerCmaQaEnabled||busy||ownerShowingActive||privateAgentRequest)return {text:raw};
+ if((!unifiedMode&&!globalThis.ACE_PRODUCTION_LIVE)||!widgetMode||!sellerCmaQaEnabled||busy||ownerShowingActive||privateAgentRequest)return {text:raw};
  const t=String(raw||'').trim().replace(/[’‘]/g,"'");
  const stages=['address','addressConfirm','details','retry'];
  const active=stages.includes(sellerLookup.stage);
@@ -2958,7 +2958,7 @@ function ownerValuationTopicSwitch(raw){
  }
  state.journeyOffer=null;state.idxPendingSearch=null;state.loanOfficerOffer=false;state.incidentalPause=false;unifiedConversation={...unifiedConversation,goal:'general',pending:'none'};
  if(!q){sellerTurn(raw);sellerReply('Absolutely. What would you like to talk about instead?',{spokenFallback:'I’m ready to help. What can I answer for you?'});return {handled:true};}
- if((requirement||bbaIntro)&&aiMode)return {text:q}; // The server owns approved educational wording and its matching voice ticket.
+ if((requirement||bbaIntro)&&aiMode&&!globalThis.ACE_PRODUCTION_LIVE)return {text:q}; // The server owns approved educational wording and its matching voice ticket.
  if(requirement||bbaIntro){
   const reply=(requirement||'Of course. A buyer-broker agreement is a written agreement between you and the real estate professional working with you as a buyer. It explains their services, how long the agreement lasts, whether it is exclusive, and how compensation works. You can negotiate its terms, including limiting it to one home or one day. You do not need to sign one just to browse online or visit an open house independently.')+' This is general information; confirm your signed terms with a licensed real estate agent or broker.';
   sellerTurn(raw);sellerReply(reply,{source:{label:'Arizona REALTORS®: written buyer agreements',url:'https://www.aaronline.com/thegreateight/'}});state.topics.add('Buyer-broker agreement');rememberUnifiedTurn(q,reply);return {handled:true};

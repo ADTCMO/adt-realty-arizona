@@ -3412,7 +3412,7 @@ function ownerVoiceText(text,opts={}){
 }
 async function speakOwnerVoice(text,opts,isCall,epoch){
  cancelAceSpeech();const speech=ownerVoiceText(text,opts);
- if(voiceChars+speech.text.length>VOICE_SESSION_LIMIT){if(isCall)stopHandsFree(globalThis.ACE_PRODUCTION_LIVE?'Voice limit reached. You can keep typing.':'ACE’s private voice test limit is reached. Continue by typing.');else if(opts.forceSpeech)q('voiceStatus').textContent=globalThis.ACE_PRODUCTION_LIVE?'Voice limit reached. You can keep typing.':'ACE’s private voice test limit is reached. Continue by typing.';return;}
+ if(!globalThis.ACE_PRODUCTION_LIVE&&voiceChars+speech.text.length>VOICE_SESSION_LIMIT){if(isCall)stopHandsFree(globalThis.ACE_PRODUCTION_LIVE?'Voice limit reached. You can keep typing.':'ACE’s private voice test limit is reached. Continue by typing.');else if(opts.forceSpeech)q('voiceStatus').textContent=globalThis.ACE_PRODUCTION_LIVE?'Voice limit reached. You can keep typing.':'ACE’s private voice test limit is reached. Continue by typing.';return;}
  const ac=new AbortController();hfVoiceAbort=ac;const pending={};let audio=null,failedStatus=0;hfSpeech=pending;voiceChars+=speech.text.length;
  if(isCall||opts.forceSpeech){q('voiceStatus').textContent='ACE is preparing voice…';if(isCall&&unifiedMode)q('handsFree').textContent='Interrupt';}
  const current=()=>hfVoiceAbort===ac&&hfSpeech===pending&&(!isCall||handsFree&&epoch===hfEpoch);
@@ -3449,8 +3449,8 @@ async function speakOwnerVoice(text,opts,isCall,epoch){
   a.onended=finish;a.onerror=()=>{if(hfSpeech!==a)return;cancelAceSpeech();if(isCall)stopHandsFree('Voice playback unavailable: audio could not play. Continue by typing or tap Talk with ACE to retry.');};
   await a.play();
   }catch(error){if(ac.signal.aborted||hfSpeech!==pending&&(!audio||hfSpeech!==audio))return;cancelAceSpeech();
-  if(!isCall&&opts.forceSpeech)q('voiceStatus').textContent=failedStatus===429?'Voice test limit reached (429). Continue by typing.':'ACE voice is temporarily unavailable. Continue by typing.';
-  if(isCall)stopHandsFree(failedStatus===429?'Voice test limit reached (429). Continue by typing.':failedStatus===403?'Voice access unavailable (403). Continue by typing.':failedStatus===503?'Voice service unavailable (503). Continue by typing or tap Talk with ACE to retry.':error?.name==='NotAllowedError'?'Voice playback blocked by your browser. Tap Talk with ACE to retry, or type.':'ACE voice is temporarily unavailable. Continue by typing.');
+  if(!isCall&&opts.forceSpeech)q('voiceStatus').textContent=failedStatus===429?(globalThis.ACE_PRODUCTION_LIVE?'Voice capacity is temporarily busy. You can keep typing or try voice later.':'Voice test limit reached (429). Continue by typing.'):'ACE voice is temporarily unavailable. Continue by typing.';
+  if(isCall)stopHandsFree(failedStatus===429?(globalThis.ACE_PRODUCTION_LIVE?'Voice capacity is temporarily busy. You can keep typing or try voice later.':'Voice test limit reached (429). Continue by typing.'):failedStatus===403?'Voice access unavailable (403). Continue by typing.':failedStatus===503?'Voice service unavailable (503). Continue by typing or tap Talk with ACE to retry.':error?.name==='NotAllowedError'?'Voice playback blocked by your browser. Tap Talk with ACE to retry, or type.':'ACE voice is temporarily unavailable. Continue by typing.');
  }
 }
 async function speakAce(text,opts={}){

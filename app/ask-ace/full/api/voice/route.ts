@@ -1,5 +1,6 @@
 import { allowLivePaid } from "../../../../../lib/ace-full/live-budget";
 import type { NextRequest } from "next/server";
+import faqVoice from "../../../../../lib/ace-full/faq-voice.json";
 import {apiResponse} from "../../../../../lib/ace-full/public-gates";
 import {allowedOwnerSpeech,ownerVoiceEnabled,takeOwnerSpeech,renderOwnerSpeech,WELCOME,RETURN_WELCOME,brokerPronunciationVariant,BROKER_PRONUNCIATION_SAMPLE} from "../../../../../lib/ace-full/owner-voice";
 export const runtime="nodejs";
@@ -19,6 +20,16 @@ export async function POST(req:NextRequest){
 }
 
 export async function GET(req:NextRequest){
+ const faqId=req.nextUrl.searchParams.get("faq");
+ if(faqId!==null){
+  if(req.headers.get("sec-fetch-site")!=="same-origin"||req.nextUrl.origin!=="https://www.adtrealtyaz.com")return apiResponse({error:"Same-site voice required."},403);
+  if(!Object.prototype.hasOwnProperty.call(faqVoice,faqId))return apiResponse({error:"Unknown FAQ."},400);
+  const item=faqVoice[faqId as keyof typeof faqVoice];
+  if(item.audio){return new Response(Uint8Array.from(Buffer.from(item.audio,"base64")),{headers:{"Content-Type":"audio/mpeg","Cache-Control":"public,max-age=86400","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"}});}
+  if(!ownerVoiceEnabled(req)||allowedOwnerSpeech(req,{text:item.text})!==item.text)return apiResponse({error:"Voice not available."},403);
+  if(!takeOwnerSpeech(req,item.text)||!await allowLivePaid(req,"voice"))return apiResponse({error:"Voice limit reached."},429);
+  try{return await renderOwnerSpeech(item.text);}catch{return apiResponse({error:"Voice unavailable."},503)}
+ }
  if(!ownerVoiceEnabled(req)||req.headers.get("sec-fetch-site")!=="same-origin")return apiResponse({error:"Private voice not available."},403);
  const sampleParam=req.nextUrl.searchParams.get("pronunciationSample");
  if(sampleParam!==null){
